@@ -103,6 +103,36 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.29.8 check (2026-11-29)
+
+`latest` moved 0.29.5 → **0.29.8** in three steps (the desktop sits on 0.29.6, an
+intermediate build); the lab target was the npm `latest` 0.29.8 because each step is a
+pure increment and the last one is what an ordinary install gets. dsh unchanged
+(`latest` 0.2.2-rc.5, declared since 0.4.66; `alpha` 0.2.3-alpha.3 is early signal
+only). automode 0.18.0, still frozen. `dsh-vision-router` has no newer release than
+3.5.0 (its seam audit is recorded above, 2026-11-28); `dsh-media-lens` is not installed
+on the desktop.
+
+Adapter-surface diff (0.29.5 → 0.29.8): `cordis.patch.yml`, `dist/pipeline/runner.js`,
+`dist/settings.js`, and `dist/client.js` are all byte-identical across the three steps;
+the declaration faces (engines, components, dsh-field, dependencies) match; and the
+settings-get/settings-set RPC reference counts are identical. Per step: 0.29.6 adds a
+`dist/audit/` persona-leak guardrail set (report-only, zero-LLM, timer-gated — the
+`persona-scrub` module touches neither `distill` nor the settings RPCs); 0.29.7 changes
+only `util/lock.js`; 0.29.8 only `llm.js`. The one `dist/index.js` delta is the
+`registerPersonaAuditTimer` mount call. Nothing on this plugin's four read/write seams.
+
+Lab evidence (virtual, zero quota; `D:/dsh-artifacts/rc2-diff`, CLI `0.2.2-rc.5`, host
+3084, probe 4719, plugin 0.4.84 build, `dsh-prime-memory@0.29.8`): every check green —
+`include:dsh-memory` active, no incompatible/did-not-activate; the adapter push landed
+(`installed:true`, route `apigoto/deepseek-flash`, replays 0); settings-get read the pair
+back; the memory log's distillation-route line matched; a replayed `subagent` tool call
+put the child on `mimo-v2.6-pro`; per-turn titles and the no-restart hot switch stayed
+green; the model-seat self-test passed. The persona-audit timer's first run is five
+minutes after boot, past this lab window, so its absence from the log is expected — its
+registration produced no error and the host stderr carries no memory/audit warning. No
+code change; docs-only, pushed to main without a tag.
+
 ## dsh-prime-memory 0.29.5 + dsh-vision-router 3.5.0 check (2026-11-28)
 
 `latest` moved 0.29.4 → **0.29.5** with the desktop already on it. dsh and automode
