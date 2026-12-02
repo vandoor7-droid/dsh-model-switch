@@ -103,6 +103,32 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.29.9 check (2026-12-02)
+
+`latest` moved 0.29.8 → **0.29.9** with the desktop already on it; the `rc` tag became
+0.29.9-rc.1 (early signal). dsh unchanged (`latest` 0.2.2-rc.5, declared since 0.4.66;
+`alpha` 0.2.3-alpha.3). automode 0.18.0, frozen. `dsh-vision-router` has no newer
+release than 3.5.0 (seam audit 2026-11-28). `dsh-media-lens` moved 0.3.9 → 0.3.11 but
+is not installed and not an adapted surface (allowlist tool-source annotation only;
+media_read_* names unchanged) — recorded, not checked.
+
+Adapter-surface diff (0.29.8 → 0.29.9, 3 files): `cordis.patch.yml`,
+`dist/pipeline/runner.js`, `dist/settings.js`, and `dist/index.js` are all
+byte-identical; the declaration faces match; the settings-get/settings-set RPC
+reference counts are identical. The `dist/client.js` delta (plus 69 / minus 39 lines)
+was line-screened and is UI-only: the star-ask copy's STAR_VERSION constant and the
+STAR_SUPPORT_KEY / STAR_DISMISS_KEY localStorage flags for the feedback card — no rpc,
+distill, or settings behaviour touched.
+
+Lab evidence (virtual, zero quota; D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host
+3084, probe 4719, plugin 0.4.84 build, dsh-prime-memory@0.29.9 — desktop build): every
+check green — include:dsh-memory active, no incompatible/did-not-activate; adapter push
+(installed:true, route apigoto/deepseek-flash, replays 0); settings-get read back;
+memory-log distillation-route line matched at 04:05:50; delegation replayed the child
+onto mimo-v2.6-pro; per-turn titles and the hot switch green; model-seat self-test
+passed; host stderr carries no memory warning. No code change; docs-only, pushed to main
+without a tag.
+
 ## dsh-prime-memory 0.29.8 check (2026-11-29)
 
 `latest` moved 0.29.5 → **0.29.8** in three steps (the desktop sits on 0.29.6, an
