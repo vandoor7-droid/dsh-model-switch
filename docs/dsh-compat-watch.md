@@ -103,6 +103,33 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.29.10 check (2026-12-03)
+
+`latest` moved 0.29.9 → **0.29.10** (desktop still 0.29.9, the adjacent patch); the rc
+tag sits at 0.29.10-rc.1. dsh unchanged (`latest` 0.2.2-rc.5, declared since 0.4.66).
+automode 0.18.0. `dsh-vision-router` still 3.5.0 (seam audit 2026-11-28).
+`dsh-media-lens` 0.3.11 → 0.3.12 on npm but not installed and not an adapted surface —
+recorded, not checked.
+
+Adapter-surface diff (0.29.9 → 0.29.10, 3 files): `cordis.patch.yml`, the pipeline
+runner, `dist/settings.js`, and `dist/index.js` are all byte-identical; declaration faces
+match; the settings-get/settings-set RPC reference counts are identical. The
+`dist/client.js` delta (plus 31 / minus 15) is UI-only — STAR_VERSION bump and a
+pill-styled star-ask footer (CSS + copy, zero rpc/settings/distill hits among added
+lines). One observational note: settings-get's response now carries `injectBootMode` and
+`extractBootMode` (part of the upstream three-state bootMode extension) alongside the
+`distillChain` / `distillProvider` fields this plugin writes — disjoint keys, and the
+round-trip stayed consistent.
+
+Lab evidence (virtual, zero quota; D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host 3084,
+probe 4719, plugin 0.4.84 build, dsh-prime-memory@0.29.10): every check green — all plugin
+rows active (including model-switch-vision-router-compat), no
+incompatible/did-not-activate, no memory warning in the host stderr; adapter push
+(installed:true, route apigoto/deepseek-flash, replays 0); settings-get read back; the
+memory-log distillation-route line matched at 04:07:46; delegation replayed the child onto
+mimo-v2.6-pro; per-turn titles and the hot switch green; model-seat self-test passed. No
+code change; docs-only, pushed to main without a tag.
+
 ## dsh-prime-memory 0.29.9 check (2026-12-02)
 
 `latest` moved 0.29.8 → **0.29.9** with the desktop already on it; the `rc` tag became
