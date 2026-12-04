@@ -103,6 +103,31 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.29.11 check (2026-12-04)
+
+`latest` moved 0.29.10 → **0.29.11** (desktop on 0.29.10, the adjacent patch; rc tag at
+0.29.10-rc.1). dsh unchanged (latest 0.2.2-rc.5, declared since 0.4.66). automode 0.18.0.
+The desktop's dsh-vision-router is now **3.5.0** — its five-seam audit was recorded
+2026-11-28, so no re-audit needed; the visionRouter adapter's live status remains the
+known unverified item. dsh-media-lens 0.3.12 not installed, not an adapted surface.
+
+Adapter-surface diff (0.29.10 → 0.29.11, 7 files): cordis.patch.yml, the pipeline
+runner, dist/settings.js, and dist/index.js are byte-identical; declaration faces match;
+settings-get/settings-set RPC reference counts identical. The deltas sit in
+dist/pipeline/ruminate.js (plus 29 lines: issue #58 root cause B — orphan candidate
+pre-annotation must be hung on both the finalize and the light-refresh finish paths, it
+was previously inlined only in finalize and never ran), dist/pipeline/relabel.js, and a
+single STAR_VERSION line in dist/client.js. All three score zero hits on
+distillChain/distillProvider/settings-* keywords.
+
+Lab evidence (virtual, zero quota; D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host 3084,
+probe 4719, plugin 0.4.84 build, dsh-prime-memory@0.29.11): every check green — stop
+endpoint accepted, all plugin rows active, no incompatible/did-not-activate; adapter push
+(installed:true, route apigoto/deepseek-flash, replays 0); settings-get read back; the
+memory-log distillation-route line matched at 04:04:44; delegation replayed the child onto
+mimo-v2.6-pro; per-turn titles and the hot switch green; model-seat self-test passed; host
+stderr carries no memory warning. No code change; docs-only, pushed to main without a tag.
+
 ## dsh-prime-memory 0.29.10 check (2026-12-03)
 
 `latest` moved 0.29.9 → **0.29.10** (desktop still 0.29.9, the adjacent patch); the rc
