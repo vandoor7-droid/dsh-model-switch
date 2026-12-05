@@ -232,7 +232,7 @@ const PLUGIN_PREFIXES: readonly (readonly [string, string])[] = [
  * be a prefix rule: the calibration below names each tool explicitly.
  */
 const PLUGIN_TOOLS: ReadonlyMap<string, string> = new Map([
-  ['generate_image', 'dsh-model-switch'],
+
   // dsh-prime-memory (0.26.16): L1/L2/L3 memory, graph and room tools.
   ['memory_add', 'dsh-prime-memory'],
   ['memory_conflicts', 'dsh-prime-memory'],

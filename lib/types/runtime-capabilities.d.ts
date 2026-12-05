@@ -1,10 +1,8 @@
-export type RuntimeCapabilityReason = 'central-subagent-routing' | 'packaged-preset-roots' | 'tool-owner-suppression' | 'search-provider-adapters' | 'vision-provider-adapters' | 'image-provider-adapters' | 'auto-review-takeover';
-import type { SearchProviderMetadata } from './adapter-registry.js';
+export type RuntimeCapabilityReason = 'central-subagent-routing' | 'packaged-preset-roots' | 'tool-owner-suppression' | 'vision-provider-adapters' | 'auto-review-takeover';
 export interface RuntimeCapability {
     readonly available: boolean;
     readonly reason?: RuntimeCapabilityReason;
     readonly providers?: readonly string[];
-    readonly catalog?: readonly SearchProviderMetadata[];
 }
 export interface RuntimeCapabilities {
     readonly mainDefaults: RuntimeCapability;
@@ -12,9 +10,7 @@ export interface RuntimeCapabilities {
     readonly centralSubagentRouting: RuntimeCapability;
     readonly packagedPresetRoots: RuntimeCapability;
     readonly toolOwnerSuppression: RuntimeCapability;
-    readonly searchProviderAdapters: RuntimeCapability;
     readonly visionProviderAdapters: RuntimeCapability;
-    readonly imageProviderAdapters: RuntimeCapability;
     /**
      * Whether this row currently holds the official Auto reviewer route.
      *
@@ -42,18 +38,9 @@ export declare const RUNTIME_CAPABILITIES: Readonly<{
         available: false;
         reason: "tool-owner-suppression";
     }>;
-    searchProviderAdapters: Readonly<{
-        available: false;
-        reason: "search-provider-adapters";
-        providers: readonly never[];
-    }>;
     visionProviderAdapters: Readonly<{
         available: false;
         reason: "vision-provider-adapters";
-    }>;
-    imageProviderAdapters: Readonly<{
-        available: true;
-        providers: readonly string[];
     }>;
     autoReview: Readonly<{
         available: true;

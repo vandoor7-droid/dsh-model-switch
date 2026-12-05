@@ -29,6 +29,13 @@ This repository inherits `../AGENTS.md`; read it before changing this checkout.
 - 验证结论必须写明「virtual / 零真实额度消耗」以及记录器日志路径；**不得**把虚拟实测写成真实调用验收。
 - 确需真实调用时（例如核实供应商侧行为），先向用户说明目的与预期消耗，取得明确同意后单独成轮执行，不与常规 lab 验证混在一起。
 
+## 已冻结：Web 搜索与图像生成路由（2026-12-06）
+
+- 本插件不再注册官方 `web` 搜索 provider，也不再提供 `generate_image` 工具：两套能力与其设置卡在 2026-12-06 按用户要求删除，`searchProvider`/`searchModel`/`imageProvider`/`imageModel` 四个配置键一并移除。
+- 冻结是双向的：不得重新 `ctx.web.registerSearchProvider(...)`，不得重新注册 `generate_image`，不得恢复「Web 搜索」「图像生成」两张设置卡或它们的 locale 键。需要恢复时先出计划、经用户批准再解冻。
+- 官方「网页搜索与获取」下拉列的是已注册 provider（`listProviders()` 不按 `available()` 过滤），所以删掉注册即从下拉消失；不要再加「不可用时不显示」之类的旁路。
+- `docs/search-provider-audit.md` 保留为历史记录，不参与构建。
+
 ## 运行时 UI 验证：用 dsh-browser-cdp，禁止另起可见窗口
 
 - 需要在运行时验证 Web UI（设置页、会话面板、插件卡片、热更新后的界面）时，**用已安装的 `dsh-browser-cdp` 插件提供的 `bcdp_*` 工具**（`bcdp_status` / `bcdp_navigate` / `bcdp_snapshot` / `bcdp_script` / `bcdp_space`），在独立 task space 里操作。

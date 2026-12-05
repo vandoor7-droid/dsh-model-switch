@@ -1,3 +1,11 @@
+## v0.5.0
+
+- **移除 Web 搜索与图像生成两项能力（2026-12-06 用户要求）**。删除 `src/search-provider.ts`、`src/deepseek-search-adapter.ts`、`src/client/search-capabilities.ts`、`src/image-tool.ts` 与对应测试；`host-runtime` 不再安装搜索 provider 与 `generate_image`；适配器注册表去掉 search/image 接口；`runtime-capabilities` 去掉 `searchProviderAdapters` / `imageProviderAdapters`；`client-contract` 与 `host-settings` 去掉 `searchProvider`/`searchModel`/`imageProvider`/`imageModel` 四个键；设置卡删除「Web 搜索」「图像生成」两张。
+- **效果**：本插件不再向官方 `web` 注册 provider，官方「网页搜索与获取」下拉里的 `model-switch` 项随之消失（官方 `listProviders()` 列的是已注册 provider，不按 `available()` 过滤）。
+- **设置卡顺序调整**：供应商配置组改为「自动审查 → 压缩 → 会话命名 → 识图 → 记忆蒸馏 → 子代理」，与外部能力路由卡片一致，两个三栏位行（记忆蒸馏、子代理）相邻垫底。
+- **冻结**：`AGENTS.md` 增「已冻结：Web 搜索与图像生成路由」，禁止重新注册或恢复这两个设置卡。
+- **测试**：删除 8 个只服务这两项能力的测试文件；`adapter-registry`、`capabilities-rpc`、`host-runtime.integration`、`client`、`plugin`、`settings-ui` 的相关用例按新契约重写。`pnpm run check` 全绿：66 文件 / 717 测试 + pack。
+- 破坏性变更：`ModelSwitchAdapterRegistry` 不再接受 `search`/`image` 字段，能力快照不再含 `searchProviderAdapters`/`imageProviderAdapters`，故升 0.5.0。
 ## v0.4.86
 
 - **免审查名单扩到 185 条（2026-12-05 用户逐条决定）**：放行 38 个只读工具 —— `dsh-mcp-connector` 11 个（catalog/status/tools_list/tool_search/tool_detail/health_check/export_config/get_editable_config/migration_preview，以及 `discover` 与 `refresh_catalog`，后两者带网络探测与缓存刷新，由用户明确放行）、`dsh-browser-cdp` 的 `bcdp_jev_status`、`dsh-purge-community` 26 个读面（资产/漏洞/PoC/证据/会话/隧道/WebShell/得分/报告等 list-get-query，含 `redteam_credential_list` 与 `redteam_poc_get` 两个**内容敏感**读，由用户明确放行）。

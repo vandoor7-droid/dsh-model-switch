@@ -5,11 +5,10 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveImageSettings, deriveMemorySettings, deriveSearchSettings, deriveSubagentSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, IMAGE_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SEARCH_SETTINGS_FIELDS, SUBAGENT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
+import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
 import { type ProviderGroupConfig } from '../provider-group.js'
 import { deriveConfigForm } from './derived-config-form.js'
 import { RUNTIME_CAPABILITIES } from '../runtime-capabilities.js'
-import { decodeCapabilitiesSnapshot, type CapabilitiesSnapshot } from './search-capabilities.js'
 import { ModelSwitchSettings, type ModelSwitchSettingsFace } from './ModelSwitchSettings.js'
 import { en, zh, type ModelSwitchLocaleKey } from './locales.js'
 import { callPluginRpc, type PluginRpcClient } from './plugin-rpc.ts'
@@ -36,8 +35,6 @@ export function apply(ctx: ClientContext): void {
   const remote = ctx.remote
   const owned = ctx.configForms.get<ModelSwitchSettingsView>(MODEL_SWITCH_CONFIG_ID)
   const subagent = deriveConfigForm(owned, deriveSubagentSettings, SUBAGENT_SETTINGS_FIELDS)
-  const search = deriveConfigForm(owned, deriveSearchSettings, SEARCH_SETTINGS_FIELDS)
-  const image = deriveConfigForm(owned, deriveImageSettings, IMAGE_SETTINGS_FIELDS)
   const autoReview = deriveConfigForm(owned, deriveAutoReviewSettings, AUTO_REVIEW_SETTINGS_FIELDS)
   const compaction = deriveConfigForm(owned, deriveCompactionSettings, COMPACTION_SETTINGS_FIELDS)
   const sessionTitle = deriveConfigForm(owned, deriveTitleSettings, TITLE_SETTINGS_FIELDS)
@@ -69,7 +66,7 @@ export function apply(ctx: ClientContext): void {
   const subscribeProviderOrder = orderStore.subscribe
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'model-switch', order: 9, label: () => t('nav'), locale: localeNamespace,
-    inject: (): ModelSwitchSettingsFace => ({ t, hooks: { subagentSettings: subagent, searchSettings: search, imageSettings: image, autoReviewSettings: autoReview, compactionSettings: compaction, titleSettings: sessionTitle, memorySettings: memory, visionSettings: vision, switchSettings: owned }, capabilities: RUNTIME_CAPABILITIES, saveSubagent: ops => subagent.mutate(ops), saveCapability: (route, ops) => { const scope = route === 'search' ? search : route === 'image' ? image : route === 'compaction' ? compaction : route === 'title' ? sessionTitle : route === 'memory' ? memory : route === 'vision' ? vision : autoReview; return scope.mutate(ops) }, saveMemory: ops => memory.mutate(ops),
+    inject: (): ModelSwitchSettingsFace => ({ t, hooks: { subagentSettings: subagent, autoReviewSettings: autoReview, compactionSettings: compaction, titleSettings: sessionTitle, memorySettings: memory, visionSettings: vision, switchSettings: owned }, capabilities: RUNTIME_CAPABILITIES, saveSubagent: ops => subagent.mutate(ops), saveCapability: (route, ops) => { const scope = route === 'compaction' ? compaction : route === 'title' ? sessionTitle : route === 'memory' ? memory : route === 'vision' ? vision : autoReview; return scope.mutate(ops) }, saveMemory: ops => memory.mutate(ops),
             saveReviewAllowlist: async ({ enabled, tools }: { enabled: boolean; tools: readonly string[] }) => {
         // One atomic write: the switch and the list are one setting unit, so a
         // refused write can never leave "enabled" pointing at a stale list.
@@ -105,15 +102,6 @@ export function apply(ctx: ClientContext): void {
         groups: sortCatalogGroupsWithRoutes(withAntigravityCatalog(response.value.groups, enabled), order, readCatalogRoutes(directory)),
         failures: response.value.failures,
       }
-        }, ...(connectionRpc === undefined ? {} : { loadCapabilities: async (revision?: number, signal?: AbortSignal): Promise<CapabilitiesSnapshot> => {
-      const rpc = connectionRpc
-      if (rpc === undefined) throw new Error(t('catalogFailed'))
-      // Keep the Host capability endpoint out of the browser bundle.
-      const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'capabilities', revision === undefined ? {} : { revision }, signal)
-      if (!response.ok || response.value === undefined) throw new Error(t('catalogFailed'))
-      const snapshot = decodeCapabilitiesSnapshot(response.value)
-      if (snapshot === undefined) throw new Error(t('catalogFailed'))
-      return snapshot
-    } }), subscribeProviderOrder }),
+        }, subscribeProviderOrder }),
   }, ModelSwitchSettings))
 }

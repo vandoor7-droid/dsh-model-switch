@@ -116,7 +116,10 @@ export function capabilitiesRpc(
   let previous: string | undefined
   const read = (): CapabilitiesSnapshot => {
     const capabilities = snapshot()
-    const signature = JSON.stringify(capabilities)
+    // The registry is the only live input left on this payload, so its provider
+    // set takes part in the signature: a registration or disposal must advance the
+    // wire revision even when the frozen capabilities object is unchanged.
+    const signature = JSON.stringify({ capabilities, providers: registry.list().map(entry => entry.provider) })
     if (previous !== undefined && signature !== previous) revision++
     previous = signature
     return { revision, capabilities }
@@ -190,5 +193,5 @@ export function installCapabilitiesRpc(ctx: Context, registry: ModelSwitchAdapte
       fetch: request => handleFetchRpc(request, handler, scope.connection.operator),
     })
     return async () => { lifetime.abort(); await dispose() }
-  }, 'Model Switch: lifecycle-owned search capability metadata'))
+  }, 'Model Switch: lifecycle-owned capability metadata'))
 }

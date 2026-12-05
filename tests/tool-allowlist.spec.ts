@@ -189,7 +189,6 @@ describe('resolveToolSource', () => {
     expect(resolveToolSource('browser_window_status').repo).toBe('https://github.com/drscrewdriver/dsh-browser-cdp')
     expect(resolveToolSource('ops_bash').repo).toBe('https://github.com/T-Auto/dsh-ops')
     expect(resolveToolSource('memory_read').repo).toBe('https://github.com/AskTheWay/dsh-auto-memory')
-    expect(resolveToolSource('generate_image').repo).toBe('https://github.com/vandoor7-droid/dsh-model-switch')
     expect(resolveToolSource('vision_describe').repo).toBe('https://github.com/ysr666/dsh-vision-router')
     expect(resolveToolSource('univer_status').repo).toBe('https://github.com/dream-num/dsh-univer-office')
     expect(resolveToolSource('mcp__mineru-mcp__get_task_progress').repo).toBe('https://gitee.com/vandoor2/mineru-mcp')

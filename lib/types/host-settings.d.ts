@@ -8,10 +8,6 @@ export interface ModelSwitchSettings {
     subagentProvider?: string;
     subagentModel?: string;
     subagentReasoningEffort?: string;
-    searchProvider?: string;
-    searchModel?: string;
-    imageProvider?: string;
-    imageModel?: string;
     /** Reviewer provider for the Auto preset; both fields unset = follow the session model. */
     autoReviewProvider?: string;
     /** Reviewer model for the Auto preset; set together with `autoReviewProvider`. */
@@ -69,10 +65,6 @@ export interface Config {
     subagentProvider: Volatile<string | undefined>;
     subagentModel: Volatile<string | undefined>;
     subagentReasoningEffort: Volatile<string | undefined>;
-    searchProvider: Volatile<string | undefined>;
-    searchModel: Volatile<string | undefined>;
-    imageProvider: Volatile<string | undefined>;
-    imageModel: Volatile<string | undefined>;
     autoReviewProvider: Volatile<string | undefined>;
     autoReviewModel: Volatile<string | undefined>;
     /** Opt-in: skip the Auto reviewer for allowlisted pure-read tools (default off). */

@@ -11,10 +11,6 @@ export interface ModelSwitchSettings {
   subagentProvider?: string
   subagentModel?: string
   subagentReasoningEffort?: string
-  searchProvider?: string
-  searchModel?: string
-  imageProvider?: string
-  imageModel?: string
   /** Reviewer provider for the Auto preset; both fields unset = follow the session model. */
   autoReviewProvider?: string
   /** Reviewer model for the Auto preset; set together with `autoReviewProvider`. */
@@ -73,10 +69,6 @@ export interface Config {
   subagentProvider: Volatile<string | undefined>
   subagentModel: Volatile<string | undefined>
   subagentReasoningEffort: Volatile<string | undefined>
-  searchProvider: Volatile<string | undefined>
-  searchModel: Volatile<string | undefined>
-  imageProvider: Volatile<string | undefined>
-  imageModel: Volatile<string | undefined>
   autoReviewProvider: Volatile<string | undefined>
   autoReviewModel: Volatile<string | undefined>
   /** Opt-in: skip the Auto reviewer for allowlisted pure-read tools (default off). */
@@ -111,10 +103,6 @@ export const Config: z<any, Config, 'plain'> = z.object({
   subagentProvider: z.string().volatile(),
   subagentModel: z.string().volatile(),
   subagentReasoningEffort: z.string().volatile(),
-  searchProvider: z.string().volatile(),
-  searchModel: z.string().volatile(),
-  imageProvider: z.string().volatile(),
-  imageModel: z.string().volatile(),
   autoReviewProvider: z.string().volatile(),
   autoReviewModel: z.string().volatile(),
   autoReviewSkipReadOnly: z.boolean().default(false).volatile(),
@@ -153,10 +141,6 @@ export function readConfig(config: Config): ModelSwitchSettings {
   const subagentProvider = config.subagentProvider.get()
   const subagentModel = config.subagentModel.get()
   const subagentReasoningEffort = config.subagentReasoningEffort.get()
-  const searchProvider = config.searchProvider.get()
-  const searchModel = config.searchModel.get()
-  const imageProvider = config.imageProvider.get()
-  const imageModel = config.imageModel.get()
   const autoReviewProvider = config.autoReviewProvider.get()
   const autoReviewModel = config.autoReviewModel.get()
   const autoReviewSkipReadOnly = config.autoReviewSkipReadOnly.get()
@@ -177,10 +161,6 @@ export function readConfig(config: Config): ModelSwitchSettings {
     ...(subagentProvider === undefined ? {} : { subagentProvider }),
     ...(subagentModel === undefined ? {} : { subagentModel }),
     ...(subagentReasoningEffort === undefined ? {} : { subagentReasoningEffort }),
-    ...(searchProvider === undefined ? {} : { searchProvider }),
-    ...(searchModel === undefined ? {} : { searchModel }),
-    ...(imageProvider === undefined ? {} : { imageProvider }),
-    ...(imageModel === undefined ? {} : { imageModel }),
     ...(autoReviewProvider === undefined || autoReviewProvider === '' ? {} : { autoReviewProvider }),
     ...(autoReviewModel === undefined || autoReviewModel === '' ? {} : { autoReviewModel }),
     ...(autoReviewSkipReadOnly ? { autoReviewSkipReadOnly } : {}),

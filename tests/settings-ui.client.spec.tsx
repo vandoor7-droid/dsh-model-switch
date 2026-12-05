@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
@@ -75,8 +76,6 @@ function face(options?: {
     : snapshot({
         ...(options?.providerGroups === undefined ? {} : { providerGroups: options.providerGroups }),
       })
-  const searchSettings = snapshot({ provider: 'codex', model: 'gpt-search' })
-  const imageSettings = snapshot({ provider: 'grok', model: 'grok-imagine-image-quality' })
   // Unset reviewer fields = the shipped default: reviews follow the session model.
   const autoReviewSettings = snapshot(options?.autoReview ?? {})
   // Unset compaction fields = the official default: compaction follows the conversation target.
@@ -90,11 +89,7 @@ function face(options?: {
     t: (key: string) => key,
     capabilities: {
       centralSubagentRouting: { available: true },
-      searchProviderAdapters: { available: true, providers: ['codex'] },
-      imageProviderAdapters: { available: true, providers: ['codex', 'grok'] },
     },
-    useSearchSettings: () => searchSettings,
-    useImageSettings: () => imageSettings,
     useAutoReviewSettings: () => autoReviewSettings,
     useCompactionSettings: () => compactionSettings,
     useTitleSettings: () => titleSettings,
@@ -157,14 +152,34 @@ function capabilityOps(mock: ReturnType<typeof vi.fn>): readonly { field: string
 }
 
 describe('Model Switch settings menu', () => {
+  it('no longer renders the removed Web search and image generation cards', () => {
+    const markup = renderSettings({ providerGroups: [entryOf('codex', {})] })
+    expect(markup).not.toContain('>search<')
+    expect(markup).not.toContain('>image<')
+    expect(markup).not.toContain('searchHelp')
+    expect(markup).not.toContain('imageHelp')
+  })
+
+  // Structural assertion: the rows only render once a provider is picked, which an
+  // SSR snapshot cannot do, so the order is pinned on the component source instead.
+  it('orders provider-group rows like the capability cards, both three-column rows last', async () => {
+    const source = await readFile(new URL('../src/client/ModelSwitchSettings.tsx', import.meta.url), 'utf8')
+    const start = source.indexOf("props.t('providerGroupsCard')")
+    expect(start).toBeGreaterThanOrEqual(0)
+    const section = source.slice(start)
+    const order = ['autoReview', 'compaction', 'sessionTitle', 'vision', 'memory', 'subagent']
+      .map(key => ({ key, at: section.indexOf("<span className={css.rowTitle}>{props.t('" + key + "')}") }))
+    for (const item of order) expect(item.at, item.key).toBeGreaterThanOrEqual(0)
+    for (let i = 1; i < order.length; i++) expect(order[i].at, order[i].key).toBeGreaterThan(order[i - 1].at)
+  })
+
+
   it('shows Subagent and Capability RouteCards without Send protection or a follow-main select', () => {
     const markup = renderSettings()
 
     expect(markup).not.toContain('>main<')
     expect(markup).toContain('>subagent<')
-    expect(markup).toContain('>search<')
     expect(markup).toContain('>vision<')
-    expect(markup).toContain('>image<')
     expect(markup).not.toContain('sendProtection')
     expect(markup).not.toContain('compactOnSwitch')
     expect(markup).toContain('role="switch"')

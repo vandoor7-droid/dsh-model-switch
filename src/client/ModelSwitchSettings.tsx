@@ -7,7 +7,6 @@ import { DEFAULT_READ_ONLY_TOOLS, isAllowedByList, resolveToolSource, validateAl
 import { groupOf, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
 import { capabilityGroupPins, type CapabilityGroupPin } from '../session-route.js'
 import type { RuntimeCapabilities } from '../runtime-capabilities.js'
-import { searchGroupsFromCapabilities, type CapabilitiesSnapshot } from './search-capabilities.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
 import { isAgentRole, matchCatalogModel } from './antigravity-catalog.ts'
 import { deriveRouteChoices, groupProviderChoices as groupProviderOptions, selectRouteModel, useSettingsCatalog, type Choice, type RouteModelSelection, type SettingsCatalogPayload } from './main-row-controller.js'
@@ -16,14 +15,14 @@ import type { ConfigViewForm, ConfigViewOp } from './derived-config-form.js'
 
 export interface ModelSwitchSettingsFace {
   t: (key: ModelSwitchLocaleKey) => string
-  hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; searchSettings: ConfigViewForm<CapabilityRouteView>; imageSettings: ConfigViewForm<CapabilityRouteView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
+  hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
   capabilities: RuntimeCapabilities
   /**
    * Apply one row's changes as a SINGLE revision-fenced write, so a refused
    * write can never leave a half-written provider/model pair behind.
    */
   saveSubagent: (ops: readonly ConfigViewOp<SubagentSettingsView>[]) => Promise<void>
-  saveCapability: (route: 'search' | 'image' | 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>
+  saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>
   /** The memory row save; its ops carry the reasoning-effort field alongside the pair. */
   saveMemory: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>
   /** Persist the read-only skip switch and its allowlist as one atomic write. */
@@ -34,14 +33,13 @@ export interface ModelSwitchSettingsFace {
   saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined) => Promise<void>
   loadCatalog: () => Promise<SettingsCatalogPayload>
   /** Host capabilities long-poll; absent in legacy faces, which keep the static-capabilities path. */
-  loadCapabilities?: (revision?: number, signal?: AbortSignal) => Promise<CapabilitiesSnapshot>
   subscribeProviderOrder?: (listener: () => void) => () => void
   /** ProviderDirectory-owned role lookup; absent when the owner seam is unavailable. */
   providerRoleOf?: (key: string) => string
 }
 
 export type ModelSwitchSettingsProps = PropsRuntime<'settings.section'> & InjectFace<ModelSwitchSettingsFace>
-type RouteId = 'subagent' | 'search' | 'image' | 'autoReview' | 'compaction' | 'sessionTitle' | 'memory' | 'vision' | 'providerGroups' | 'allowlist'
+type RouteId = 'subagent' | 'autoReview' | 'compaction' | 'sessionTitle' | 'memory' | 'vision' | 'providerGroups' | 'allowlist'
 type RouteIconKind = RouteId
 
 function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
@@ -76,8 +74,7 @@ function RouteIcon({ kind }: { kind: RouteIconKind }): ReactNode {
   if (kind === 'providerGroups') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 5.5h12M3 12.5h12" stroke="currentColor" strokeLinecap="round" /><circle cx="6.5" cy="5.5" r="2" stroke="currentColor" /><circle cx="11.5" cy="12.5" r="2" stroke="currentColor" /></svg>
   if (kind === 'compaction') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M5 3.5 9 7.5l4-4M5 14.5 9 10.5l4 4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
   if (kind === 'subagent') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="6" cy="6" r="2.5" stroke="currentColor" /><circle cx="12.5" cy="11.5" r="2" stroke="currentColor" /><path d="M3 14c.4-2.5 1.6-4 3-4s2.6 1.5 3 4M10 7.5c.5-.8 1.3-1.2 2.2-1.2 1.5 0 2.6 1 2.8 2.7" stroke="currentColor" strokeLinecap="round" /></svg>
-  if (kind === 'search') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="4.5" stroke="currentColor" /><path d="m11.5 11.5 3.5 3.5" stroke="currentColor" strokeLinecap="round" /></svg>
-  if (kind === 'image') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><rect x="2.5" y="3" width="13" height="12" rx="2" stroke="currentColor" /><circle cx="6.5" cy="7" r="1.3" stroke="currentColor" /><path d="m4 13 3.5-3 2.2 2 1.8-1.6 2.5 2.6" stroke="currentColor" strokeLinejoin="round" /></svg>
+
   if (kind === 'autoReview') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M9 2.5 14.5 4.8v4.1c0 3.1-2.3 5.7-5.5 6.6-3.2-.9-5.5-3.5-5.5-6.6V4.8L9 2.5Z" stroke="currentColor" strokeLinejoin="round" /><path d="m6.6 8.9 1.7 1.7 3.2-3.4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
   if (kind === 'sessionTitle') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M3 4.5h7.5l4.2 4.2-5.7 5.7L3 9.8V4.5Z" stroke="currentColor" strokeLinejoin="round" /><circle cx="6.2" cy="7.2" r="1.1" stroke="currentColor" /></svg>
   if (kind === 'memory') return <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><path d="M4.5 3.5h9v11h-9z" stroke="currentColor" strokeLinejoin="round" /><path d="M7 6.5h4M7 9h4M7 11.5h2.5" stroke="currentColor" strokeLinecap="round" /></svg>
@@ -184,17 +181,6 @@ function firstCatalogRoute(groups: readonly ModelProviderGroup[]): RouteModelSel
   const model = provider?.models[0]
   return provider === undefined || model === undefined ? undefined : selectRouteModel(groups, provider.id, model.id)
 }
-
-function capabilityChoices(groups: readonly ModelProviderGroup[], route: CapabilityRouteView | undefined, providers: readonly string[] | undefined, kind: 'search' | 'image'): { providers: Choice[]; models: Choice[] } {
-  const choices = deriveRouteChoices(groups, route, providers)
-  if (kind === 'image' && route?.provider === 'grok') {
-    const models: Choice[] = [{ id: 'grok-imagine-image-quality', name: 'Grok Imagine 1.0' }]
-    if (route.model !== undefined && !models.some(model => model.id === route.model)) models.push({ id: route.model, name: route.model, unavailable: true })
-    return { providers: choices.providers, models }
-  }
-  return choices
-}
-
 /**
  * Whether the memory-distillation card and its provider-group row render.
  *
@@ -226,8 +212,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   // failures as model-less providers, so a hiccup never renders as "deleted".
   const { groups, status: catalogStatus, error: catalogError, reload: reloadCatalog } = useSettingsCatalog(props)
   const subagent = props.useSubagentSettings(value => value)
-  const search = props.useSearchSettings(value => value)
-  const image = props.useImageSettings(value => value)
+
   const autoReview = props.useAutoReviewSettings(value => value)
   const compaction = props.useCompactionSettings(value => value)
   const sessionTitle = props.useTitleSettings(value => value)
@@ -236,8 +221,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const switchSettings = props.useSwitchSettings(value => value)
   const [open, setOpen] = useState<RouteId | undefined>()
   const [subagentDraft, setSubagentDraft, resetSubagent] = useDraft(subagent)
-  const [searchDraft, setSearchDraft, resetSearch] = useDraft(search)
-  const [imageDraft, setImageDraft, resetImage] = useDraft(image)
   const [autoReviewDraft, setAutoReviewDraft, resetAutoReview] = useDraft(autoReview)
   const [compactionDraft, setCompactionDraft, resetCompaction] = useDraft(compaction)
   const [titleDraft, setTitleDraft, resetTitle] = useDraft(sessionTitle)
@@ -251,41 +234,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const [catalogRows, setCatalogRows] = useState<readonly ToolCatalogRow[] | undefined>(undefined)
   const [catalogState, setCatalogState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [reviewStatus, setReviewStatus] = useState<ReviewStatusView | undefined>(undefined)
-  const loadSearchCapabilities = props.loadCapabilities
-  const [searchSnapshot, setSearchSnapshot] = useState<CapabilitiesSnapshot | undefined>(undefined)
-  const [searchError, setSearchError] = useState<string | undefined>(undefined)
-  // One effect owns the Host long-poll chain and its abort signal.
-  useEffect(() => {
-    if (loadSearchCapabilities === undefined) return
-    let live = true
-    const scope = new AbortController()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let failures = 0
-    let signature: string | undefined
-    const poll = async (revision: number | undefined): Promise<void> => {
-      try {
-        const snapshot = await loadSearchCapabilities(revision, scope.signal)
-        if (!live) return
-        // Revisions belong to an RPC owner; compare content to accept restarts without heartbeat renders.
-        const nextSignature = JSON.stringify(snapshot)
-        if (signature !== nextSignature || failures > 0) {
-          signature = nextSignature
-          setSearchSnapshot(snapshot)
-          setSearchError(undefined)
-        }
-        failures = 0
-        void poll(snapshot.revision)
-      } catch (error) {
-        if (!live || scope.signal.aborted) return
-        failures = Math.min(failures + 1, 8)
-        if (failures >= 3) setSearchError(error instanceof Error ? error.message : props.t('catalogFailed'))
-        // Stay fail-closed but recover without remounting; retry delay is capped at the Host heartbeat.
-        timer = setTimeout(() => { if (live) void poll(undefined) }, Math.min(250 * 2 ** (failures - 1), 20_000))
-      }
-    }
-    void poll(undefined)
-    return () => { live = false; scope.abort(); if (timer !== undefined) clearTimeout(timer) }
-  }, [loadSearchCapabilities])
   const providerGroups = normalizeProviderGroups(switchSettings.value?.providerGroups)
   // The layering each capability card reports: its summary is the default used
   // when no provider group applies, and these are the groups that override it.
@@ -356,7 +304,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     if (initial !== undefined && initial.trim() !== '') setGroupProvider(initial)
   }, [groupProvider, providerGroups, groups])
   useEffect(() => { resyncGroupDraft() }, [groupProvider, switchSettings.value, subagent.value, autoReview.value, compaction.value, sessionTitle.value])
-  if ([subagent, search, image, switchSettings, sessionTitle].some(form => form.mode === 'memory')) {
+  if ([subagent, switchSettings, sessionTitle].some(form => form.mode === 'memory')) {
     return <main className={css.section}>
       <h1 className={css.title}>{props.t('title')}</h1>
       <p role="status" className={css.hint}>{props.t('remoteSettingsUnavailable')}</p>
@@ -374,11 +322,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     return efforts
   })()
   const defaultEffort = routeDefaultEffort(groups, subagentRoute)
-  const searchLive = searchSnapshot?.capabilities
-  const searchGroups = searchGroupsFromCapabilities(searchLive)
-  const searchChoices = capabilityChoices(searchGroups, searchDraft, undefined, 'search')
-  const searchAvailable = searchLive?.searchProviderAdapters.available ?? false
-  const imageChoices = capabilityChoices(groups, imageDraft, props.capabilities.imageProviderAdapters.providers ?? [], 'image')
   const autoReviewChoices = deriveRouteChoices(groups, autoReviewDraft)
   const autoReviewOn = routePairConfigured(autoReview.value)
   const compactionChoices = deriveRouteChoices(groups, compactionDraft)
@@ -394,8 +337,8 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     return efforts
   })()
   const titleOn = routePairConfigured(sessionTitle.value)
+  const synced = [subagent, autoReview, compaction, sessionTitle].every(snapshot => snapshot.status === 'ready')
   const catalogSeed = firstCatalogRoute(groups)
-  const synced = [subagent, search, image, autoReview, compaction, sessionTitle].every(snapshot => snapshot.status === 'ready')
   /**
    * Run one row save with a visible outcome that ALWAYS settles.
    *
@@ -513,13 +456,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     { field: 'provider', value: next.provider },
     { field: 'model', value: next.model },
   ]
-  const saveCapability = (route: 'search' | 'image', next: CapabilityRouteView | undefined): void => {
-    if (next === undefined) return
-    const provider = (next.provider ?? '').trim()
-    const model = (next.model ?? '').trim()
-    if (provider === '' || model === '') return
-    void run(route, () => props.saveCapability(route, [{ field: 'provider', value: provider }, { field: 'model', value: model }]))
-  }
   const saveAutoReview = (): void => {
     if (autoReviewDraft === undefined || (autoReviewDraft.provider ?? '').trim() === '' || (autoReviewDraft.model ?? '').trim() === '') return
     void run('autoReview', () => props.saveCapability('autoReview', pairOps(autoReviewDraft)))
@@ -602,7 +538,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const compactionSwitchDisabled = busy !== undefined || !compaction.writable || compaction.value === undefined || (!compactionOn && catalogSeed === undefined)
   const titleSwitchDisabled = busy !== undefined || !sessionTitle.writable || sessionTitle.value === undefined || (!titleOn && catalogSeed === undefined)
   const subagentDisabled = subagent.status !== 'ready' || !subagent.writable || subagentDraft === undefined || busy !== undefined || !subagentOn || (subagentDraft.provider ?? '').trim() === '' || (subagentDraft.model ?? '').trim() === ''
-  const capabilityDisabled = (_route: 'search' | 'image', snapshot: ConfigFormSnapshot<CapabilityRouteView>, next: CapabilityRouteView | undefined): boolean => snapshot.status !== 'ready' || !snapshot.writable || next === undefined || busy !== undefined || (next.provider ?? '').trim() === '' || (next.model ?? '').trim() === ''
   const autoReviewDisabled = autoReview.status !== 'ready' || !autoReview.writable || autoReviewDraft === undefined || busy !== undefined || !autoReviewOn || (autoReviewDraft.provider ?? '').trim() === '' || (autoReviewDraft.model ?? '').trim() === ''
   const compactionDisabled = compaction.status !== 'ready' || !compaction.writable || compactionDraft === undefined || busy !== undefined || !compactionOn || (compactionDraft.provider ?? '').trim() === '' || (compactionDraft.model ?? '').trim() === ''
   const titleDisabled = sessionTitle.status !== 'ready' || !sessionTitle.writable || titleDraft === undefined || busy !== undefined || !titleOn || (titleDraft.provider ?? '').trim() === '' || (titleDraft.model ?? '').trim() === ''
@@ -749,19 +684,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     </section>
 
     <section className={css.group}><h2 className={css.groupLabel}>{props.t('capabilityRoutes')}</h2>
-      {searchAvailable ? <RouteCard title={props.t('search')} summary={searchDraft === undefined ? props.t('loading') : routeName(searchGroups, searchDraft)} icon="search" open={open === 'search'} onToggle={() => { toggle('search') }}>
-        {searchDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('searchHelp')}</p>{searchError === undefined ? null : <p className={css.hint}>{searchError}</p>}<div className={css.formGrid}>
-          <Field label={props.t('provider')} value={searchDraft.provider} disabled={busy !== undefined || !search.writable || searchError !== undefined} choices={searchChoices.providers} onChange={provider => { const first = searchGroups.find(group => group.id === provider)?.models[0]; setSearchDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />
-          <Field label={props.t('model')} value={searchDraft.model} disabled={busy !== undefined || !search.writable || searchError !== undefined} choices={searchChoices.models} onChange={model => { setSearchDraft({ ...searchDraft, model }) }} />
-        </div><Actions t={props.t} busy={busy === 'search'} disabled={capabilityDisabled('search', search, searchDraft) || searchError !== undefined || !searchGroups.some(group => group.id === searchDraft.provider && group.models.some(model => model.id === searchDraft.model))} {...(message?.route === 'search' ? { message: message.text } : {})} onCancel={() => { resetSearch(); setMessage(undefined) }} onSave={() => { saveCapability('search', searchDraft) }} /></>}
-      </RouteCard> : <RouteCard title={props.t('search')} summary={searchError ?? unavailable('searchProviderAdapters')} icon="search" open={false} onToggle={() => {}} disabled badge={props.t('unavailable')} badgeWarn />}
-
-      {props.capabilities.imageProviderAdapters.available ? <RouteCard title={props.t('image')} summary={imageDraft === undefined ? props.t('loading') : routeName(groups, imageDraft)} icon="image" open={open === 'image'} onToggle={() => { toggle('image') }}>
-        {imageDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('imageHelp')}</p><div className={css.formGrid}>
-          <Field label={props.t('provider')} value={imageDraft.provider} disabled={busy !== undefined || !image.writable} choices={imageChoices.providers} onChange={provider => { const model = provider === 'grok' ? 'grok-imagine-image-quality' : groups.find(group => group.id === provider)?.models[0]?.id; setImageDraft({ provider, ...(model === undefined ? {} : { model }) }) }} />
-          <Field label={props.t('model')} value={imageDraft.model} disabled={busy !== undefined || !image.writable} choices={imageChoices.models} onChange={model => { setImageDraft({ ...imageDraft, model }) }} />
-        </div><Actions t={props.t} busy={busy === 'image'} disabled={capabilityDisabled('image', image, imageDraft)} {...(message?.route === 'image' ? { message: message.text } : {})} onCancel={() => { resetImage(); setMessage(undefined) }} onSave={() => { saveCapability('image', imageDraft) }} /></>}
-      </RouteCard> : <RouteCard title={props.t('image')} summary={unavailable('imageProviderAdapters')} icon="image" open={false} onToggle={() => {}} disabled badge={props.t('unavailable')} badgeWarn />}
 
       <RouteCard title={props.t('autoReview')} summary={autoReviewDraft === undefined ? props.t('loading') : autoReviewOn ? routeName(groups, autoReviewDraft) : props.t('autoReviewFollow')} hint={props.t('autoReviewHelp')} note={groupNote(props.t, groupPins.autoReview)} icon="autoReview" open={open === 'autoReview' && autoReviewOn} onToggle={() => { if (autoReviewOn) toggle('autoReview') }} expandable={autoReviewOn} trailing={autoReviewDraft === undefined ? undefined : <InstantSwitch checked={autoReviewOn} disabled={autoReviewSwitchDisabled} label={props.t('autoReview')} onChange={persistAutoReviewEnabled} />}>
         {autoReviewDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t((props.capabilities.autoReview?.available ?? true) ? 'autoReviewTakeoverNote' : 'autoReviewTakeoverWarning')}</p><p className={css.hint}>{props.t('autoReviewRouteHelp')}</p><div className={css.formGrid}>
@@ -855,18 +777,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         {groupProvider === '' || groupDraft === undefined ? <p className={css.hint}>{props.t('providerGroupPick')}</p> : <>
           <div className={css.rowCard}>
             <div className={css.rowCopy}>
-              <span className={css.rowTitle}>{props.t('compaction')}</span>
-              <p className={css.hint}>{groupCompaction === undefined ? props.t('compactionFollow') : routeName(groups, groupCompaction)}</p>
-            </div>
-            <InstantSwitch checked={groupCompaction !== undefined} disabled={groupControlsDisabled || (groupCompaction === undefined && catalogSeed === undefined && !compactionOn)} label={props.t('compaction')} onChange={value => { if (value) enableGroupCapability('compaction'); else disableGroupCapability('compaction') }} />
-          </div>
-          {groupCompaction === undefined ? null : <div className={css.formGrid}>
-            <Field label={props.t('provider')} value={groupCompaction.provider} disabled={groupControlsDisabled} choices={groupCompactionChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, compactProvider: provider, compactModel: first?.id ?? '' }) }} />
-            <Field label={props.t('model')} value={groupCompaction.model} disabled={groupControlsDisabled} choices={groupCompactionChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, compactModel: model }) }} />
-          </div>}
-
-          <div className={css.rowCard}>
-            <div className={css.rowCopy}>
               <span className={css.rowTitle}>{props.t('autoReview')}</span>
               <p className={css.hint}>{groupAutoReview === undefined ? props.t('autoReviewFollow') : routeName(groups, groupAutoReview)}</p>
             </div>
@@ -875,6 +785,18 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
           {groupAutoReview === undefined ? null : <div className={css.formGrid}>
             <Field label={props.t('provider')} value={groupAutoReview.provider} disabled={groupControlsDisabled} choices={groupAutoReviewChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, autoReviewProvider: provider, autoReviewModel: first?.id ?? '' }) }} />
             <Field label={props.t('model')} value={groupAutoReview.model} disabled={groupControlsDisabled} choices={groupAutoReviewChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, autoReviewModel: model }) }} />
+          </div>}
+
+          <div className={css.rowCard}>
+            <div className={css.rowCopy}>
+              <span className={css.rowTitle}>{props.t('compaction')}</span>
+              <p className={css.hint}>{groupCompaction === undefined ? props.t('compactionFollow') : routeName(groups, groupCompaction)}</p>
+            </div>
+            <InstantSwitch checked={groupCompaction !== undefined} disabled={groupControlsDisabled || (groupCompaction === undefined && catalogSeed === undefined && !compactionOn)} label={props.t('compaction')} onChange={value => { if (value) enableGroupCapability('compaction'); else disableGroupCapability('compaction') }} />
+          </div>
+          {groupCompaction === undefined ? null : <div className={css.formGrid}>
+            <Field label={props.t('provider')} value={groupCompaction.provider} disabled={groupControlsDisabled} choices={groupCompactionChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, compactProvider: provider, compactModel: first?.id ?? '' }) }} />
+            <Field label={props.t('model')} value={groupCompaction.model} disabled={groupControlsDisabled} choices={groupCompactionChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, compactModel: model }) }} />
           </div>}
 
           <div className={css.rowCard}>
@@ -889,6 +811,20 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('model')} value={groupTitle.model} disabled={groupControlsDisabled} choices={groupTitleChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, titleModel: model }) }} />
           </div>}
 
+          {VISION_CAPABILITY_UI ? <>
+          <div className={css.rowCard}>
+            <div className={css.rowCopy}>
+              <span className={css.rowTitle}>{props.t('vision')}</span>
+              <p className={css.hint}>{groupVision === undefined ? props.t('visionFollow') : routeName(groups, groupVision)}</p>
+            </div>
+            <InstantSwitch checked={groupVision !== undefined} disabled={groupControlsDisabled || (groupVision === undefined && catalogSeed === undefined)} label={props.t('vision')} onChange={value => { if (value) enableGroupCapability('vision'); else disableGroupCapability('vision') }} />
+          </div>
+          {groupVision === undefined ? null : <div className={css.formGrid}>
+            <Field label={props.t('provider')} value={groupVision.provider} disabled={groupControlsDisabled} choices={groupVisionChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, visionProvider: provider, visionModel: first?.id ?? '' }) }} />
+            <Field label={props.t('model')} value={groupVision.model} disabled={groupControlsDisabled} choices={groupVisionChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, visionModel: model }) }} />
+          </div>}
+          </> : null}
+
           {MEMORY_CAPABILITY_UI ? <>
           <div className={css.rowCard}>
             <div className={css.rowCopy}>
@@ -901,20 +837,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('provider')} value={groupMemory.provider} disabled={groupControlsDisabled} choices={groupMemoryChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, memoryProvider: provider, memoryModel: first?.id ?? '' }) }} />
             <Field label={props.t('model')} value={groupMemory.model} disabled={groupControlsDisabled} choices={groupMemoryChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, memoryModel: model }) }} />
             <Field label={props.t('memoryEffort')} value={groupDraft.memoryReasoningEffort ?? ''} disabled={groupControlsDisabled} choices={groupMemoryEfforts} emptyLabel={props.t('effortAuto')} onChange={effort => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, memoryReasoningEffort: effort }) }} />
-          </div>}
-          </> : null}
-
-          {VISION_CAPABILITY_UI ? <>
-          <div className={css.rowCard}>
-            <div className={css.rowCopy}>
-              <span className={css.rowTitle}>{props.t('vision')}</span>
-              <p className={css.hint}>{groupVision === undefined ? props.t('visionFollow') : routeName(groups, groupVision)}</p>
-            </div>
-            <InstantSwitch checked={groupVision !== undefined} disabled={groupControlsDisabled || (groupVision === undefined && catalogSeed === undefined)} label={props.t('vision')} onChange={value => { if (value) enableGroupCapability('vision'); else disableGroupCapability('vision') }} />
-          </div>
-          {groupVision === undefined ? null : <div className={css.formGrid}>
-            <Field label={props.t('provider')} value={groupVision.provider} disabled={groupControlsDisabled} choices={groupVisionChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, visionProvider: provider, visionModel: first?.id ?? '' }) }} />
-            <Field label={props.t('model')} value={groupVision.model} disabled={groupControlsDisabled} choices={groupVisionChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, visionModel: model }) }} />
           </div>}
           </> : null}
 

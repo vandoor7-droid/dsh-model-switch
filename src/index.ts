@@ -1,6 +1,6 @@
 export { Config, readConfig, type ModelSwitchSettings } from './host-settings.js'
 export { ModelSwitchRuntime } from './host-runtime.js'
-export { ModelSwitchAdapterRegistry, type ModelSwitchProviderAdapters, type ModelSwitchSearchAdapter, type ModelSwitchImageAdapter, type ModelSwitchImageRequest, type ModelSwitchGeneratedImage } from './adapter-registry.js'
+export { ModelSwitchAdapterRegistry, type ModelSwitchProviderAdapters } from './adapter-registry.js'
 export { RUNTIME_CAPABILITIES, type RuntimeCapabilities, type RuntimeCapability } from './runtime-capabilities.js'
 export {
   parsePickerId, groupFamilies, planReviewOf, selectPlanReview, approvePlanReview,

@@ -124,15 +124,6 @@ describe('Client ConfigForms surface', () => {
     expect((face.hooks as Record<string, unknown>).mainSettings).toBeUndefined()
   })
 
-  it('maps capability edits over the connection rpc through loadCapabilities', async () => {
-    const { registration, rpc } = ctxWith()
-    const face = (registration?.inject as () => {
-      loadCapabilities(revision?: number, signal?: AbortSignal): Promise<unknown>
-    })()
-    await face.loadCapabilities(4)
-    expect(rpc.call).toHaveBeenCalledWith('/api', 'plugin-rpc/model-switch', { endpoint: 'capabilities', payload: { revision: 4 } }, undefined)
-  })
-
   it('omits removed send-time compaction controls and maps subagent mode toggle helpers', () => {
     const { registration } = ctxWith()
     const face = (registration?.inject as () => Record<string, unknown>)()

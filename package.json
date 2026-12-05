@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-switch",
-  "version": "0.4.86",
+  "version": "0.5.0",
   "description": "Explicit model routing plus composer/Plan picker for DeepSeek Harness",
   "repository": {
     "type": "git",
@@ -174,7 +174,6 @@
     "@deepseek-ai/dsh-tools": ">=0.1.7-alpha.2",
     "@deepseek-ai/dsh-util-time": ">=0.1.7-alpha.2",
     "@deepseek-ai/dsh-web": ">=0.1.7-alpha.2",
-    "@deepseek-ai/dsh-web-search-deepseek": ">=0.1.7-alpha.2",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },

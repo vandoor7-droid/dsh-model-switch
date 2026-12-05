@@ -14,11 +14,6 @@ declare module '@deepseek-ai/cordis' {
 export declare class ModelSwitchRuntime extends Service {
     static Config: import("@deepseek-ai/schemastery").default<any, Config, "plain">;
     get capabilities(): {
-        searchProviderAdapters: {
-            available: boolean;
-            providers: string[];
-            catalog: readonly import("./adapter-registry.js").SearchProviderMetadata[];
-        };
         autoReview: {
             available: boolean;
             reason?: never;
@@ -46,10 +41,6 @@ export declare class ModelSwitchRuntime extends Service {
         visionProviderAdapters: Readonly<{
             available: false;
             reason: "vision-provider-adapters";
-        }>;
-        imageProviderAdapters: Readonly<{
-            available: true;
-            providers: readonly string[];
         }>;
     };
     readonly adapters: ModelSwitchAdapterRegistry;

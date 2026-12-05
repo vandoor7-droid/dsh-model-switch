@@ -7,8 +7,6 @@ export const PROVIDERS_CONFIG_ID = 'llm-providers-ui'
 export interface ModelSwitchSettingsView {
   subagentMode: 'follow-main' | 'fixed'
   subagentProvider?: string; subagentModel?: string; subagentReasoningEffort?: string
-  searchProvider?: string; searchModel?: string
-  imageProvider?: string; imageModel?: string
   autoReviewProvider?: string; autoReviewModel?: string
   /** Opt-in read-only skip for the Auto reviewer; absent/false keeps every call reviewed. */
   autoReviewSkipReadOnly?: boolean
@@ -36,8 +34,6 @@ export const SUBAGENT_SETTINGS_FIELDS = Object.freeze({ mode: 'subagentMode', pr
 export function subagentModeForEnabled(enabled: boolean): SubagentSettingsView['mode'] {
   return enabled ? 'fixed' : 'follow-main'
 }
-export const SEARCH_SETTINGS_FIELDS = Object.freeze({ provider: 'searchProvider', model: 'searchModel' } as const)
-export const IMAGE_SETTINGS_FIELDS = Object.freeze({ provider: 'imageProvider', model: 'imageModel' } as const)
 /** Auto-preset reviewer route; both unset means the reviewer follows the session model. */
 export const AUTO_REVIEW_SETTINGS_FIELDS = Object.freeze({ provider: 'autoReviewProvider', model: 'autoReviewModel' } as const)
 /** Auto-reviewer read-only skip: the switch and its allowlist are edited as one unit. */
@@ -72,8 +68,6 @@ export const VISION_SETTINGS_FIELDS = Object.freeze({ provider: 'visionProvider'
 export function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView {
   return { mode: settings.subagentMode, ...(settings.subagentProvider === undefined ? {} : { provider: settings.subagentProvider }), ...(settings.subagentModel === undefined ? {} : { model: settings.subagentModel }), ...(settings.subagentReasoningEffort === undefined ? {} : { reasoningEffort: settings.subagentReasoningEffort }) }
 }
-export function deriveSearchSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.searchProvider === undefined ? {} : { provider: settings.searchProvider }), ...(settings.searchModel === undefined ? {} : { model: settings.searchModel }) } }
-export function deriveImageSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.imageProvider === undefined ? {} : { provider: settings.imageProvider }), ...(settings.imageModel === undefined ? {} : { model: settings.imageModel }) } }
 export function deriveAutoReviewSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.autoReviewProvider === undefined ? {} : { provider: settings.autoReviewProvider }), ...(settings.autoReviewModel === undefined ? {} : { model: settings.autoReviewModel }) } }
 export function deriveCompactionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.compactProvider === undefined ? {} : { provider: settings.compactProvider }), ...(settings.compactModel === undefined ? {} : { model: settings.compactModel }) } }
 export function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.titleProvider === undefined ? {} : { provider: settings.titleProvider }), ...(settings.titleModel === undefined ? {} : { model: settings.titleModel }) } }

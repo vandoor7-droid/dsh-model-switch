@@ -6,10 +6,6 @@ export interface ModelSwitchSettingsView {
     subagentProvider?: string;
     subagentModel?: string;
     subagentReasoningEffort?: string;
-    searchProvider?: string;
-    searchModel?: string;
-    imageProvider?: string;
-    imageModel?: string;
     autoReviewProvider?: string;
     autoReviewModel?: string;
     /** Opt-in read-only skip for the Auto reviewer; absent/false keeps every call reviewed. */
@@ -55,14 +51,6 @@ export declare const SUBAGENT_SETTINGS_FIELDS: Readonly<{
 }>;
 /** Instant Subagent header toggle. Off keeps the stored `follow-main` unset token. */
 export declare function subagentModeForEnabled(enabled: boolean): SubagentSettingsView['mode'];
-export declare const SEARCH_SETTINGS_FIELDS: Readonly<{
-    readonly provider: "searchProvider";
-    readonly model: "searchModel";
-}>;
-export declare const IMAGE_SETTINGS_FIELDS: Readonly<{
-    readonly provider: "imageProvider";
-    readonly model: "imageModel";
-}>;
 /** Auto-preset reviewer route; both unset means the reviewer follows the session model. */
 export declare const AUTO_REVIEW_SETTINGS_FIELDS: Readonly<{
     readonly provider: "autoReviewProvider";
@@ -109,8 +97,6 @@ export declare const VISION_SETTINGS_FIELDS: Readonly<{
     readonly model: "visionModel";
 }>;
 export declare function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView;
-export declare function deriveSearchSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
-export declare function deriveImageSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveAutoReviewSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveCompactionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
