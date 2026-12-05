@@ -2,7 +2,7 @@
 
 English | [中文](README.md)
 
-Choose one explicit route for the active session, Subagents, Web Search, image generation, Plan execution, automatic session naming, memory distillation, and vision (dsh-vision-router) in DeepSeek Harness. Model Switch uses public DSH services and provider-owned adapters; it does not patch DSH Core or manage provider credentials.
+Choose one explicit route for the active session, Subagents, Plan execution, automatic session naming, memory distillation, and vision (dsh-vision-router). Model Switch uses only public DSH services and provider-owned adapters; it never modifies DSH Core and never manages provider credentials.
 
 <p align="center"><img src="docs/screenshots/plan-review.png" alt="Plan Review card with the execution model picker and goal actions" width="380"></p>
 
@@ -15,8 +15,6 @@ Since 0.4.84 the composer model seat is back with the official ModelSelect: the 
 | Session model | The active conversation's provider/model/effort, changed by the official ModelSelect menu or the Plan Review card's execution picker. The deployment default (new sessions) is DSH's own; this plugin never writes it. |
 | Subagent | When a spawn names no provider, model, or effort: the delegating session's derived route — its provider group's subagent pair, else the fixed card's pair; with neither, official inherit (parent live request, then creation snapshot). A spawn that names a route is never overridden; workflow overrides remain authoritative. |
 | Plan Review | The card's Composer Picker commits the execution model before answering the pending plan review; the card also offers set-as-goal, reject, and discuss. |
-| Web Search | Keeps official `web_search`; after deployment opt-in, routes through the selected, dynamically declared provider search adapter. |
-| Image generation | Provides one stable `generate_image` tool routed through a selected Codex or Grok adapter. |
 
 Invalid, unavailable, or unsupported routes fail explicitly. Model Switch never silently falls back to another provider or model. Composer icons identify the execution runtime: DSH-owned LLM routes use the theme-adaptive DSH whale; providers declaring the Agent role use their own mark. Sidebar quota icons remain provider-specific.
 
@@ -26,7 +24,7 @@ The existing 3082 lab replay probe is `node scripts/check-lab-runtime-lock.mjs [
 
 ## Configure Subagents and capability routes
 
-Open **Settings → Model Switch**. The page hosts route cards for Subagent, Web search, Image generation, Auto review, Compaction, Session naming, Memory distillation, and Vision, plus the "Review bypass" (pure-read allowlist) and Provider groups cards. Subagents may follow the delegating session's derived route or a fixed provider, model, and effort. The "Review timeout" card was removed and frozen in 0.4.67 (see Compatibility).
+Open **Settings → Model Switch**. The page hosts route cards for Subagent, Auto review, Compaction, Session naming, Memory distillation, and Vision, plus the "Review bypass" (pure-read allowlist) and Provider groups cards. Subagents may follow the delegating session's derived route or a fixed provider, model, and effort. The "Review timeout" card was removed and frozen in 0.4.67 (see Compatibility).
 
 Since 0.4.23 this plugin no longer configures or protects the deployment default ("Main model"). That default is DSH's own: the Host persists the last session switch as the default (including switches made through this plugin's picker or the TUI), exactly like native switching — so a new session starts on whatever was last used. To pin a fixed default, use DSH's own **Settings → Models** page. Official DSH makes ConfigForms memory-only in non-loopback browsers, so the Settings page shows an unavailable message there; open Settings on the Host loopback URL instead. As a side effect of the removal, model switching is never blocked by settings state (previously the picker waited for a writable Main ConfigForm).
 
@@ -181,21 +179,11 @@ dsh plugin --profile web add --force \
   https://github.com/NOirBRight/dsh-llm-grok/releases/latest/download/dsh-llm-grok-0.3.19.tgz
 ```
 
-### Search routing (0.4.7)
+### Search and image generation were removed (0.5.0)
 
-Providers declare independent search adapters and model metadata on the existing Host `ModelSwitchAdapterRegistry`. The browser receives only id/name/model metadata over authenticated Connection RPC, not adapters or credentials. Registration/unload updates subscribers; in-place catalog changes are picked up by the bounded 20-second heartbeat. `ProviderDirectory` remains the client role/usage owner, not a second Host execution registry. Published 0.2.8 `sortCatalogGroups` only ranks hardcoded LLM routes; Model Switch ranks live `catalogRoutes` itself so Agent catalog ids follow saved card order when the Owner publishes them. Native `catalogId` / `unknown` account styling still need a newer Owner than published 0.2.8.
+On 2026-12-06, at the user's request, the plugin stopped registering a `web` search provider and stopped shipping `generate_image`: both capabilities, their settings cards and the four config keys (`searchProvider`/`searchModel`/`imageProvider`/`imageModel`) are gone. The official Web search picker lists **registered** providers only (`listProviders()` never filters by `available()`), so removing the registration drops `model-switch` from that picker.
 
-DeepSeek uses the official public `DeepSeekSearchProvider`, the existing `web-search-deepseek` settings and credential service. Codex uses its existing ChatGPT credentials; Grok uses its existing subscription token and provider-owned Responses search. Native conversational networking alone does not create a search option. Missing credentials, invalid settings, unsupported models and unavailable adapters fail explicitly, without fallback.
-
-**Registering an adapter does not select the global Web route.** Installation leaves the deployment's existing Web configuration untouched. To opt in, set the existing Web entry's `searchProvider` to `model-switch` while retaining **every other existing config field**, especially `fetchProvider`. DSH id-targeted patches replace the entire config rather than deep-merging it: copy the complete effective config from `dsh --profile web --dump-config`, then change only searchProvider in the deployment/user patch. Do not copy an assumed `fetchProvider: http` over a custom pin.
-
-After opting in, configure the requested search provider/model in Model Switch Settings. No complete supported route means `WEB_PROVIDER_CONFIGURED_UNAVAILABLE` through the official selector; there is no automatic DeepSeek fallback. Without the global pin, the dropdown does not control `web_search`. An unpinned Web service can become ambiguous when multiple search providers are usable. Before uninstalling Model Switch, restore the deployment's prior search pin; otherwise the official selector correctly reports a missing configured provider. The official `web_search` and `web_fetch` tools are never replaced.
-
-Release-aligned search regression: `DSH_RELEASE_ANCHOR=/path/to/official/install/package.json pnpm exec vitest run --config tests/vitest.release.config.ts`. See [search audit and acceptance](docs/search-provider-audit.md) for exact baselines, dependencies and live status.
-
-If `dsh-composer-picker` is installed, remove it from the profile first (legacy seat-takeover package overlapping the pre-0.4.84 menu takeover). Model Switch now owns the Plan Review card seat; having both installed produces duplicate UI.
-
-Production profiles must use a released registry version or GitHub tag rather than workspace-local dependencies. Restart the selected DSH profile after installation or route changes. **Restart once after installing, updating, enabling or disabling this plugin**: it owns Host rows and takes the official Auto-review row over at runtime (`permissionPresets.registerAuto` is a single registration slot); when a hot enable skips the restart, the official row may still be serving, so the takeover only shields the reviewer path — tools keep running, that call's review is skipped with one log line — and the seam converges on the next start.
+The 0.4.7–0.4.x search design and its lab evidence stay in [search-provider-audit.md](docs/search-provider-audit.md) as history.
 
 ## Compatibility
 

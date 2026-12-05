@@ -682,7 +682,6 @@ async function runInstalledSmokes(consumer) {
     'class Web extends Service {',
     '  static inject = []',
     "  constructor(ctx) { super(ctx, 'web') }",
-    '  registerSearchProvider() { return () => {} }',
     '}',
     '',
     'const host = new Context()',

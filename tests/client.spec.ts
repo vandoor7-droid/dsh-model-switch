@@ -45,7 +45,7 @@ function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-m
   const directoryMounts: Array<(scope: unknown) => unknown> = []
   const owned = form<ModelSwitchSettingsView>(ownedValue)
   const providers = form<{ order: string[] }>({ order: ['native-card', 'llm-codex'] })
-  const rpc = { call: vi.fn(async () => ({ ok: true as const, value: { revision: 0, capabilities: { searchProviderAdapters: { available: true, providers: [], catalog: [] } } } })) }
+  const rpc = { call: vi.fn(async () => ({ ok: true as const, value: { revision: 0, capabilities: { centralSubagentRouting: { available: true } } } })) }
   const ctx = {
     inject: (_deps: string[], callback: (scope: unknown) => unknown) => { directoryMounts.push(callback) },
     effect(factory: () => unknown) { factory() },

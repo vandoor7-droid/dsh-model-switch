@@ -2,7 +2,7 @@
 
 中文 | [English](README.en.md)
 
-在 DeepSeek Harness 中为当前会话、Subagent、Web Search、图像生成、Plan 执行、自动会话命名、记忆蒸馏与识图（dsh-vision-router）配置明确路由。Model Switch 只使用 DSH 公开服务和 Provider 自有 Adapter；不修改 DSH Core，也不管理 Provider 登录凭证。
+在 DeepSeek Harness 中为当前会话、Subagent、Plan 执行、自动会话命名、记忆蒸馏与识图（dsh-vision-router）配置明确路由。Model Switch 只使用 DSH 公开服务和 Provider 自有 Adapter；不修改 DSH Core，也不管理 Provider 凭据。
 
 <p align="center"><img src="docs/screenshots/plan-review.png" alt="带执行模型选择与目标设置的 Plan Review 卡" width="380"></p>
 
@@ -15,8 +15,6 @@
 | 会话模型 | 当前对话的 provider/model/effort，由官方 ModelSelect 菜单或 Plan Review 卡的执行模型修改。部署默认模型（新建会话）归 DSH 自己管理；插件从不写它。 |
 | Subagent | 子代理 spawn 未指定 provider/model/effort 时：使用委派会话自身推导出的路由——其供应商组的子代理对，其次是固定卡片的对；两者都没有则为官方继承（先父请求实时路由，再创建时快照）。显式指定路由的 spawn 永远不会被覆盖；Workflow 显式覆盖始终优先。 |
 | Plan Review | 卡内 Composer Picker 在发送 Plan 审核确认前，先提交执行模型；卡另提供设置为目标、拒绝与去聊天里说。 |
-| Web Search | 保留官方 `web_search`；部署显式启用后，通过 Provider 动态声明的独立搜索适配器路由。 |
-| 图像生成 | 提供一个稳定的 `generate_image` 工具，通过选定的 Codex 或 Grok Adapter 路由。 |
 
 无效、不可用或不受支持的路由会明确失败。Model Switch 不会静默换到另一个 provider 或模型。
 
@@ -24,7 +22,7 @@ External Agent 行为适用于 Plan Review 卡内的 Composer Picker：空闲的
 
 ## 配置 Subagent 与能力路由
 
-打开 **设置 → Model Switch**。设置页的能力路由卡片覆盖 Subagent、Web 搜索、图像生成、自动审查、压缩、会话命名、记忆蒸馏与识图，外加「审查豁免」（纯读工具免审查名单）与「供应商配置组」卡片。子代理可以使用委派会话推导出的路由，也可以使用固定的 provider、model 和 effort。「审查超时」卡片已于 0.4.67 移除并冻结（见下文兼容性一节）。
+打开 **设置 → Model Switch**。设置页的能力路由卡片覆盖 Subagent、自动审查、压缩、会话命名、记忆蒸馏与识图，外加「审查豁免」（纯读工具免审查名单）与「供应商配置组」卡片。子代理可以使用委派会话推导出的路由，也可以使用固定的 provider、model 和 effort。「审查超时」卡片已于 0.4.67 移除并冻结（见下文兼容性一节）。
 
 自 0.4.23 起本插件不再配置、也不再保护部署默认模型（原「主模型」卡片）。默认模型归 DSH 自己：Host 会把最后一次会话切换写成默认值（包括经本插件选择器或 TUI 的切换），与原生切换行为一致——新会话从"上次用过的模型"开始。需要固定默认值时，请使用 DSH 自带的 **设置 → 模型** 页面。官方 DSH 在非本机浏览器将 ConfigForms 设为仅内存模式，设置页会明确显示不可用；请在 Host 的 127.0.0.1 页面打开设置。移除主卡片的附带收益：模型切换从此不再依赖设置可写状态（此前选择器要等 Main 表单可写才允许切换）。
 
@@ -179,21 +177,11 @@ dsh plugin --profile web add --force \
   https://github.com/NOirBRight/dsh-llm-grok/releases/latest/download/dsh-llm-grok-0.3.19.tgz
 ```
 
-### 搜索供应商统一接入（0.4.7）
+### 搜索与图像生成已移除（0.5.0）
 
-搜索列表来自 Host 上已有的 `ModelSwitchAdapterRegistry`，Provider 自声明名称和独立搜索模型；浏览器只收到普通元数据，不收到凭据或可执行函数。注册、卸载会通知订阅者；原地修改模型声明最迟由 20 秒心跳更新。`ProviderDirectory` 继续负责客户端 role/usage，不另造注册表。 已发布 0.2.8 的 `sortCatalogGroups` 只排序硬编码 LLM 路由；Model Switch 自行按实时 `catalogRoutes` 排序，因此 Owner 公布 Agent catalog id 时会跟随已保存的卡片顺序。原生 `catalogId` / `unknown` 账户样式仍需要比已发布 0.2.8 更新的 Owner。模型原生联网不等于独立 `web_search` 适配器。
+2026-12-06 按用户要求，本插件不再注册官方 `web` 搜索 provider，也不再提供 `generate_image` 工具：两套能力、它们的设置卡与四个配置键（`searchProvider`/`searchModel`/`imageProvider`/`imageModel`）一并删除。官方「网页搜索与获取」下拉列的是**已注册** provider（`listProviders()` 不按 `available()` 过滤），因此删除注册后 `model-switch` 会自动从该下拉消失。
 
-DeepSeek 薄适配器调用官方公开 `DeepSeekSearchProvider`，复用用户的 `web-search-deepseek` 设置和公开凭据服务；Codex 复用 ChatGPT 登录，Grok 复用已有订阅凭据。缺凭据、配置错误、模型不支持均明确失败，不静默切换。
-
-**注册不等于选中全局路由。** 安装插件不再覆盖 Web 配置。部署时先用 `dsh --profile web --dump-config` 查看完整 Web 配置，只把 `searchProvider` 改为 `model-switch`，其余字段原样保留。注意 id 定位的 patch 会整体替换 `config`，不会深度合并；不能只写 searchProvider，也不能把自定义 fetchProvider 写死成 http。
-
-然后在 Model Switch 设置中选择请求的供应商/模型。全局已选 Model Switch、但没有完整且受支持的搜索配置时，官方选择层返回 `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`，不会回退 DeepSeek。全局未选 Model Switch 时，下拉框不控制官方搜索；未固定全局供应商且有多个可用 provider 时会明确报歧义。卸载前应恢复部署原来的搜索路由。官方 `web_search`、`web_fetch` 均不替换。
-
-本轮分支、测试命令及 3082 live 证据见 [搜索接入审计](docs/search-provider-audit.md)。经授权复用生产 DeepSeek 凭据后，Flash/Pro 的 3082 真实搜索均通过，三家均已有成功证据。Picker 测试夹具及审查发现的元数据恢复问题已修正，保留 v0.4.6 兼容性后全量 172 个测试通过。生产推广仍须先在 lab 安装验收同一组不可变发布产物。
-
-如果 profile 已安装 `dsh-composer-picker`，请先移除它（旧席位接管包，与 0.4.84 前的 Model Switch 菜单接管功能重叠）。Model Switch 现拥有 Plan Review 卡席位；同时安装会产生重复 UI。
-
-生产 profile 必须使用已发布的注册表版本或 GitHub tag，不能使用工作区本地依赖。安装或修改路由后重启对应的 DSH profile。**安装、更新、启用或禁用本插件后都要重启一次**：它持有 Host 侧的行，并在运行时接管官方的自动审查行（`permissionPresets.registerAuto` 只有一个注册位）；不重启直接热启用时，官方行可能仍在服务，接管只能先把审查路径屏蔽掉——工具照常运行、本次审查跳过并留一条日志——重启后才会真正收敛。
+0.4.7 至 0.4.x 的搜索接入设计与实测证据保留在 [搜索接入审计](docs/search-provider-audit.md)，仅作历史记录。
 
 ## 兼容性
 

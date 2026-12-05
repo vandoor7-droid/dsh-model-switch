@@ -1,5 +1,7 @@
 # Model Switch implementation plan
 
+> **Historical sequencing document.** Milestone 1 below still describes the v0.2 Search/Image seams; both were removed in **0.5.0** (2026-12-06, explicit user decision) and are frozen in `AGENTS.md`. Read `PRODUCT.md` for the current frozen scope.
+
 ## Milestone 1 — package and pure routing core
 
 1. Establish the publishable package, strict TypeScript declaration build, ESM bundle, and fail-closed Cordis entry.
