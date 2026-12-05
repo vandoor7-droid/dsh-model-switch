@@ -87,6 +87,16 @@ export declare const SOURCE_BY_ID: ReadonlyMap<string, SourceCatalogEntry>;
  * virtualenv, downloads a whisper model and the audio) and meme_add (writes
  * the meme library) were reviewed on 2026-11-22 and stay OUT for the same
  * reason.
+ * 2026-12-05 (explicit user decision): released the read-only inventory of the
+ * three plugins installed since the last calibration — dsh-mcp-connector's
+ * inspection tools plus its catalog refresh, dsh-browser-cdp's JEV status probe,
+ * and the whole dsh-purge-community read surface (asset/vuln/PoC/evidence/session
+ * listings, score and report views, the credential list and the PoC body fetch).
+ * The credential list and the PoC body are reads that surface sensitive content,
+ * so they were released deliberately rather than by the pure-read rule. Still OUT:
+ * bcdp_check (it ticks a checkbox), redteam_session_check (it opens real HTTP/TCP
+ * probes and writes the online state back), and rules/skills (both rewrite files:
+ * AGENTS.md/CLAUDE.md and the skill directory).
  */
 export declare const DEFAULT_READ_ONLY_TOOLS: readonly string[];
 /** Why one allowlist entry was refused. */

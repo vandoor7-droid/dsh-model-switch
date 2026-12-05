@@ -1,3 +1,9 @@
+## v0.4.86
+
+- **免审查名单扩到 185 条（2026-12-05 用户逐条决定）**：放行 38 个只读工具 —— `dsh-mcp-connector` 11 个（catalog/status/tools_list/tool_search/tool_detail/health_check/export_config/get_editable_config/migration_preview，以及 `discover` 与 `refresh_catalog`，后两者带网络探测与缓存刷新，由用户明确放行）、`dsh-browser-cdp` 的 `bcdp_jev_status`、`dsh-purge-community` 26 个读面（资产/漏洞/PoC/证据/会话/隧道/WebShell/得分/报告等 list-get-query，含 `redteam_credential_list` 与 `redteam_poc_get` 两个**内容敏感**读，由用户明确放行）。
+- **仍然排除**（名字像读但有副作用）：`bcdp_check`（勾选复选框）、`redteam_session_check`（真实发起 HTTP/TCP 并回写在线状态）、`rules`（写 AGENTS.md/CLAUDE.md）、`skills`（import/create/delete）。四者已加入测试的 `MUTATING` 断言，防止后续误加。
+- 来源目录新增 `dsh-mcp-connector`、`dsh-purge-community` 两条（含 repo），并补 `mcp_connector_`、`redteam_`、`purge_` 三个前缀，保证设置卡能显示来源而不是「未知来源」。
+- 名单 147 → **185**，去重断言同步；新增用例逐条断言 38 个已放行、4 个仍拦截。
 ## v0.4.85
 
 - **免审查：`working_directory` 按调用参数条件放行**。无 `cd` 时是纯读，带 `cd` 时会改会话工作目录——整体放行会让 cwd 变更不经审查，而审查员看不到后续相对路径解析到哪，所以只放行读的那一半：`CONDITIONAL_RELEASES` 表 + `isReleasedForCall(name, args, list)`（名单命中 **或** 条件命中），`tools/pre-execute` 的 `exec.arguments` 经 `AutoCallContext.arguments` 传进判定。**fail-closed**：参数缺失或不是普通对象一律不放行。`DEFAULT_READ_ONLY_TOOLS` 仍是 147 条（`MUTATING` 断言继续成立，桌面 patch 无需改动）。

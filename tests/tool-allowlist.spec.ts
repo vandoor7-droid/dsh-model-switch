@@ -37,6 +37,9 @@ const MUTATING = [
   'univer_print_pdf', 'univer_screenshot', 'univer_compile_svg', 'univer_worktree', 'univer_resources',
   'vision_screenshot',
   'bilibili_login', 'bilibili_transcribe', 'meme_add',
+  // 2026-12-05: reads by name, but they tick a checkbox, open real probes and
+  // write the state back, or rewrite AGENTS.md/CLAUDE.md and the skill directory.
+  'bcdp_check', 'redteam_session_check', 'rules', 'skills',
   'qq_send__YiXuan', 'session_send__YiXuan',
 ]
 
@@ -54,8 +57,8 @@ const DELEGATION_SPAWNS = ['subagent', 'subagent_fork', 'spawn_teammate']
 
 describe('DEFAULT_READ_ONLY_TOOLS', () => {
   it('ships the calibrated catalog', () => {
-    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(147)
-    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(147)
+    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(185)
+    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(185)
   })
 
   it('never covers a mutating tool', () => {
@@ -264,6 +267,37 @@ describe('decodeReviewStatus', () => {
  * `working_directory` is a read without `cd` and a state change with it, so the
  * release must follow the arguments — and must not widen when they are missing.
  */
+/**
+ * The 2026-12-05 explicit release: the read-only inventory of the three plugins
+ * installed after the last calibration, with the four near-misses kept out.
+ */
+describe('2026-12-05 released inventory', () => {
+  const RELEASED = [
+    'mcp_connector_catalog', 'mcp_connector_status', 'mcp_connector_tools_list',
+    'mcp_connector_tool_search', 'mcp_connector_tool_detail', 'mcp_connector_health_check',
+    'mcp_connector_export_config', 'mcp_connector_get_editable_config',
+    'mcp_connector_migration_preview', 'mcp_connector_discover', 'mcp_connector_refresh_catalog',
+    'bcdp_jev_status',
+    'purge_status', 'redteam_access_list', 'redteam_asset_get', 'redteam_asset_graph',
+    'redteam_asset_query', 'redteam_asset_stats', 'redteam_asset_timeline',
+    'redteam_attack_file_list', 'redteam_credential_list', 'redteam_domain_index',
+    'redteam_evidence_list', 'redteam_poc_get', 'redteam_poc_list', 'redteam_poc_search',
+    'redteam_report_targets', 'redteam_roles', 'redteam_score_list', 'redteam_session_info',
+    'redteam_sessions', 'redteam_shot_list', 'redteam_tunnel_list', 'redteam_unknown_list',
+    'redteam_unverified_count', 'redteam_vuln_query', 'redteam_web_list', 'redteam_webshell_list',
+  ]
+  const WITHHELD = ['bcdp_check', 'redteam_session_check', 'rules', 'skills']
+
+  it('covers every released tool', () => {
+    expect(RELEASED).toHaveLength(38)
+    for (const tool of RELEASED) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(true)
+  })
+
+  it('still withholds the four near-misses', () => {
+    for (const tool of WITHHELD) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(false)
+  })
+})
+
 describe('CONDITIONAL_RELEASES', () => {
   it('releases working_directory only when it is a pure read', () => {
     expect(isReleasedForCall('working_directory', {}, [])).toBe(true)

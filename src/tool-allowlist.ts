@@ -73,6 +73,18 @@ export const SOURCE_CATALOG: readonly SourceCatalogEntry[] = [
     repo: 'https://github.com/drscrewdriver/dsh-browser-cdp',
   },
   {
+    id: 'dsh-mcp-connector',
+    kind: 'plugin',
+    label: '插件 · dsh-mcp-connector',
+    repo: 'https://github.com/duhu2000/dsh-mcp-connector',
+  },
+  {
+    id: 'dsh-purge-community',
+    kind: 'plugin',
+    label: '插件 · dsh-purge-community',
+    repo: 'https://github.com/kingcharleslzy-ai/dsh-purge',
+  },
+  {
     id: 'dsh-auto-memory',
     kind: 'plugin',
     label: '插件 · dsh-auto-memory',
@@ -198,6 +210,9 @@ const MCP_SERVERS: ReadonlyMap<string, string> = new Map([['wincu', 'mcp:wincu']
 /** Plugin identity by tool-name prefix (checked before the core catalog). */
 const PLUGIN_PREFIXES: readonly (readonly [string, string])[] = [
   ['bcdp_', 'dsh-browser-cdp'],
+  ['mcp_connector_', 'dsh-mcp-connector'],
+  ['redteam_', 'dsh-purge-community'],
+  ['purge_', 'dsh-purge-community'],
   ['browser_window_', 'dsh-browser-cdp'],
   ['browser_embedded_', 'dsh-embedded-browser'],
   ['ops_', 'dsh-ops'],
@@ -296,6 +311,16 @@ const EXTENSION_TOOL = /^([A-Za-z0-9_-]+)__(.+)$/
  * virtualenv, downloads a whisper model and the audio) and meme_add (writes
  * the meme library) were reviewed on 2026-11-22 and stay OUT for the same
  * reason.
+ * 2026-12-05 (explicit user decision): released the read-only inventory of the
+ * three plugins installed since the last calibration — dsh-mcp-connector's
+ * inspection tools plus its catalog refresh, dsh-browser-cdp's JEV status probe,
+ * and the whole dsh-purge-community read surface (asset/vuln/PoC/evidence/session
+ * listings, score and report views, the credential list and the PoC body fetch).
+ * The credential list and the PoC body are reads that surface sensitive content,
+ * so they were released deliberately rather than by the pure-read rule. Still OUT:
+ * bcdp_check (it ticks a checkbox), redteam_session_check (it opens real HTTP/TCP
+ * probes and writes the online state back), and rules/skills (both rewrite files:
+ * AGENTS.md/CLAUDE.md and the skill directory).
  */
 export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   // DSH core — filesystem and session reads.
@@ -417,6 +442,27 @@ export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   // already grant.
   'media_read_image', 'media_read_audio', 'media_read_pdf', 'media_read_video',
   'video_locate', 'video_storyboard', 'video_subtitles', 'video_zoom',
+  // dsh-mcp-connector (2026-12-05, explicit user decision) — inspection plus the
+  // catalog refresh; every connect/configure/import/install/rename/scope/publish/
+  // snapshot write stays reviewed.
+  'mcp_connector_catalog', 'mcp_connector_status', 'mcp_connector_tools_list',
+  'mcp_connector_tool_search', 'mcp_connector_tool_detail', 'mcp_connector_health_check',
+  'mcp_connector_export_config', 'mcp_connector_get_editable_config',
+  'mcp_connector_migration_preview', 'mcp_connector_discover', 'mcp_connector_refresh_catalog',
+  // dsh-browser-cdp (2026-12-05) — the JEV status probe; bcdp_check stays reviewed
+  // because it ticks the checkbox.
+  'bcdp_jev_status',
+  // dsh-purge-community (2026-12-05) — the read surface. The credential list and the
+  // PoC body are sensitive reads released by explicit decision; redteam_session_check
+  // stays reviewed (real probes plus a database writeback), as do rules/skills.
+  'purge_status',
+  'redteam_access_list', 'redteam_asset_get', 'redteam_asset_graph', 'redteam_asset_query',
+  'redteam_asset_stats', 'redteam_asset_timeline', 'redteam_attack_file_list',
+  'redteam_credential_list', 'redteam_domain_index', 'redteam_evidence_list',
+  'redteam_poc_get', 'redteam_poc_list', 'redteam_poc_search', 'redteam_report_targets',
+  'redteam_roles', 'redteam_score_list', 'redteam_session_info', 'redteam_sessions',
+  'redteam_shot_list', 'redteam_tunnel_list', 'redteam_unknown_list',
+  'redteam_unverified_count', 'redteam_vuln_query', 'redteam_web_list', 'redteam_webshell_list',
   // QQ bot extension — the suffix is the bot's own name, hence the pattern.
   'sessions_list__*', 'bing_search__*',
 ]
