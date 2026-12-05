@@ -54,7 +54,7 @@ import {
   officialAutoReviewEntry,
   type AutoReviewSeam,
 } from './auto-review-takeover.js'
-import { isAllowedByList } from './tool-allowlist.js'
+import { isReleasedForCall } from './tool-allowlist.js'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'model-switch-auto-review'
@@ -103,6 +103,8 @@ export interface AutoCallContext {
   readonly session: Session | undefined
   /** `exec.name` — the tool under review. */
   readonly tool: string
+  /** Lossless JSON arguments of this call, when the Host exposes them. */
+  readonly arguments?: unknown
 }
 
 /** The read-only skip: which tools, and whether the switch is on. */
@@ -110,7 +112,7 @@ export interface ReadOnlyBypass {
   /** The call currently executing in this async context, if any. */
   ambient(): AutoCallContext | undefined
   /** Whether this tool name is on the allowlist. */
-  allows(tool: string): boolean
+  allows(tool: string, args?: unknown): boolean
 }
 
 /** Pinned reviewer route; both identifiers are non-empty. */
@@ -205,7 +207,7 @@ export function bindAutoReviewSessionCorrelation(
   scope.effect(function* () {
     yield scope.on(
       'tools/pre-execute',
-      (exec, next) => activeSession.run({ session: exec.agent?.session, tool: exec.name }, next),
+      (exec, next) => activeSession.run({ session: exec.agent?.session, tool: exec.name, arguments: exec.arguments }, next),
       { prepend: true },
     )
   }, 'model-switch: auto-review session correlation')
@@ -420,7 +422,7 @@ export function defensivePermissionPresets(
       }
       if (preset !== AUTO_PRESET || bypass === undefined) return preset
       const ambient = bypass.ambient()
-      if (ambient === undefined || !bypass.allows(ambient.tool)) return preset
+      if (ambient === undefined || !bypass.allows(ambient.tool, ambient.arguments)) return preset
       autoReviewStatus.skippedReadOnly += 1
       return CUSTOM_PRESET
     },
@@ -633,7 +635,7 @@ async function mountReviewer(ctx: Context): Promise<void> {
    * mean "review it". The allowlist is the user's explicit opt-in, so a broken
    * read must never widen what runs unreviewed.
    */
-  const skipReadOnly = (tool: string): boolean => {
+  const skipReadOnly = (tool: string, args?: unknown): boolean => {
     let settings: ModelSwitchSettings | undefined
     try {
       settings = ctx.get('modelSwitch', false)?.currentSettings()
@@ -643,7 +645,7 @@ async function mountReviewer(ctx: Context): Promise<void> {
     if (settings?.autoReviewSkipReadOnly !== true) return false
     const list = settings.autoReviewAllowlist
     if (!Array.isArray(list) || list.length === 0) return false
-    return isAllowedByList(tool, list)
+    return isReleasedForCall(tool, args, list)
   }
   const presets = defensivePermissionPresets(
     () => permissionPresetsOf(ctx),

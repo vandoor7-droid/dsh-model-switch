@@ -120,6 +120,31 @@ export declare function matchesAllowPattern(name: string, entry: string): boolea
  */
 export declare function isAllowedByList(name: string, allowlist: readonly string[]): boolean;
 /**
+ * Whether a tool name carries an argument-dependent release at all.
+ *
+ * The settings card annotates such a tool even though no single call is
+ * guaranteed to pass: the release is decided per call by its arguments.
+ * @param name - the tool name.
+ * @returns true when the table has an entry for it.
+ */
+export declare function hasConditionalRelease(name: string): boolean;
+/**
+ * Whether one call shape is released by the conditional table.
+ * @param name - the tool name from `exec.name`.
+ * @param args - the losslessly parsed arguments, when the Host exposes them.
+ * @returns true only for a name in the table whose arguments satisfy its predicate.
+ */
+export declare function isConditionallyReleased(name: string, args?: unknown): boolean;
+/**
+ * Whether one call may skip the reviewer: the configured list, or a conditional
+ * release this exact argument shape satisfies.
+ * @param name - the tool name under review.
+ * @param args - the parsed call arguments.
+ * @param allowlist - configured entries, patterns included.
+ * @returns true when the call is released.
+ */
+export declare function isReleasedForCall(name: string, args: unknown, allowlist: readonly string[]): boolean;
+/**
  * Resolve the origin of one tool name for display.
  *
  * Resolution order: MCP bridge → `<tool>__<owner>` extension → plugin prefix →

@@ -161,6 +161,8 @@ export interface ToolCatalogRow {
     readonly repo?: string;
     /** Whether the shipped defaults already allow it. */
     readonly recommended: boolean;
+    /** Released per call (argument-dependent) rather than by name. */
+    readonly conditional?: boolean;
 }
 /**
  * Decode the `tools` RPC payload.

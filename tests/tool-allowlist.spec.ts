@@ -3,6 +3,9 @@ import {
   DEFAULT_READ_ONLY_TOOLS,
   SOURCE_CATALOG,
   isAllowedByList,
+  hasConditionalRelease,
+  isConditionallyReleased,
+  isReleasedForCall,
   matchesAllowPattern,
   resolveToolSource,
   validateAllowEntry,
@@ -255,3 +258,49 @@ describe('decodeReviewStatus', () => {
     })
   })
 })
+/**
+ * The argument-dependent release table.
+ *
+ * `working_directory` is a read without `cd` and a state change with it, so the
+ * release must follow the arguments — and must not widen when they are missing.
+ */
+describe('CONDITIONAL_RELEASES', () => {
+  it('releases working_directory only when it is a pure read', () => {
+    expect(isReleasedForCall('working_directory', {}, [])).toBe(true)
+    expect(isReleasedForCall('working_directory', { cd: '' }, [])).toBe(true)
+    expect(isReleasedForCall('working_directory', undefined, [])).toBe(false)
+  })
+
+  it('keeps a working_directory call that changes the directory reviewed', () => {
+    expect(isReleasedForCall('working_directory', { cd: 'D:/work' }, [])).toBe(false)
+    expect(isReleasedForCall('working_directory', { cd: '  ' }, [])).toBe(false)
+  })
+
+  it('fails closed on an unreadable argument shape', () => {
+    expect(isReleasedForCall('working_directory', null, [])).toBe(false)
+    expect(isReleasedForCall('working_directory', ['D:/work'], [])).toBe(false)
+    expect(isReleasedForCall('working_directory', 'D:/work', [])).toBe(false)
+  })
+
+  it('leaves every other tool to the configured list', () => {
+    expect(isConditionallyReleased('read', {})).toBe(false)
+    expect(hasConditionalRelease('working_directory')).toBe(true)
+    expect(hasConditionalRelease('read')).toBe(false)
+    expect(isReleasedForCall('read', {}, [])).toBe(false)
+    expect(isReleasedForCall('read', {}, ['read'])).toBe(true)
+    expect(isReleasedForCall('working_directory', { cd: 'D:/work' }, ['working_directory'])).toBe(true)
+  })
+
+  it('marks the conditional tool in the catalog payload', () => {
+    const rows = decodeToolCatalog({
+      tools: [
+        { name: 'working_directory', description: 'cwd', source: { kind: 'core', label: 'DSH 核心' } },
+        { name: 'read', description: 'read', source: { kind: 'core', label: 'DSH 核心' } },
+      ],
+      recommended: [...DEFAULT_READ_ONLY_TOOLS],
+    })
+    expect(rows?.[0]).toMatchObject({ name: 'working_directory', conditional: true, recommended: false })
+    expect(rows?.[1]).toMatchObject({ name: 'read', conditional: false, recommended: true })
+  })
+})
+

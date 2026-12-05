@@ -473,6 +473,58 @@ export function isAllowedByList(name: string, allowlist: readonly string[]): boo
 }
 
 /**
+ * Tools released per call rather than by name alone.
+ *
+ * `working_directory` is a read when it carries no `cd` and a session-state write
+ * when it does. Naming it in the allowlist would also release the directory
+ * change, and the reviewer never sees the cwd a later relative path resolves
+ * against — so only the read form is released here.
+ *
+ * Fail-closed: a call whose arguments are absent or not a plain object is not
+ * released. An unreadable shape must never widen what runs unreviewed.
+ */
+const CONDITIONAL_RELEASES: ReadonlyMap<string, (args: Record<string, unknown>) => boolean> = new Map([
+  ['working_directory', args => args['cd'] === undefined || args['cd'] === ''],
+])
+
+/**
+ * Whether a tool name carries an argument-dependent release at all.
+ *
+ * The settings card annotates such a tool even though no single call is
+ * guaranteed to pass: the release is decided per call by its arguments.
+ * @param name - the tool name.
+ * @returns true when the table has an entry for it.
+ */
+export function hasConditionalRelease(name: string): boolean {
+  return CONDITIONAL_RELEASES.has(name)
+}
+
+/**
+ * Whether one call shape is released by the conditional table.
+ * @param name - the tool name from `exec.name`.
+ * @param args - the losslessly parsed arguments, when the Host exposes them.
+ * @returns true only for a name in the table whose arguments satisfy its predicate.
+ */
+export function isConditionallyReleased(name: string, args?: unknown): boolean {
+  const predicate = CONDITIONAL_RELEASES.get(name)
+  if (predicate === undefined) return false
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) return false
+  return predicate(args as Record<string, unknown>)
+}
+
+/**
+ * Whether one call may skip the reviewer: the configured list, or a conditional
+ * release this exact argument shape satisfies.
+ * @param name - the tool name under review.
+ * @param args - the parsed call arguments.
+ * @param allowlist - configured entries, patterns included.
+ * @returns true when the call is released.
+ */
+export function isReleasedForCall(name: string, args: unknown, allowlist: readonly string[]): boolean {
+  return isAllowedByList(name, allowlist) || isConditionallyReleased(name, args)
+}
+
+/**
  * Resolve the origin of one tool name for display.
  *
  * Resolution order: MCP bridge → `<tool>__<owner>` extension → plugin prefix →

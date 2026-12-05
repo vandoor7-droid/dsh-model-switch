@@ -1,5 +1,5 @@
 import type { ProviderGroupsStorage } from './provider-group.js'
-import { DEFAULT_READ_ONLY_TOOLS, isAllowedByList } from './tool-allowlist.js'
+import { DEFAULT_READ_ONLY_TOOLS, hasConditionalRelease, isAllowedByList } from './tool-allowlist.js'
 
 export const MODEL_SWITCH_CONFIG_ID = 'model-switch'
 export const PROVIDERS_CONFIG_ID = 'llm-providers-ui'
@@ -157,6 +157,8 @@ export interface ToolCatalogRow {
   readonly repo?: string
   /** Whether the shipped defaults already allow it. */
   readonly recommended: boolean
+  /** Released per call (argument-dependent) rather than by name. */
+  readonly conditional?: boolean
 }
 
 /**
@@ -186,6 +188,7 @@ export function decodeToolCatalog(value: unknown): readonly ToolCatalogRow[] | u
       sourceLabel: typeof source.label === 'string' ? source.label : '未知来源',
       ...(typeof source.repo === 'string' ? { repo: source.repo } : {}),
       recommended: isAllowedByList(raw.name, DEFAULT_READ_ONLY_TOOLS),
+      conditional: hasConditionalRelease(raw.name),
     })
   }
   return rows

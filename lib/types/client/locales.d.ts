@@ -94,6 +94,7 @@ export declare const zh: {
     readonly reviewAllowlistAvailable: "本机存在但未放行的工具：";
     readonly reviewAllowlistRepo: "仓库";
     readonly reviewAllowlistSkipped: "本 Host 进程已为纯读调用跳过 {count} 次审查。";
+    readonly reviewAllowlistConditional: "（按调用参数放行）";
     readonly reviewAutomodeLinked: "Auto mode 已接入：审查路由 {route}，直通 +{added} 个纯读工具（{skipped} 条通配未同步）。";
     readonly reviewAutomodeRouteOwn: "沿用其自身配置";
     readonly reviewAutomodeRouteUnset: "未配置（沿用会话模型）";

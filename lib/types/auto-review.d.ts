@@ -79,13 +79,15 @@ export interface AutoCallContext {
     readonly session: Session | undefined;
     /** `exec.name` — the tool under review. */
     readonly tool: string;
+    /** Lossless JSON arguments of this call, when the Host exposes them. */
+    readonly arguments?: unknown;
 }
 /** The read-only skip: which tools, and whether the switch is on. */
 export interface ReadOnlyBypass {
     /** The call currently executing in this async context, if any. */
     ambient(): AutoCallContext | undefined;
     /** Whether this tool name is on the allowlist. */
-    allows(tool: string): boolean;
+    allows(tool: string, args?: unknown): boolean;
 }
 /** Pinned reviewer route; both identifiers are non-empty. */
 export interface AutoReviewRoute {

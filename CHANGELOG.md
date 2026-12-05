@@ -1,3 +1,17 @@
+## v0.4.85
+
+- **免审查：`working_directory` 按调用参数条件放行**。无 `cd` 时是纯读，带 `cd` 时会改会话工作目录——整体放行会让 cwd 变更不经审查，而审查员看不到后续相对路径解析到哪，所以只放行读的那一半：`CONDITIONAL_RELEASES` 表 + `isReleasedForCall(name, args, list)`（名单命中 **或** 条件命中），`tools/pre-execute` 的 `exec.arguments` 经 `AutoCallContext.arguments` 传进判定。**fail-closed**：参数缺失或不是普通对象一律不放行。`DEFAULT_READ_ONLY_TOOLS` 仍是 147 条（`MUTATING` 断言继续成立，桌面 patch 无需改动）。
+- **设置卡**：`decodeToolCatalog` 增 `conditional` 标记（`hasConditionalRelease`），卡片把这类行渲染在已放行区并标注「按调用参数放行」，避免代码放行而界面不显示。
+- **兼容巡检（2026-12-05）**：`dsh-prime-memory` **0.29.11 → 0.30.2**（桌面 0.30.1；中间还有 0.29.12/0.29.13/0.30.0/0.30.1）。四接缝总口径：`cordis.patch.yml` 与 `dist/settings.js` 逐字节相同；`dist/pipeline/runner.js` 有改动但 `effectiveCfg` 函数体**逐字节相同**（改动落在闲置补蒸的持久排除、`runPersona` 增 `sessionId`、`workspaceIdentity` 身份轴）；`client.js` 的 settings-get/set 引用计数 **8/15/4/4/1/1 完全一致**。新增 `workspaceIdentity` 配置字段（issue #52）与 `session-mode-set`、`ext-*` 等端点，与本插件读写路径无交集。dsh `latest`/`next` 仍 0.2.2-rc.5（未移动），vision-router 3.5.0（桌面同），automode 0.18.0 冻结。
+- **白名单审计（桌面 28 个插件）**：仓库与桌面名单均 **147 条且逐条一致**；`load_workspace_dependencies` 自 0.4.40 已在名单（长等待不是审查所致），`working_directory` 此前不在。静态扫描另发现 **42 个只读工具未覆盖**（bcdp 2、mcp-connector 11、purge-community 29），按「不经确认不加」留待逐条确认。
+- **发布闸门固化**：`AGENTS.md` 把「发布前无头浏览器 lab 验收」写进发布序列第 3 步并立为硬闸门（设置卡渲染断言 + auto preset 行为断言 + 证据路径入 CHANGELOG）。
+- **闸门证据（virtual / 零真实额度；无头 Edge + CDP 驱动真实 UI，3084/4719）**：
+  - `working_directory{}` → `skippedReadOnly` **+1**、审查请求 **0** → `report-allow-ui-readonly-2026-12-05T09-50-40-555Z.json`
+  - `working_directory{cd}` → 计数**不变**、审查请求 **1**（仍受审查）→ `report-allow-ui-with-cd-2026-12-05T09-53-31-173Z.json`
+  - `load_workspace_dependencies{}` → `skippedReadOnly` **+1**、审查请求 **0** → `report-allow-ui-lwd-2026-12-05T09-54-18-695Z.json`
+  - 卡片数据源：`recommended` **147** 条且含 `load_workspace_dependencies`、不含 `working_directory` → `report-allow-catalog-2026-12-05T10-05-13-084Z.json`；截图 `allowlist-card-*.png`
+  - **未取到**：设置页 DOM 截图——本 lab 的 `dsh-web-app` 组合没有设置页宿主（`/#/settings` 仅渲染会话壳，`catalog` 仅 23 个工具），该断言只能在桌面平面完成，已如实记为缺口。
+- 均为虚拟端点验证：唯一上游是 `tools/route-probe.mjs`，无任何真实供应商调用。
 ## Unreleased（仅文档，不发版）
 
 - **兼容巡检（2026-11-25，仅文档）**：`dsh-prime-memory` 从 **0.26.63 前进到 0.27.8**（minor 线跳版，dsh-* dist-tags 全部刷到 0.27.8），`engines.dsh` 范围不变，覆盖本插件声明的全部线；桌面已实际运行 0.27.8 + 本插件 0.4.84（DSH `0.2.2-rc.5`）。适配面 diff（0.26.63 → 0.27.8 tarball）：`cordis.patch.yml`（`dsh-memory` 行结构）与 `dist/pipeline/runner.js`（`effectiveCfg` 静态 pin 优先级语义）**逐字节不变**；`projectDistillChain` 相同、`distill*` 键集无差异；settings-get/set RPC 注册面保持（client.js 新增的 1 处 settings-set 调用是 `bootMode` 挡位开关——同端点不同字段，与 distillChain 写入通道无冲突）；类型契约纯 additive（`bootMode` 三态、DRSC 健康态、schema 版本字段，均不在本插件读写面）。**运行时验证（virtual / 零真实额度）**：DSH `0.2.2-rc.5` lab（`D:/dsh-artifacts/rc2-diff`，3084/4719，本插件 0.4.84 构建 + `dsh-prime-memory@0.27.8`）双轮全绿——`include:dsh-memory` active、无 incompatible/did-not-activate、host 日志无 memory 错误；适配器 push 落地（`installed:true, route apigoto/deepseek-flash, replays 0`）；settings-get 读回一致；memory.log 蒸馏路由行匹配；`subagent` 回放子请求命中配置的分组固定对（委派路由完好）；标题每轮路由 + 免重启热切换照常；模型座位插槽协议自检（`watch-model-seat.mjs --self-test`）通过。视觉插件两包无更新（`dsh-media-lens` 0.3.5、`dsh-vision-router` 3.4.0 均与桌面一致）。**无需任何代码变更，按纯文档处理：仅推送 main，不打标签、不发 npm**（DSH `latest` 已转正为 `0.2.2-rc.5`（0.4.66 已声明），`alpha` 0.2.3-alpha.2 仅早期信号；automode 0.18.0 冻结中）。注：本文件中部另有 0.4.5x 时代遗留的 `## Unreleased` 章节（历史记录，未清理）。

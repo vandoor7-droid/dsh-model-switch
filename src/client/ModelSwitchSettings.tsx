@@ -476,6 +476,9 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const allowlistAvailable = (catalogRows ?? [])
     .filter(row => !isAllowedByList(row.name, allowlistTools))
     .filter(row => allowlistQueryText === '' || row.name.toLowerCase().includes(allowlistQueryText) || row.sourceLabel.toLowerCase().includes(allowlistQueryText))
+  const allowlistConditional = (catalogRows ?? [])
+    .filter(row => row.conditional === true)
+    .filter(row => allowlistQueryText === '' || row.name.toLowerCase().includes(allowlistQueryText) || row.sourceLabel.toLowerCase().includes(allowlistQueryText))
   const allowlistSummaryText = allowlistView === undefined
     ? props.t('loading')
     : allowlistEnabled
@@ -822,6 +825,12 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <button type="button" className={cx(css.button, css.secondaryButton)} disabled={busy !== undefined || !allowlistWritable} onClick={() => { setAllowTool(row.entry, false) }}>{props.t('reviewAllowlistRemove')}</button>
           </li>)}
         </ul>
+        {allowlistConditional.length === 0 ? null : <ul className={css.allowList}>
+          {allowlistConditional.map(row => <li key={row.name} className={css.allowRow}>
+            <label className={css.allowLabel}><input type="checkbox" checked readOnly /><code className={css.allowName}>{row.name}{props.t('reviewAllowlistConditional')}</code></label>
+            <span className={css.allowSource}>{row.sourceLabel}</span>
+          </li>)}
+        </ul>}
         {allowlistIncluded.length === 0 ? <p className={css.hint}>{props.t('reviewAllowlistNone')}</p> : null}
         {allowlistAvailable.length === 0 ? null : <>
           <p className={css.hint}>{props.t('reviewAllowlistAvailable')}</p>
