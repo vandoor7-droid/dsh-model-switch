@@ -103,6 +103,37 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.30.2 check (2026-12-05)
+
+`latest` moved 0.29.11 → **0.30.2** across five releases (0.29.12, 0.29.13, 0.30.0,
+0.30.1, 0.30.2); the desktop sits on 0.30.1, the adjacent patch. dsh unchanged
+(`latest`/`next` 0.2.2-rc.5), vision-router 3.5.0 on both planes, automode frozen at
+0.18.0, media-lens 0.3.12 not installed and not an adapted surface.
+
+Adapter-surface diff (0.29.11 → 0.30.2): `cordis.patch.yml` and `dist/settings.js` are
+byte-identical. `dist/pipeline/runner.js` changed, but the **`effectiveCfg` function body
+is byte-identical** — the static-pin precedence this plugin writes through is untouched;
+the edits land in the idle catch-up queue (persistent-exclusion filter), `runPersona`
+gaining `sessionId`, and the workspace-identity axis. `dist/client.js` changed but the
+settings-get/settings-set reference counts are identical (8/15, 4/4, 1/1).
+
+One new config field: `workspaceIdentity` (issue #52, default `cwd`, opt-in
+`git-common`). It sits beside `llm` in the row config; `writeStaticPin`/`clearStaticPin`
+only rewrite the `llm:` sub-block, so the axis is preserved. `session-mode-set` and the
+`ext-*` endpoints are new but outside our write path.
+
+Lab evidence (virtual, zero quota; D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host 3084,
+probe 4719, plugin 0.4.85, dsh-prime-memory@0.30.2): both rounds green — stop endpoint
+accepted, every plugin row active, no incompatible/did-not-activate; adapter push
+(installed:true, route apigoto/deepseek-flash, replays 0); settings-get read back;
+distillation-route line matched at 10:08:24; delegation replayed onto mimo-v2.6-pro;
+per-turn titles plus the hot switch; host stderr carries no memory warning.
+
+Same release ships the allowlist work: `working_directory` is now released **per call**
+(a `cd` argument keeps it reviewed, unreadable arguments fail closed) while the 147-entry
+list is unchanged. A 28-plugin audit found 42 read-only tools still uncovered (bcdp 2,
+mcp-connector 11, purge-community 29) — recorded, awaiting explicit confirmation.
+
 ## dsh-prime-memory 0.29.11 check (2026-12-04)
 
 `latest` moved 0.29.10 → **0.29.11** (desktop on 0.29.10, the adjacent patch; rc tag at
