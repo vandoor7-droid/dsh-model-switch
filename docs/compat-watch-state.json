@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-05T10:10:53.883Z",
+  "checkedAt": "2026-12-06T04:03:56.348Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -34,25 +34,24 @@
   "memory": {
     "package": "dsh-prime-memory",
     "distTagWatched": "latest",
-    "latestVerified": "0.30.2",
+    "latestVerified": "0.31.0",
     "verifiedWith": {
       "dsh": "0.2.2-rc.5",
       "dshTag": "latest (engines range >=0.1.0-rc.2 <0.3.0-0)"
     },
     "adapter": "src/prime-memory-compat.ts (0.4.57: scoped inject of modelSwitch + webServer, read-back verified push, live-rejected fallback)",
-    "observedLatest": "0.30.2",
+    "observedLatest": "0.31.0",
     "observedDshTags": {
-      "note": "all dsh-* tags at 0.30.2 as of 2026-12-05; rc tag lagging at 0.29.10-rc.1; engines.dsh unchanged; new config field workspaceIdentity (issue #52) beside llm, not touched by our pin writer"
+      "note": "all dsh-* tags at 0.31.0 as of 2026-12-06; rc tag still lagging at 0.29.10-rc.1; engines.dsh unchanged; settings.js gained embedRemoteInputType (issue #62) — projectDistillChain body byte-identical"
     },
-    "pendingVerification": "none for 0.30.2 with plugin 0.4.85 (rc.5 lab, 2026-12-05); desktop runs 0.30.1 (adjacent patch) + 0.4.85",
-    "verifiedAt": "2026-12-05",
+    "pendingVerification": "none for 0.31.0 with plugin 0.5.0 (rc.5 lab, 2026-12-06); desktop runs 0.31.0 + model-switch 0.4.85 (0.5.0 pending user upgrade)",
+    "verifiedAt": "2026-12-06",
     "verifiedPlane": "rc.2 lab (virtual) + desktop (user-attested 2026-11-09); previous lab matrix stands for 0.26.24 on DSH 0.2.1-rc.5 with plugin 0.4.60",
     "verifiedRuns": [
-      "rc.5 lab 2026-12-05 (3084/4719, plugin 0.4.85, prime-memory 0.30.2): adapter push landed (installed:true, route apigoto/deepseek-flash)",
+      "rc.5 lab 2026-12-06 (3084/4719, plugin 0.5.0, prime-memory 0.31.0): adapter push landed (installed:true, route apigoto/deepseek-flash)",
       "/dsh-memory/rpc/settings-get read the configured pair back",
-      "memory.log distillation-route line matched apigoto/deepseek-flash at 10:08:24",
-      "all plugin rows active; no incompatible-with-dsh / did-not-activate; delegation routing hit the configured pair",
-      "allowlist gate 2026-12-05: working_directory{} skipped (+1, 0 reviews), with cd reviewed (0, +1), load_workspace_dependencies skipped (+1, 0)"
+      "memory.log distillation-route line matched apigoto/deepseek-flash at 04:03:06",
+      "all plugin rows active; no incompatible-with-dsh / did-not-activate; delegation routing hit the configured pair"
     ]
   },
   "visionRouter": {
@@ -63,7 +62,7 @@
     "staticAudit3_5_0": "2026-11-28: all five adapter seams unchanged (row id/name, providers schema shape, mirrored caps 32/512, export surface, support-window range covering rc.5) — updating carries no adapter risk",
     "dshMediaLens": "0.3.12 on npm; not installed; not an adapted surface",
     "note2026_11_29": "no newer release than 3.5.0; desktop still 3.4.0; 3.5.0 seam audit recorded 2026-11-28",
-    "desktopInstalled": "3.5.0 (desktop; seam audit 2026-11-28)"
+    "desktopInstalled": "3.5.0"
   },
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",

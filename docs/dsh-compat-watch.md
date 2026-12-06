@@ -103,6 +103,36 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.31.0 check (2026-12-06)
+
+`latest` moved 0.30.2 → **0.31.0** and the desktop already runs 0.31.0 (a minor
+bump, first one since the 0.29 line). dsh is unchanged (`latest`/`next` 0.2.2-rc.5;
+`alpha` reached 0.2.3-alpha.4 as an early signal only — the desktop does not run
+it). vision-router 3.5.0 on both planes, media-lens 0.3.12 not installed, automode
+frozen at 0.18.0.
+
+Adapter-surface diff (0.30.2 → 0.31.0, 15 files): `cordis.patch.yml` is byte-identical.
+`dist/pipeline/runner.js` gained four lines that fold `embedRemoteInputType` into the
+`embedOverride` decision (whether embeddings go remote) — the **`effectiveCfg` body
+stays byte-identical**, `pinned` still short-circuits on `cfg.llm.{provider,model}`.
+`dist/settings.js` changed for the first time in this watch, but the only delta is a
+new `embedRemoteInputType` field (issue #62, asymmetric-retrieval `input_type`,
+coerced to '' for anything outside `query`/`document`); the **`projectDistillChain`
+body is byte-identical** and the settings-get/settings-set reference counts still read
+8/15, 4/4, 1/1. `stats.js` and `config.js` only add the new field's whitelist gate and
+schema (default '' means the request body omits it, so existing requests stay
+byte-identical). `client.js` carries locale strings plus one wording change.
+New files are the embedding store/source pair, disjoint from our write path.
+
+Lab evidence (virtual, zero quota; D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host 3084,
+probe 4719, plugin 0.5.0, dsh-prime-memory@0.31.0): both rounds green — stop endpoint
+accepted, every row active, no incompatible/did-not-activate; adapter push
+(installed:true, route apigoto/deepseek-flash, replays 0); settings-get read back;
+distillation-route line matched at 04:03:06; delegation replayed onto mimo-v2.6-pro;
+per-turn titles and the hot switch green; model-seat self-test passed; host stderr
+carries no memory or embedding warning. No code change; docs-only, pushed to main
+without a tag.
+
 ## dsh-prime-memory 0.30.2 check (2026-12-05)
 
 `latest` moved 0.29.11 → **0.30.2** across five releases (0.29.12, 0.29.13, 0.30.0,
