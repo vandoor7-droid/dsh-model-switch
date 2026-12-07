@@ -73,6 +73,18 @@ export const SOURCE_CATALOG: readonly SourceCatalogEntry[] = [
     repo: 'https://github.com/drscrewdriver/dsh-browser-cdp',
   },
   {
+    id: 'dsh-ai4scholar',
+    kind: 'plugin',
+    label: '插件 · dsh-ai4scholar',
+    repo: 'https://github.com/literaf/dsh-ai4scholar',
+  },
+  {
+    id: 'dsh-free-search',
+    kind: 'plugin',
+    label: '插件 · dsh-free-search',
+    repo: 'https://github.com/DDDMUC/dsh-free-search',
+  },
+  {
     id: 'dsh-mcp-connector',
     kind: 'plugin',
     label: '插件 · dsh-mcp-connector',
@@ -211,6 +223,7 @@ const MCP_SERVERS: ReadonlyMap<string, string> = new Map([['wincu', 'mcp:wincu']
 const PLUGIN_PREFIXES: readonly (readonly [string, string])[] = [
   ['bcdp_', 'dsh-browser-cdp'],
   ['mcp_connector_', 'dsh-mcp-connector'],
+  ['ai4s_', 'dsh-ai4scholar'],
   ['redteam_', 'dsh-purge-community'],
   ['purge_', 'dsh-purge-community'],
   ['browser_window_', 'dsh-browser-cdp'],
@@ -267,6 +280,52 @@ const PLUGIN_TOOLS: ReadonlyMap<string, string> = new Map([
   ['memory_prune', 'dsh-auto-memory'],
   ['memory_read', 'dsh-auto-memory'],
   ['memory_write', 'dsh-auto-memory'],
+  // dsh-ai4scholar (0.8.0): retrieval and local-library reads. The paid search/get
+  // calls were released by explicit decision on 2026-12-07; auto_cite and sci_draw
+  // mutate or generate and stay out. Names are too generic for a prefix rule.
+  ['search_arxiv', 'dsh-ai4scholar'],
+  ['search_semantic', 'dsh-ai4scholar'],
+  ['search_semantic_bulk', 'dsh-ai4scholar'],
+  ['search_semantic_snippets', 'dsh-ai4scholar'],
+  ['search_semantic_paper_match', 'dsh-ai4scholar'],
+  ['search_semantic_authors', 'dsh-ai4scholar'],
+  ['search_pubmed', 'dsh-ai4scholar'],
+  ['search_chinese', 'dsh-ai4scholar'],
+  ['search_google_scholar_profiles', 'dsh-ai4scholar'],
+  ['search_google_scholar', 'dsh-ai4scholar'],
+  ['search_papers', 'dsh-ai4scholar'],
+  ['get_pubmed_paper_batch', 'dsh-ai4scholar'],
+  ['get_pubmed_citations', 'dsh-ai4scholar'],
+  ['get_pubmed_related', 'dsh-ai4scholar'],
+  ['get_semantic_author_batch', 'dsh-ai4scholar'],
+  ['get_semantic_paper_batch', 'dsh-ai4scholar'],
+  ['search_google_patents', 'dsh-ai4scholar'],
+  ['get_ai4scholar_credits', 'dsh-ai4scholar'],
+  ['get_google_scholar_author', 'dsh-ai4scholar'],
+  ['get_google_scholar_citation', 'dsh-ai4scholar'],
+  ['get_pubmed_paper_detail', 'dsh-ai4scholar'],
+  ['get_semantic_paper_detail', 'dsh-ai4scholar'],
+  ['get_semantic_paper_authors', 'dsh-ai4scholar'],
+  ['get_semantic_author_detail', 'dsh-ai4scholar'],
+  ['get_semantic_author_papers', 'dsh-ai4scholar'],
+  ['get_semantic_recommendations', 'dsh-ai4scholar'],
+  ['get_semantic_recommendations_for_paper', 'dsh-ai4scholar'],
+  ['download_arxiv', 'dsh-ai4scholar'],
+  ['download_by_doi', 'dsh-ai4scholar'],
+  ['download_semantic', 'dsh-ai4scholar'],
+  ['read_arxiv_paper', 'dsh-ai4scholar'],
+  ['read_by_doi', 'dsh-ai4scholar'],
+  ['read_semantic_paper', 'dsh-ai4scholar'],
+  // dsh-free-search (0.9.99): retrieval, cache lookup and weather; all free reads.
+  ['advanced_search', 'dsh-free-search'],
+  ['multi_search', 'dsh-free-search'],
+  ['platform_search', 'dsh-free-search'],
+  ['domain_search', 'dsh-free-search'],
+  ['video_search', 'dsh-free-search'],
+  ['cache_search', 'dsh-free-search'],
+  ['free_search_test', 'dsh-free-search'],
+  ['research', 'dsh-free-search'],
+  ['weather', 'dsh-free-search'],
   // dsh-meme-radar: the hotlist scan is the one tool without the meme_ prefix.
   ['hotlist_scan', 'dsh-meme-radar'],
   // dsh-windows-mcp: the doctor probe is the plugin's only model tool.
@@ -463,6 +522,26 @@ export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   'redteam_roles', 'redteam_score_list', 'redteam_session_info', 'redteam_sessions',
   'redteam_shot_list', 'redteam_tunnel_list', 'redteam_unknown_list',
   'redteam_unverified_count', 'redteam_vuln_query', 'redteam_web_list', 'redteam_webshell_list',
+  // dsh-ai4scholar (0.8.0, explicit user decision 2026-12-07) — retrieval, metadata
+  // lookups, downloads and the local Zotero reads. The paid search/get calls spend
+  // AI4Scholar credits and were released deliberately (same class as the vision
+  // calls released on 2026-11-20); auto_cite and sci_draw mutate or generate output
+  // and stay reviewed.
+  'ai4s_zotero_browse', 'ai4s_zotero_search', 'ai4s_zotero_get_items', 'ai4s_zotero_read',
+  'search_arxiv', 'search_semantic', 'search_semantic_bulk', 'search_semantic_snippets',
+  'search_semantic_paper_match', 'search_semantic_authors', 'search_pubmed', 'search_chinese',
+  'search_google_scholar', 'search_google_scholar_profiles', 'search_google_patents', 'search_papers',
+  'get_ai4scholar_credits', 'get_google_scholar_author', 'get_google_scholar_citation',
+  'get_pubmed_paper_detail', 'get_pubmed_paper_batch', 'get_pubmed_citations', 'get_pubmed_related',
+  'get_semantic_paper_detail', 'get_semantic_paper_batch', 'get_semantic_paper_authors',
+  'get_semantic_author_detail', 'get_semantic_author_batch', 'get_semantic_author_papers',
+  'get_semantic_recommendations', 'get_semantic_recommendations_for_paper',
+  'download_arxiv', 'download_by_doi', 'download_semantic',
+  'read_arxiv_paper', 'read_by_doi', 'read_semantic_paper',
+  // dsh-free-search (0.9.99, explicit user decision 2026-12-07) — retrieval, cache
+  // lookup and weather; every one is a free read.
+  'advanced_search', 'multi_search', 'platform_search', 'domain_search', 'video_search',
+  'cache_search', 'free_search_test', 'research', 'weather',
   // QQ bot extension — the suffix is the bot's own name, hence the pattern.
   'sessions_list__*', 'bing_search__*',
 ]

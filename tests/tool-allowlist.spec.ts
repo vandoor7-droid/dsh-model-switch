@@ -57,8 +57,8 @@ const DELEGATION_SPAWNS = ['subagent', 'subagent_fork', 'spawn_teammate']
 
 describe('DEFAULT_READ_ONLY_TOOLS', () => {
   it('ships the calibrated catalog', () => {
-    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(185)
-    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(185)
+    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(231)
+    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(231)
   })
 
   it('never covers a mutating tool', () => {
@@ -270,6 +270,46 @@ describe('decodeReviewStatus', () => {
  * The 2026-12-05 explicit release: the read-only inventory of the three plugins
  * installed after the last calibration, with the four near-misses kept out.
  */
+/**
+ * The 2026-12-07 release: the read-only inventory of dsh-ai4scholar and
+ * dsh-free-search. Paid retrieval is included by explicit decision; the two
+ * tools that mutate or generate output stay out.
+ */
+describe('2026-12-07 released inventory', () => {
+  const RELEASED = [
+    'ai4s_zotero_browse', 'ai4s_zotero_search', 'ai4s_zotero_get_items', 'ai4s_zotero_read',
+    'search_arxiv', 'search_semantic', 'search_semantic_bulk', 'search_semantic_snippets',
+    'search_semantic_paper_match', 'search_semantic_authors', 'search_pubmed', 'search_chinese',
+    'search_google_scholar', 'search_google_scholar_profiles', 'search_google_patents', 'search_papers',
+    'get_ai4scholar_credits', 'get_google_scholar_author', 'get_google_scholar_citation',
+    'get_pubmed_paper_detail', 'get_pubmed_paper_batch', 'get_pubmed_citations', 'get_pubmed_related',
+    'get_semantic_paper_detail', 'get_semantic_paper_batch', 'get_semantic_paper_authors',
+    'get_semantic_author_detail', 'get_semantic_author_batch', 'get_semantic_author_papers',
+    'get_semantic_recommendations', 'get_semantic_recommendations_for_paper',
+    'download_arxiv', 'download_by_doi', 'download_semantic',
+    'read_arxiv_paper', 'read_by_doi', 'read_semantic_paper',
+    'advanced_search', 'multi_search', 'platform_search', 'domain_search', 'video_search',
+    'cache_search', 'free_search_test', 'research', 'weather',
+  ]
+  const WITHHELD = ['auto_cite', 'sci_draw']
+
+  it('covers every released tool', () => {
+    expect(RELEASED).toHaveLength(46)
+    for (const tool of RELEASED) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(true)
+  })
+
+  it('still withholds the two tools that mutate or generate output', () => {
+    for (const tool of WITHHELD) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(false)
+  })
+
+  it('resolves their sources to the two newer plugins', () => {
+    expect(resolveToolSource('search_papers').repo).toBe('https://github.com/literaf/dsh-ai4scholar')
+    expect(resolveToolSource('ai4s_zotero_read').repo).toBe('https://github.com/literaf/dsh-ai4scholar')
+    expect(resolveToolSource('research').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
+    expect(resolveToolSource('weather').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
+  })
+})
+
 describe('2026-12-05 released inventory', () => {
   const RELEASED = [
     'mcp_connector_catalog', 'mcp_connector_status', 'mcp_connector_tools_list',
