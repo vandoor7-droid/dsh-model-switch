@@ -103,6 +103,30 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.31.2 check (2026-12-07)
+
+`latest` moved 0.31.0 → **0.31.2** (desktop still 0.31.0, two patches behind). dsh
+unchanged (`latest`/`next` 0.2.2-rc.5, `alpha` 0.2.3-alpha.4 as an early signal only),
+vision-router 3.5.0, media-lens 0.3.12 not installed, automode frozen at 0.18.0. The
+desktop's model-switch is now **0.5.0**.
+
+Adapter-surface diff: every seam is byte-identical across 0.31.0 → 0.31.2 —
+`cordis.patch.yml`, `dist/pipeline/runner.js`, `dist/settings.js`, `dist/index.js`; the
+settings-get/settings-set reference counts still read 8/15, 4/4, 1/1. 0.31.1 touched
+only `dist/client.js`, the bundled card SVG and the README. 0.31.2 brings the memory
+graph star view (`@antv/g6` bundled into the client plus ZOOM_BAND/LOD constants and
+locale strings) and a `ruminate` result-shape change in `dist/tools/index.js`
+(`startedAt` undefined → null, `affected`/`applied` added to room-admin results).
+Neither reaches the distillation chain or the settings write path.
+
+Lab evidence (virtual, zero quota; D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host 3084,
+probe 4719, plugin 0.5.0, dsh-prime-memory@0.31.2): both rounds green — stop endpoint
+accepted, every row active, no incompatible/did-not-activate; adapter push
+(installed:true, route apigoto/deepseek-flash, replays 0); settings-get read back;
+distillation-route line matched at 04:02:53; delegation replayed onto mimo-v2.6-pro;
+per-turn titles and the hot switch green; model-seat self-test passed; host stderr
+carries no memory warning. No code change; docs-only, pushed to main without a tag.
+
 ## dsh-prime-memory 0.31.0 check (2026-12-06)
 
 `latest` moved 0.30.2 → **0.31.0** and the desktop already runs 0.31.0 (a minor
