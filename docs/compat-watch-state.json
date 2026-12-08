@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-07T04:03:48.780Z",
+  "checkedAt": "2026-12-08T04:04:18.245Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -34,23 +34,23 @@
   "memory": {
     "package": "dsh-prime-memory",
     "distTagWatched": "latest",
-    "latestVerified": "0.31.2",
+    "latestVerified": "0.31.4",
     "verifiedWith": {
       "dsh": "0.2.2-rc.5",
       "dshTag": "latest (engines range >=0.1.0-rc.2 <0.3.0-0)"
     },
     "adapter": "src/prime-memory-compat.ts (0.4.57: scoped inject of modelSwitch + webServer, read-back verified push, live-rejected fallback)",
-    "observedLatest": "0.31.2",
+    "observedLatest": "0.31.4",
     "observedDshTags": {
-      "note": "all dsh-* tags at 0.31.2 as of 2026-12-07; rc tag still 0.29.10-rc.1; engines unchanged; 0.31.2 bundles @antv/g6 star view into the client and reshapes ruminate results, seams untouched"
+      "note": "all dsh-* tags at 0.31.4 as of 2026-12-08; 0.31.3 never published; rc tag still 0.29.10-rc.1; issue #64 room-review bookkeeping adds patchMetadataQuiet which intentionally leaves updated_time untouched"
     },
-    "pendingVerification": "none for 0.31.2 with plugin 0.5.0 (rc.5 lab, 2026-12-07); desktop runs 0.31.0 + model-switch 0.5.0 (0.31.2 pending user upgrade)",
-    "verifiedAt": "2026-12-07",
+    "pendingVerification": "none for 0.31.4 with plugin 0.5.1 (rc.5 lab, 2026-12-08); desktop runs 0.31.0 + model-switch 0.5.1 (0.31.4 pending user upgrade)",
+    "verifiedAt": "2026-12-08",
     "verifiedPlane": "rc.2 lab (virtual) + desktop (user-attested 2026-11-09); previous lab matrix stands for 0.26.24 on DSH 0.2.1-rc.5 with plugin 0.4.60",
     "verifiedRuns": [
-      "rc.5 lab 2026-12-07 (3084/4719, plugin 0.5.0, prime-memory 0.31.2): adapter push landed (installed:true, route apigoto/deepseek-flash)",
+      "rc.5 lab 2026-12-08 (3084/4719, plugin 0.5.1, prime-memory 0.31.4): adapter push landed (installed:true, route apigoto/deepseek-flash)",
       "/dsh-memory/rpc/settings-get read the configured pair back",
-      "memory.log distillation-route line matched apigoto/deepseek-flash at 04:02:53",
+      "memory.log distillation-route line matched apigoto/deepseek-flash at 04:02:51",
       "all plugin rows active; no incompatible-with-dsh / did-not-activate; delegation routing hit the configured pair"
     ]
   },

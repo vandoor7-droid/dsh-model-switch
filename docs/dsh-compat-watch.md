@@ -103,6 +103,37 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.31.4 check (2026-12-08)
+
+`latest` moved 0.31.2 → **0.31.4**; 0.31.3 was never published (the registry's
+0.31 line is 0.31.0, 0.31.1, 0.31.2, 0.31.4). The desktop still runs 0.31.0. dsh is
+unchanged (`latest`/`next` 0.2.2-rc.5; `alpha` 0.2.3-alpha.4 is an early signal only),
+vision-router 3.5.0, media-lens 0.3.12 not installed, automode frozen at 0.18.0. The
+desktop's model-switch is now **0.5.1**.
+
+Adapter-surface diff: every seam is byte-identical across 0.31.2 → 0.31.4 —
+`cordis.patch.yml`, `dist/pipeline/runner.js`, `dist/settings.js`, `dist/index.js`;
+settings-get/settings-set counts still 8/15, 4/4, 1/1. The release is issue #64 room
+review bookkeeping: a new `patchMetadataQuiet` writes only `metadata_json` and
+**deliberately leaves `updated_time` alone** (that column is a `canonicalRecords` hash
+field, feeds aging weight and list order, so a bookkeeping write would silently refresh
+old memories and break existing snapshot verification), `selectPendingOrphans` now
+skips `{skipped, pending, no-candidate}` instead of only `skipped` (pending records were
+re-annotated every round, so the queue never converged), `l1.js` no longer parks at the
+terminal `no-candidate` state when candidates exist, and the manual rerun gained
+`retryNoCandidate`. `dist/client.js` carries the G6 bundle path, a retired-filter UI
+tweak and `STAR_VERSION`. None of it reaches our seams, and the direction is more
+conservative (hash and aging protection).
+
+Lab evidence (virtual, zero quota; D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host 3084,
+probe 4719, plugin 0.5.1, dsh-prime-memory@0.31.4): both rounds green — stop endpoint
+accepted, every row active, no incompatible/did-not-activate; adapter push
+(installed:true, route apigoto/deepseek-flash, replays 0); settings-get read back;
+distillation-route line matched at 04:02:51; delegation replayed onto mimo-v2.6-pro;
+per-turn titles and the hot switch green; model-seat self-test passed; host stderr
+carries no memory or room-review warning. No code change; docs-only, pushed to main
+without a tag.
+
 ## dsh-prime-memory 0.31.2 check (2026-12-07)
 
 `latest` moved 0.31.0 → **0.31.2** (desktop still 0.31.0, two patches behind). dsh
