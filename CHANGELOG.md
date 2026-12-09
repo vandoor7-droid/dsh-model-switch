@@ -5,6 +5,8 @@
 - 新增 `tests/client-boundary.spec.ts`：断言 `src/client/**` 不得**值导入** `host-settings`（`import type` 允许，编译期擦除），防止同类污染再次发生。
 - **切换件不再单靠插件 RPC**：`connectionRpc` 依赖 `ctx.get('connection')`，而 `connection` 是宿主侧服务，浏览器取不到，切换件会因此恒为空。现在 provider 从 `modelSelection` 会话投影读取（与 host 同源），先请求 RPC 拿窗口数值与超限拦截，失败则回落到**客户端本地构建的视图**（组列表、当前组、切换均可用，只是不含窗口与拦截）。`connection` 也加入客户端 inject 列表。
 - **lab 运行时证据（virtual / 零真实额度，DSH 0.2.2-rc.5）**：`01-session.png`（左侧菜单「配置组」入口 + 输入框左侧切换件）、`03-composer.png`（展开显示「配置组（当前）」与「Deep」）、`02-switcher-menu.png`（菜单放大）。DOM 断言：`切换配置组，当前 配置组`、菜单项 `["配置组当前","Deep"]`、侧栏行 `配置组`。
+- **窗口数值与超限拦截同样取得界面证据**：给 lab 的假供应商加一个 `contextWindow: 500` 的模型并把 `deep` 组的压缩模型指向它后，菜单该行显示 `500` 与「需先压缩才能切换」，且该行 `disabled === true`（DOM 断言 `hostFacts: { text: "Deep500需先压缩才能切换", disabled: true }`）。**`500` 这个数字本身即证明请求走的是宿主 RPC**——本地回落视图不携带 `windowTokens`，只有 `answerGroupView` 会给出。
+- **设置页卡片截图仍不可得（环境限制，非插件问题）**：客户端本次已确认正常加载（切换件与侧栏入口都出现），但导航到 `/#/settings` 后 `document.body.innerText` 仅 296 字符且不含「按供应商预设路由」，说明该 lab 的 web 组合没有设置页宿主。此项需在桌面端查看。
 - **lab 环境缺陷一并修复**：`lab-allow-ui.mjs` / `lab-allow-catalog.mjs` 曾硬编码旧 tgz（0.5.0 / 0.5.1），跑完只恢复清单文本不重装，导致 `node_modules` 停在 0.5.0 而清单写 0.6.0——浏览器实际加载的永远是旧版。现改为自动选取最新 tgz、结束时重装回清单声明版本，并加 `lab-plugin-spec.mjs` 预检：实装版本必须等于被测 tgz 且 `lib/client.js` 含预期标记，不符即失败。
 
 ## v0.6.0
