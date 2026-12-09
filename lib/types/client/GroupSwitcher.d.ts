@@ -16,8 +16,16 @@ import type { GroupSwitchView } from '../group-switch.ts';
 import './group-locales.ts';
 /** What the host and the settings form offer this control. */
 export interface GroupSwitcherInjected {
-    /** Current provider and the group list, or undefined while unknown. */
-    load: (sessionId: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>;
+    /** Host answer: groups, their windows and the over-threshold block. */
+    load: (sessionId: string, provider: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>;
+    /**
+     * Local answer built from the settings already on the client.
+     *
+     * Used when the host RPC is unreachable: it still lists the groups and which
+     * one this Session runs, so the switch itself keeps working. Windows and the
+     * over-threshold block are host-only facts and stay absent here.
+     */
+    loadLocal: (sessionId: string, provider: string) => GroupSwitchView | undefined;
     /** Write this Session's pin; a blank id returns to the provider default. */
     switchTo: (sessionId: string, provider: string, groupId: string) => Promise<void>;
     /** Formatted window size for a token count. */
@@ -32,4 +40,4 @@ export type GroupSwitcherProps = PropsRuntime<'conversation.input.left'> & Injec
  * blocking decision depends on the Session's live context size, and a number
  * cached at mount would be stale by the time the user clicks.
  */
-export declare function GroupSwitcher({ sessionId, load, switchTo, formatWindow, t }: GroupSwitcherProps): import("react").JSX.Element | null;
+export declare function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, formatWindow, t }: GroupSwitcherProps): import("react").JSX.Element | null;

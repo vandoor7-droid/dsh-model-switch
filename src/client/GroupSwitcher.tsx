@@ -22,8 +22,16 @@ import './group-locales.ts'
 
 /** What the host and the settings form offer this control. */
 export interface GroupSwitcherInjected {
-  /** Current provider and the group list, or undefined while unknown. */
-  load: (sessionId: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>
+  /** Host answer: groups, their windows and the over-threshold block. */
+  load: (sessionId: string, provider: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>
+  /**
+   * Local answer built from the settings already on the client.
+   *
+   * Used when the host RPC is unreachable: it still lists the groups and which
+   * one this Session runs, so the switch itself keeps working. Windows and the
+   * over-threshold block are host-only facts and stay absent here.
+   */
+  loadLocal: (sessionId: string, provider: string) => GroupSwitchView | undefined
   /** Write this Session's pin; a blank id returns to the provider default. */
   switchTo: (sessionId: string, provider: string, groupId: string) => Promise<void>
   /** Formatted window size for a token count. */
@@ -41,8 +49,12 @@ export type GroupSwitcherProps =
  * blocking decision depends on the Session's live context size, and a number
  * cached at mount would be stale by the time the user clicks.
  */
-export function GroupSwitcher({ sessionId, load, switchTo, formatWindow, t }: GroupSwitcherProps) {
+export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, formatWindow, t }: GroupSwitcherProps) {
   const [view, setView] = useState<GroupSwitchView | undefined>(undefined)
+  // The Session's provider comes from the same projection the host reads, so the
+  // switcher works even when the plugin RPC is unreachable.
+  const selection = useProjection('modelSelection') as { pending?: { provider?: string }, lastUsed?: { provider?: string } } | undefined
+  const provider = (selection?.pending?.provider ?? selection?.lastUsed?.provider ?? '').trim()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -51,14 +63,16 @@ export function GroupSwitcher({ sessionId, load, switchTo, formatWindow, t }: Gr
   useEffect(() => {
     aliveRef.current = true
     const controller = new AbortController()
-    void load(sessionId, controller.signal).then(next => {
+    const local = loadLocal(sessionId, provider)
+    if (local !== undefined) setView(local)
+    void load(sessionId, provider, controller.signal).then(next => {
       if (aliveRef.current && next !== undefined) setView(next)
     }, () => undefined)
     return () => {
       aliveRef.current = false
       controller.abort()
     }
-  }, [load, sessionId])
+  }, [load, loadLocal, sessionId, provider])
 
   // A provider with a single group needs no control at all.
   if (view === undefined || view.groups.length < 2) return null
@@ -73,7 +87,7 @@ export function GroupSwitcher({ sessionId, load, switchTo, formatWindow, t }: Gr
       if (!aliveRef.current) return
       setBusy(false)
       setOpen(false)
-      void load(sessionId).then(next => { if (aliveRef.current && next !== undefined) setView(next) }, () => undefined)
+      void load(sessionId, view.provider).then(next => { if (aliveRef.current && next !== undefined) setView(next) }, () => undefined)
     }, (reason: unknown) => {
       if (!aliveRef.current) return
       setBusy(false)
@@ -84,7 +98,7 @@ export function GroupSwitcher({ sessionId, load, switchTo, formatWindow, t }: Gr
   const refresh = (): void => {
     setOpen(current => {
       const next = !current
-      if (next) void load(sessionId).then(updated => { if (aliveRef.current && updated !== undefined) setView(updated) }, () => undefined)
+      if (next) void load(sessionId, view.provider).then(updated => { if (aliveRef.current && updated !== undefined) setView(updated) }, () => undefined)
       return next
     })
   }

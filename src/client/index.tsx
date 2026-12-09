@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
-import { normalizeProviderGroupExtras, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
+import { groupIdsOf, groupLabelOf, normalizeProviderGroupExtras, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { deriveConfigForm } from './derived-config-form.js'
 import { RUNTIME_CAPABILITIES } from '../runtime-capabilities.js'
@@ -33,7 +33,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 export const name = 'dsh-model-switch-client'
-export const inject = ['slots', 'locale', 'sessions', 'modelDirectories', 'configForms', 'remote', 'remote.session']
+export const inject = ['slots', 'locale', 'sessions', 'modelDirectories', 'configForms', 'remote', 'remote.session', 'connection']
 
 /** Compact token label: `128k`, `1.5M`, or the raw count under a thousand. */
 function formatWindow(tokens: number): string {
@@ -136,10 +136,32 @@ export function apply(ctx: ClientContext): void {
     locale: groupNs,
     inject: () => ({
       formatWindow,
-      load: async (sessionId: string, signal?: AbortSignal) => {
+      load: async (sessionId: string, provider: string, signal?: AbortSignal) => {
         if (connectionRpc === undefined) return undefined
-        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'groups', { sessionId }, signal)
+        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'groups', { sessionId, provider }, signal)
         return response.ok ? decodeGroupSwitchView(response.value) : undefined
+      },
+      // Built from the settings the client already holds: no RPC, so the switcher
+      // still lists groups and marks the active one when the host is unreachable.
+      loadLocal: (sessionId: string, provider: string) => {
+        if (provider === '') return undefined
+        const value = owned.getSnapshot().value
+        const groups = normalizeProviderGroups(value?.providerGroups)
+        const extras = normalizeProviderGroupExtras(value?.providerGroups)
+        const ids = groupIdsOf(groups, extras, provider)
+        if (ids.length === 0) return undefined
+        const pin = (value?.sessionGroupPins ?? []).find(item => item['session'] === sessionId)
+        const activeId = pin !== undefined && pin['provider'] === provider ? String(pin['groupId'] ?? '') : ''
+        return {
+          provider,
+          activeId,
+          groups: ids.map(id => ({
+            id,
+            label: id === '' ? '' : groupLabelOf(extras, provider, id),
+            active: id === activeId,
+            ...(id === activeId ? { blocked: 'already-active' as const } : {}),
+          })),
+        }
       },
       switchTo: async (sessionId: string, provider: string, groupId: string) => {
         // Session-local write: only this Session's pin moves, so another

@@ -1,5 +1,9 @@
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
-import { withSessionGroupPin, type SessionGroupPinEntry } from '../host-settings.js'
+// Imported from the schemastery-free module on purpose: a value import of
+// host-settings here put `@deepseek-ai/schemastery` into the client bundle, which
+// the DSH web module table cannot satisfy, and the whole client entry failed to
+// import (so no slot of this plugin registered at all).
+import { withSessionGroupPin, type SessionGroupPinEntry } from '../session-pin.js'
 
 /** The revision-fenced settings form one pin write goes through. */
 export interface SessionGroupPinForm {

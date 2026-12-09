@@ -113,7 +113,9 @@ describe('Client ConfigForms surface', () => {
   it('preserves the Client entry dependencies and uses actual Loader entry ids', () => {
     const { ctx } = ctxWith()
     expect(name).toBe('dsh-model-switch-client')
-    expect(inject).toEqual(['slots', 'locale', 'sessions', 'modelDirectories', 'configForms', 'remote', 'remote.session'])
+    // `connection` carries the plugin RPC handle the group switcher asks for;
+    // it is optional at runtime, which is why the switcher also builds a view locally.
+    expect(inject).toEqual(['slots', 'locale', 'sessions', 'modelDirectories', 'configForms', 'remote', 'remote.session', 'connection'])
     expect(ctx.configForms.get).toHaveBeenCalledWith(MODEL_SWITCH_CONFIG_ID)
     expect(ctx.configForms.get).toHaveBeenCalledWith(PROVIDERS_CONFIG_ID)
   })

@@ -1,5 +1,5 @@
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client';
-import { type SessionGroupPinEntry } from '../host-settings.js';
+import { type SessionGroupPinEntry } from '../session-pin.js';
 /** The revision-fenced settings form one pin write goes through. */
 export interface SessionGroupPinForm {
     getSnapshot(): {

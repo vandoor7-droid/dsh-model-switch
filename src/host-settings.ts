@@ -1,5 +1,7 @@
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+// Re-used by the exported interfaces below, so declaration emit needs them in scope.
+import { normalizeSessionGroupPins, type SessionGroupPin, type SessionGroupPinEntry } from './session-pin.js'
 import {
   normalizeProviderGroupExtras,
   normalizeProviderGroups,
@@ -85,11 +87,6 @@ export interface ModelSwitchSettings {
 }
 
 /** One session's pinned group. */
-export interface SessionGroupPin {
-  readonly provider: string
-  readonly groupId: string
-}
-
 /** Loader-owned references; every field is directly editable in the profile form. */
 export interface Config {
   subagentMode: Volatile<SubagentMode>
@@ -125,12 +122,6 @@ export interface Config {
 }
 
 /** Stored form of one session's pin. */
-export interface SessionGroupPinEntry {
-  session: string
-  provider: string
-  groupId: string
-}
-
 /**
  * Annotated rather than inferred: the nested entry schema's inferred type
  * expands to cosmokit internals (`Dict`) that cannot be named in the emitted
@@ -228,66 +219,5 @@ export function readConfig(config: Config): ModelSwitchSettings {
   }
 }
 
-/**
- * One session's pin list with that session replaced, or cleared when the group
- * is blank.
- *
- * A blank group id is the provider's default group, and pinning it explicitly
- * would be indistinguishable from having no pin — so clearing writes an absent
- * entry rather than a `groupId: ''` one.
- * @param raw - the volatile `sessionGroupPins` array.
- * @param session - the session being switched.
- * @param provider - the provider the session runs.
- * @param groupId - the selected group; blank removes the pin.
- * @returns the complete entry list, unrelated sessions untouched.
- */
-export function withSessionGroupPin(
-  raw: unknown,
-  session: string,
-  provider: string,
-  groupId: string,
-): readonly SessionGroupPinEntry[] {
-  const kept: SessionGroupPinEntry[] = []
-  if (Array.isArray(raw)) {
-    for (const entry of raw) {
-      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
-      const record = entry as Record<string, unknown>
-      const id = typeof record['session'] === 'string' ? record['session'].trim() : ''
-      if (id === '' || id === session) continue
-      const owner = typeof record['provider'] === 'string' ? record['provider'].trim() : ''
-      const group = typeof record['groupId'] === 'string' ? record['groupId'].trim() : ''
-      if (owner === '' || group === '') continue
-      kept.push({ session: id, provider: owner, groupId: group })
-    }
-  }
-  const trimmedProvider = provider.trim()
-  const trimmedGroup = groupId.trim()
-  if (session.trim() !== '' && trimmedProvider !== '' && trimmedGroup !== '') {
-    kept.push({ session: session.trim(), provider: trimmedProvider, groupId: trimmedGroup })
-  }
-  return kept
-}
-
-/**
- * Strip raw session pins to well-formed entries; never throws.
- *
- * A blank session, provider or group id is dropped rather than stored: a pin
- * with no group would be indistinguishable from 'no pin', and keeping it would
- * leak junk into the settings file on every switch.
- * @param raw - the volatile `sessionGroupPins` array.
- * @returns session id → pin; empty when nothing usable is stored.
- */
-export function normalizeSessionGroupPins(raw: unknown): Readonly<Record<string, SessionGroupPin>> {
-  const pins: Record<string, SessionGroupPin> = {}
-  if (!Array.isArray(raw)) return pins
-  for (const entry of raw) {
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
-    const record = entry as Record<string, unknown>
-    const session = typeof record['session'] === 'string' ? record['session'].trim() : ''
-    const provider = typeof record['provider'] === 'string' ? record['provider'].trim() : ''
-    const groupId = typeof record['groupId'] === 'string' ? record['groupId'].trim() : ''
-    if (session === '' || provider === '' || groupId === '') continue
-    Object.defineProperty(pins, session, { value: { provider, groupId }, enumerable: true, writable: true, configurable: true })
-  }
-  return pins
-}
+export { normalizeSessionGroupPins, withSessionGroupPin } from './session-pin.js'
+export type { SessionGroupPin, SessionGroupPinEntry } from './session-pin.js'

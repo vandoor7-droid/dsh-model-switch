@@ -19,21 +19,27 @@ function view(groups: readonly unknown[]) {
   return { provider: 'codex', activeId: '', groups }
 }
 
-async function mount(load: ReturnType<typeof vi.fn>) {
+async function mount(load: ReturnType<typeof vi.fn>, options: { provider?: string, local?: unknown } = {}) {
   const switchTo = vi.fn(async () => undefined)
+  const provider = options.provider ?? 'codex'
+  // The projection is the switcher's provider source; a stub satisfies the hook.
+  const useProjection = () => ({ pending: { provider }, lastUsed: { provider } })
+  const loadLocal = vi.fn(() => options.local)
   let tree!: ReturnType<typeof create>
   await act(async () => {
     tree = create(
       <GroupSwitcher
         sessionId={'s1' as never}
+        useProjection={useProjection as never}
         load={load as never}
+        loadLocal={loadLocal as never}
         switchTo={switchTo as never}
         formatWindow={formatWindow}
         t={t as never}
       />,
     )
   })
-  return { tree, switchTo }
+  return { tree, switchTo, load, loadLocal }
 }
 
 describe('GroupSwitcher', () => {

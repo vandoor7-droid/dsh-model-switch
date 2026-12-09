@@ -1,5 +1,6 @@
 import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
+import { type SessionGroupPin, type SessionGroupPinEntry } from './session-pin.js';
 import { type ProviderGroupEntry, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
 export type SubagentMode = 'follow-main' | 'fixed';
 /** Resolved live values consumed by Model Switch. */
@@ -75,10 +76,6 @@ export interface ModelSwitchSettings {
     contextWindowSync?: boolean;
 }
 /** One session's pinned group. */
-export interface SessionGroupPin {
-    readonly provider: string;
-    readonly groupId: string;
-}
 /** Loader-owned references; every field is directly editable in the profile form. */
 export interface Config {
     subagentMode: Volatile<SubagentMode>;
@@ -113,11 +110,6 @@ export interface Config {
     contextWindowSync: Volatile<boolean>;
 }
 /** Stored form of one session's pin. */
-export interface SessionGroupPinEntry {
-    session: string;
-    provider: string;
-    groupId: string;
-}
 /**
  * Annotated rather than inferred: the nested entry schema's inferred type
  * expands to cosmokit internals (`Dict`) that cannot be named in the emitted
@@ -125,27 +117,5 @@ export interface SessionGroupPinEntry {
  */
 export declare const Config: z<any, Config, 'plain'>;
 export declare function readConfig(config: Config): ModelSwitchSettings;
-/**
- * One session's pin list with that session replaced, or cleared when the group
- * is blank.
- *
- * A blank group id is the provider's default group, and pinning it explicitly
- * would be indistinguishable from having no pin — so clearing writes an absent
- * entry rather than a `groupId: ''` one.
- * @param raw - the volatile `sessionGroupPins` array.
- * @param session - the session being switched.
- * @param provider - the provider the session runs.
- * @param groupId - the selected group; blank removes the pin.
- * @returns the complete entry list, unrelated sessions untouched.
- */
-export declare function withSessionGroupPin(raw: unknown, session: string, provider: string, groupId: string): readonly SessionGroupPinEntry[];
-/**
- * Strip raw session pins to well-formed entries; never throws.
- *
- * A blank session, provider or group id is dropped rather than stored: a pin
- * with no group would be indistinguishable from 'no pin', and keeping it would
- * leak junk into the settings file on every switch.
- * @param raw - the volatile `sessionGroupPins` array.
- * @returns session id → pin; empty when nothing usable is stored.
- */
-export declare function normalizeSessionGroupPins(raw: unknown): Readonly<Record<string, SessionGroupPin>>;
+export { normalizeSessionGroupPins, withSessionGroupPin } from './session-pin.js';
+export type { SessionGroupPin, SessionGroupPinEntry } from './session-pin.js';
