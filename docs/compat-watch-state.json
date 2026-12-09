@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-08T04:04:18.245Z",
+  "checkedAt": "2026-12-09T04:06:03.122Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -34,35 +34,38 @@
   "memory": {
     "package": "dsh-prime-memory",
     "distTagWatched": "latest",
-    "latestVerified": "0.31.4",
+    "latestVerified": "0.31.5",
     "verifiedWith": {
       "dsh": "0.2.2-rc.5",
       "dshTag": "latest (engines range >=0.1.0-rc.2 <0.3.0-0)"
     },
     "adapter": "src/prime-memory-compat.ts (0.4.57: scoped inject of modelSwitch + webServer, read-back verified push, live-rejected fallback)",
-    "observedLatest": "0.31.4",
+    "observedLatest": "0.31.5",
     "observedDshTags": {
-      "note": "all dsh-* tags at 0.31.4 as of 2026-12-08; 0.31.3 never published; rc tag still 0.29.10-rc.1; issue #64 room-review bookkeeping adds patchMetadataQuiet which intentionally leaves updated_time untouched"
+      "note": "all dsh-* tags at 0.31.5 as of 2026-12-09; rc tag still 0.29.10-rc.1; effectiveCfg gained distillTemperature (pure insertion, override spreads before temperature so our pin is unmasked); projectDistillChain body byte-identical"
     },
-    "pendingVerification": "none for 0.31.4 with plugin 0.5.1 (rc.5 lab, 2026-12-08); desktop runs 0.31.0 + model-switch 0.5.1 (0.31.4 pending user upgrade)",
-    "verifiedAt": "2026-12-08",
+    "pendingVerification": "none for 0.31.5 with plugin 0.5.1 (rc.5 lab, 2026-12-09); desktop runs 0.31.0 + model-switch 0.5.1 (0.31.5 pending user upgrade)",
+    "verifiedAt": "2026-12-09",
     "verifiedPlane": "rc.2 lab (virtual) + desktop (user-attested 2026-11-09); previous lab matrix stands for 0.26.24 on DSH 0.2.1-rc.5 with plugin 0.4.60",
     "verifiedRuns": [
-      "rc.5 lab 2026-12-08 (3084/4719, plugin 0.5.1, prime-memory 0.31.4): adapter push landed (installed:true, route apigoto/deepseek-flash)",
+      "rc.5 lab 2026-12-09 (3084/4719, plugin 0.5.1, prime-memory 0.31.5): adapter push landed (installed:true, route apigoto/deepseek-flash)",
       "/dsh-memory/rpc/settings-get read the configured pair back",
-      "memory.log distillation-route line matched apigoto/deepseek-flash at 04:02:51",
+      "memory.log distillation-route line matched apigoto/deepseek-flash at 04:04:21",
+      "probe log holds zero distillation requests with a temperature field (default -1 sentinel keeps the body byte-identical)",
       "all plugin rows active; no incompatible-with-dsh / did-not-activate; delegation routing hit the configured pair"
     ]
   },
   "visionRouter": {
     "package": "dsh-vision-router",
     "distTagWatched": "latest",
-    "observedLatest": "3.5.0",
+    "observedLatest": "3.6.0",
     "latestVerified": "3.4.0 (desktop baseline; adapter's live desktop status itself remains an unverified item)",
     "staticAudit3_5_0": "2026-11-28: all five adapter seams unchanged (row id/name, providers schema shape, mirrored caps 32/512, export surface, support-window range covering rc.5) — updating carries no adapter risk",
     "dshMediaLens": "0.3.12 on npm; not installed; not an adapted surface",
     "note2026_11_29": "no newer release than 3.5.0; desktop still 3.4.0; 3.5.0 seam audit recorded 2026-11-28",
-    "desktopInstalled": "3.5.0"
+    "desktopInstalled": "3.5.0",
+    "seamAudit": "3.6.0 (2026-12-09): cordis.patch.yml byte-identical, engines.dsh and both peer ranges unchanged; visionProvider/visionModel mentions 13 -> 2 is a frontend refactor (3.5.0 client.js occurrences were local UI helper names), config entry point lib/live-model-discovery.js identical in both; settings.get moved from index.js to lib/client.activation.js / lib/provider-profile-authority.js",
+    "pendingVerification": "3.6.0 has static contract evidence only: the lab plane has never installed dsh-vision-router, so no runtime evidence for 3.6.0 vision routing (pre-existing gap)"
   },
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",

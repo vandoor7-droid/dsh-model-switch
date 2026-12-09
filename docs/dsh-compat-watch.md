@@ -103,6 +103,61 @@ distillation hits all confirmed.
 dsh-prime-memory: `latest` unchanged at 0.26.37 (no new version, no `dsh-0.2.2-*` tags,
 engines range unchanged). automode: `latest` 0.18.0, still frozen.
 
+## dsh-prime-memory 0.31.5 + dsh-vision-router 3.6.0 check (2026-12-09)
+
+Two upstream releases on the same day. prime-memory `latest` moved 0.31.4 →
+**0.31.5** and vision-router 3.5.0 → **3.6.0** (a minor bump; desktop still
+3.5.0). dsh unchanged (`latest`/`next` 0.2.2-rc.5, `alpha` 0.2.3-alpha.4 as an
+early signal), media-lens 0.3.12 not installed, automode frozen at 0.18.0, desktop
+model-switch 0.5.1.
+
+### prime-memory 0.31.5
+
+`cordis.patch.yml` byte-identical; **`projectDistillChain` body byte-identical**;
+settings-get/settings-set counts still 8/15, 4/4, 1/1. `effectiveCfg` **changed
+this round** — line-by-line it is a pure insertion with zero edits to existing
+logic: a new `distillTemperature` runtime override (`config.js` key, -1..2, where
+-1 means follow the static `llm.temperature`; -1 rather than 0 is the sentinel
+because 0 is a legitimate greedy-decoding value), the early-return guard gained a
+`tempOv === null` term (deliberately not `!tempOv`, which would read a real 0 as
+"unset"), and the returned `llm` object gained one `temperature` line. Relation
+to our pin was checked: `override` (`distillProvider`/`distillModel`) spreads
+**before** `temperature` and the keys differ, so neither masks the other, and the
+`pinned` check still wins. Also issue #65 shutdown-ordering rework (new
+`dist/shutdown.js`, explicit `ShutdownSeq`/`TeardownChain` order, resource release
+registered at creation points instead of one unified effect) and a distillation
+output-degeneration guard in `llm.js` (non-whitespace ratio < 30%, run repetition
+>= 24 chars).
+
+### vision-router 3.6.0
+
+`cordis.patch.yml` **byte-identical**; `engines.dsh` and both peer ranges
+unchanged. The `visionProvider`/`visionModel` mention count dropped from 13 to 2 —
+**traced to a frontend refactor, not a contract change**: the 11 occurrences in
+3.5.0's `lib/client.js` (249 KB → 160 KB) are all local UI helper names
+(`visionModelsFor`, `visionProviderVisible`, …) that vanish once 3.6.0 drops its
+nine client modules; the configuration entry point `lib/live-model-discovery.js`
+(`visionProviderPriority`, `nonEmpty(value?.provider)`) is identical in both.
+`settings.get` moved from `index.js` to `lib/client.activation.js` /
+`lib/provider-profile-authority.js`, which is module splitting.
+
+### Lab evidence (virtual, zero quota)
+
+D:/dsh-artifacts/rc2-diff, CLI 0.2.2-rc.5, host 3084, probe 4719, plugin 0.5.1,
+dsh-prime-memory@0.31.5: both rounds green — stop endpoint accepted, every row
+active, no incompatible/did-not-activate; adapter push (installed:true, route
+apigoto/deepseek-flash, replays 0); settings-get read back; distillation-route line
+matched at 04:04:21; delegation replayed onto mimo-v2.6-pro; per-turn titles and the
+hot switch green; model-seat self-test passed; host stderr clean. Extra check: the
+probe log holds **zero** distillation requests carrying a `temperature` field,
+confirming the default -1 sentinel leaves our request body byte-identical.
+
+**Not verified (pre-existing gap, not new this round):** the lab plane has never
+installed `dsh-vision-router`, so 3.6.0's vision routing has static contract
+evidence only and no runtime evidence.
+
+No code change; docs-only, pushed to main without a tag.
+
 ## dsh-prime-memory 0.31.4 check (2026-12-08)
 
 `latest` moved 0.31.2 → **0.31.4**; 0.31.3 was never published (the registry's
