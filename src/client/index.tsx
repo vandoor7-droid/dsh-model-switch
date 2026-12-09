@@ -6,7 +6,8 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
-import { type ProviderGroupConfig } from '../provider-group.js'
+import { normalizeProviderGroupExtras, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
+import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { deriveConfigForm } from './derived-config-form.js'
 import { RUNTIME_CAPABILITIES } from '../runtime-capabilities.js'
 import { ModelSwitchSettings, type ModelSwitchSettingsFace } from './ModelSwitchSettings.js'
@@ -15,16 +16,35 @@ import { callPluginRpc, type PluginRpcClient } from './plugin-rpc.ts'
 import { fetchAntigravityCatalogGroups, readProviderRole, withAntigravityCatalog } from './antigravity-catalog.ts'
 import { installComposerPicker, providerOrderStore } from './picker/install.tsx'
 import { saveProviderGroupFenced } from './provider-group-save.js'
+import { saveSessionGroupPinFenced } from './session-group-pin.js'
+import { decodeGroupSwitchView } from '../client-contract.js'
+import { GroupSwitcher } from './GroupSwitcher.tsx'
+import { GroupPanel, GroupPanelIcon, type GroupPanelRow } from './GroupPanel.tsx'
+import { en as groupEn, zh as groupZh, type GroupSwitchKey } from './group-locales.ts'
 import type { ProviderOrderSettings } from 'dsh-llm-providers-ui/order'
 import { readCatalogRoutes, sortCatalogGroupsWithRoutes, type ProviderDirectoryFace } from './provider-directory.ts'
 import { installModelSwitchNavIcon } from './nav-icon.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
-  interface LocaleNamespaceMap { 'settings.model-switch': ModelSwitchLocaleKey }
+  interface LocaleNamespaceMap {
+    'settings.model-switch': ModelSwitchLocaleKey
+    'group-switch': GroupSwitchKey
+  }
 }
 
 export const name = 'dsh-model-switch-client'
 export const inject = ['slots', 'locale', 'sessions', 'modelDirectories', 'configForms', 'remote', 'remote.session']
+
+/** Compact token label: `128k`, `1.5M`, or the raw count under a thousand. */
+function formatWindow(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return ''
+  if (tokens >= 1_000_000) {
+    const millions = tokens / 1_000_000
+    return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`
+  }
+  if (tokens >= 1000) return `${Math.round(tokens / 1000)}k`
+  return String(tokens)
+}
 
 export function apply(ctx: ClientContext): void {
   installComposerPicker(ctx)
@@ -87,10 +107,10 @@ export function apply(ctx: ClientContext): void {
         const status = decodeReviewStatus(response.value)
         return status === undefined ? { rows } : { rows, status }
       } }),
-      saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefined) => {
+      saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefined, groupId?: string, label?: string) => {
         // Revision-fenced and retried: see saveProviderGroupFenced for why one
         // refused write must not surface as a lost save.
-        await saveProviderGroupFenced(owned, provider, group)
+        await saveProviderGroupFenced(owned, provider, group, groupId, label)
       }, providerRoleOf, loadCatalog: async () => {
       const response = await remote.session.modelCatalog()
       if (!response.ok || response.value === undefined) throw new Error(t('catalogFailed'))
@@ -104,4 +124,64 @@ export function apply(ctx: ClientContext): void {
       }
         }, subscribeProviderOrder }),
   }, ModelSwitchSettings))
+
+  // Composer group switcher: the compact control left of the model seat.
+  // It renders nothing unless the provider has more than one group.
+  const groupNs = 'group-switch'
+  ctx.effect(() => ctx.locale.register(groupNs, { zh: groupZh, en: groupEn }), 'dsh-model-switch: group switcher dictionaries')
+  ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
+    name: 'conversation.input.left',
+    id: 'model-switch-group',
+    order: 10,
+    locale: groupNs,
+    inject: () => ({
+      formatWindow,
+      load: async (sessionId: string, signal?: AbortSignal) => {
+        if (connectionRpc === undefined) return undefined
+        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'groups', { sessionId }, signal)
+        return response.ok ? decodeGroupSwitchView(response.value) : undefined
+      },
+      switchTo: async (sessionId: string, provider: string, groupId: string) => {
+        // Session-local write: only this Session's pin moves, so another
+        // Session on the same provider keeps its own group.
+        await saveSessionGroupPinFenced(owned, sessionId, provider, groupId)
+      },
+    }),
+  }, GroupSwitcher))
+
+  // Sidebar entry: a panel row that opens the deployment-wide group overview.
+  // The id doubles as the `main` key, which is how the row addresses its panel.
+  const PANEL_ID = 'model-switch-groups' as MainPanelId
+  const panelRows = (): readonly GroupPanelRow[] => {
+    const out: GroupPanelRow[] = []
+    const view = owned.getSnapshot().value
+    const groups = normalizeProviderGroups(view?.providerGroups)
+    const extras = normalizeProviderGroupExtras(view?.providerGroups)
+    for (const provider of Object.keys(groups).sort()) {
+      out.push({ provider, groupId: '', label: '' })
+      const bucket = extras[provider]
+      if (bucket === undefined) continue
+      for (const groupId of Object.keys(bucket)) out.push({ provider, groupId, label: bucket[groupId]!.label })
+    }
+    return out
+  }
+  const syncEnabled = (): boolean => owned.getSnapshot().value?.contextWindowSync !== false
+  ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+    name: 'sidebar.panellist',
+    id: PANEL_ID,
+    order: 12,
+    label: () => ctx.locale.bind(groupNs)('menu.title'),
+  }, GroupPanelIcon))
+  ctx.slots.inject('main', () => ctx.slots.register({
+    name: 'main',
+    key: PANEL_ID,
+    locale: groupNs,
+    inject: () => ({
+      rows: panelRows,
+      syncEnabled,
+      toggleSync: async () => {
+        await owned.mutate([{ op: 'set', path: ['contextWindowSync'], value: !syncEnabled() }])
+      },
+    }),
+  }, GroupPanel))
 }

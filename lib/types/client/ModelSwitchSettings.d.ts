@@ -38,7 +38,8 @@ export interface ModelSwitchSettingsFace {
         status?: ReviewStatusView;
     }>;
     /** Replace or remove (undefined) one provider's saved capability group. */
-    saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined) => Promise<void>;
+    /** Write one group; a blank `groupId` edits the provider's default group. */
+    saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined, groupId?: string, label?: string) => Promise<void>;
     loadCatalog: () => Promise<SettingsCatalogPayload>;
     /** Host capabilities long-poll; absent in legacy faces, which keep the static-capabilities path. */
     subscribeProviderOrder?: (listener: () => void) => () => void;

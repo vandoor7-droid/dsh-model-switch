@@ -1,6 +1,6 @@
 import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
-import { type ProviderGroupEntry, type ProviderGroups } from './provider-group.js';
+import { type ProviderGroupEntry, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
 export type SubagentMode = 'follow-main' | 'fixed';
 /** Resolved live values consumed by Model Switch. */
 export interface ModelSwitchSettings {
@@ -58,6 +58,26 @@ export interface ModelSwitchSettings {
     visionModel?: string;
     /** Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved. */
     providerGroups?: ProviderGroups;
+    /** Additional (non-default) groups per provider, keyed by group id. */
+    providerGroupExtras?: ProviderGroupExtras;
+    /**
+     * The group each session pinned, keyed by session id.
+     *
+     * Switching is session-local on purpose: two sessions on the same provider
+     * can run different groups, and a switch never rewrites the deployment-wide
+     * default that new sessions start from.
+     */
+    sessionGroupPins?: Readonly<Record<string, SessionGroupPin>>;
+    /**
+     * Whether the effective context window is narrowed to `min(main, group compaction model)`.
+     * Absent/false keeps the adapter's own window (the pre-0.6 behaviour).
+     */
+    contextWindowSync?: boolean;
+}
+/** One session's pinned group. */
+export interface SessionGroupPin {
+    readonly provider: string;
+    readonly groupId: string;
 }
 /** Loader-owned references; every field is directly editable in the profile form. */
 export interface Config {
@@ -85,8 +105,18 @@ export interface Config {
     /** Vision backend route handed to dsh-vision-router when it follows its own chain. */
     visionProvider: Volatile<string | undefined>;
     visionModel: Volatile<string | undefined>;
-    /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. */
+    /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
     providerGroups: Volatile<readonly ProviderGroupEntry[]>;
+    /** Session → pinned group; absent means the provider's default group. */
+    sessionGroupPins: Volatile<readonly SessionGroupPinEntry[]>;
+    /** Shipped default narrows the effective window to min(main, group compaction model). */
+    contextWindowSync: Volatile<boolean>;
+}
+/** Stored form of one session's pin. */
+export interface SessionGroupPinEntry {
+    session: string;
+    provider: string;
+    groupId: string;
 }
 /**
  * Annotated rather than inferred: the nested entry schema's inferred type
@@ -95,3 +125,27 @@ export interface Config {
  */
 export declare const Config: z<any, Config, 'plain'>;
 export declare function readConfig(config: Config): ModelSwitchSettings;
+/**
+ * One session's pin list with that session replaced, or cleared when the group
+ * is blank.
+ *
+ * A blank group id is the provider's default group, and pinning it explicitly
+ * would be indistinguishable from having no pin — so clearing writes an absent
+ * entry rather than a `groupId: ''` one.
+ * @param raw - the volatile `sessionGroupPins` array.
+ * @param session - the session being switched.
+ * @param provider - the provider the session runs.
+ * @param groupId - the selected group; blank removes the pin.
+ * @returns the complete entry list, unrelated sessions untouched.
+ */
+export declare function withSessionGroupPin(raw: unknown, session: string, provider: string, groupId: string): readonly SessionGroupPinEntry[];
+/**
+ * Strip raw session pins to well-formed entries; never throws.
+ *
+ * A blank session, provider or group id is dropped rather than stored: a pin
+ * with no group would be indistinguishable from 'no pin', and keeping it would
+ * leak junk into the settings file on every switch.
+ * @param raw - the volatile `sessionGroupPins` array.
+ * @returns session id → pin; empty when nothing usable is stored.
+ */
+export declare function normalizeSessionGroupPins(raw: unknown): Readonly<Record<string, SessionGroupPin>>;

@@ -24,7 +24,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
-import { groupOfCanonical, type ProviderGroupConfig, type ProviderGroups } from './provider-group.js'
+import { groupOfCanonical, groupOfId, type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js'
 
 /** Capabilities whose route can be derived per session. */
 export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision'
@@ -58,6 +58,10 @@ export interface RouteBearingSettings {
   readonly visionProvider?: string
   readonly visionModel?: string
   readonly providerGroups?: ProviderGroups
+  /** Additional groups per provider. */
+  readonly providerGroupExtras?: ProviderGroupExtras
+  /** Session → pinned group; absent means the provider's default group. */
+  readonly sessionGroupPins?: Readonly<Record<string, { readonly provider: string; readonly groupId: string }>>
 }
 
 /** Flat deployment-default fields per capability, in group-storage field names. */
@@ -178,10 +182,34 @@ export function groupRoute(
   settings: RouteBearingSettings | undefined,
   provider: string | undefined,
   capability: CapabilityId,
+  sessionId?: string,
 ): CapabilityRoute | undefined {
   if (!present(provider)) return undefined
-  const group: ProviderGroupConfig | undefined = groupOfCanonical(settings?.providerGroups, provider)
+  const group = sessionGroupOf(settings, provider, sessionId)
   return pairOf(group, CAPABILITY_FIELDS[capability])
+}
+
+/**
+ * The group a session actually runs for one provider.
+ *
+ * A session that pinned a group resolves that group; everything else — a new
+ * session, a session created before a switch, or a pin pointing at a group
+ * that no longer exists — resolves the provider's default group. That is what
+ * makes switching hot and session-local without a deployment-wide write.
+ * @param settings - live Model Switch settings.
+ * @param provider - the session's provider.
+ * @param sessionId - the session whose pin is read; absent means the default.
+ * @returns the resolved group, or undefined when the provider has none.
+ */
+export function sessionGroupOf(
+  settings: RouteBearingSettings | undefined,
+  provider: string,
+  sessionId?: string,
+): ProviderGroupConfig | undefined {
+  if (!present(provider)) return undefined
+  const pin = sessionId === undefined ? undefined : settings?.sessionGroupPins?.[sessionId]
+  const groupId = pin !== undefined && pin.provider === provider ? pin.groupId : ''
+  return groupOfId(settings?.providerGroups, settings?.providerGroupExtras, provider, groupId)
 }
 
 /**
@@ -234,8 +262,9 @@ export function resolveCapabilityRoute(
   settings: RouteBearingSettings | undefined,
   provider: string | undefined,
   capability: CapabilityId,
+  sessionId?: string,
 ): CapabilityRoute | undefined {
-  return groupRoute(settings, provider, capability) ?? deploymentRoute(settings, capability)
+  return groupRoute(settings, provider, capability, sessionId) ?? deploymentRoute(settings, capability)
 }
 
 /** The subset of the projection registry this module reads; structural so a missing package never breaks a build. */

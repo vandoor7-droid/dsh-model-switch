@@ -41,7 +41,9 @@ function form<T>(value: T, revision = 7) {
 }
 
 function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-main' }) {
-  let registration: Record<string, unknown> | undefined
+  // The plugin now registers more than one slot, so registrations are collected
+  // by name: the settings face is the one these assertions read.
+  const registrations: Array<Record<string, unknown>> = []
   const directoryMounts: Array<(scope: unknown) => unknown> = []
   const owned = form<ModelSwitchSettingsView>(ownedValue)
   const providers = form<{ order: string[] }>({ order: ['native-card', 'llm-codex'] })
@@ -54,11 +56,12 @@ function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-m
     configForms: {
       get: vi.fn((id: string) => id === MODEL_SWITCH_CONFIG_ID ? owned.form : providers.form),
     },
-    slots: { inject(_name: string, factory: () => unknown) { factory() }, register(options: Record<string, unknown>) { registration = options; return vi.fn() } },
+    slots: { inject(_name: string, factory: () => unknown) { factory() }, register(options: Record<string, unknown>) { registrations.push(options); return vi.fn() } },
     get: vi.fn((name: string) => name === 'connection' ? { rpc } : undefined),
   }
   apply(ctx as never)
-  return { registration, ctx, directoryMounts, owned, rpc }
+  const registration = registrations.find(item => item['name'] === 'settings.section')
+  return { registration, registrations, ctx, directoryMounts, owned, rpc }
 }
 
 describe('Client ConfigForms surface', () => {

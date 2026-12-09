@@ -25,4 +25,11 @@ export declare const PROVIDER_GROUP_SAVE_ATTEMPTS = 3;
  * @param group - replacement group, or undefined to drop the provider's group.
  * @returns nothing; rejects with `settings-rejected` after every attempt is refused.
  */
-export declare function saveProviderGroupFenced(form: ProviderGroupForm, provider: string, group: ProviderGroupConfig | undefined): Promise<void>;
+export declare function saveProviderGroupFenced(form: ProviderGroupForm, provider: string, group: ProviderGroupConfig | undefined, 
+/**
+ * Extra group to write; blank edits the provider's default group.
+ *
+ * The stored table carries the default entry (no `groupId`) and the extras
+ * (one entry per id) side by side, so writing one never rewrites the other.
+ */
+groupId?: string, label?: string): Promise<void>;

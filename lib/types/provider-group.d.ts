@@ -13,9 +13,19 @@
  */
 /** Flat settings fields a provider group carries across all capabilities. */
 export type ProviderGroupRouteField = 'compactProvider' | 'compactModel' | 'autoReviewProvider' | 'autoReviewModel' | 'subagentProvider' | 'subagentModel' | 'subagentReasoningEffort' | 'titleProvider' | 'titleModel' | 'memoryProvider' | 'memoryModel' | 'memoryReasoningEffort' | 'visionProvider' | 'visionModel';
-/** Stored entry: the owning provider plus every route field; '' means the capability stays at its default. */
+/** Stored entry: the owning provider, its group identity, plus every route field; '' means the capability stays at its default. */
 export interface ProviderGroupEntry {
     provider: string;
+    /**
+     * Group identity within the provider; absent or '' is the provider's default group.
+     *
+     * Optional on purpose: every entry written before multiple groups existed
+     * has no `groupId`, and readers treat that as the default group, so nothing
+     * needs a migration step.
+     */
+    groupId?: string;
+    /** Human-facing group name; absent or '' falls back to the group id. */
+    label?: string;
     compactProvider: string;
     compactModel: string;
     autoReviewProvider: string;
@@ -48,6 +58,24 @@ export type ProviderGroupsStorage = readonly ProviderGroupEntry[];
  * `-vision` twin groups fold into their base provider (see {@link foldTwinGroups}).
  */
 export declare function normalizeProviderGroups(raw: unknown): ProviderGroups;
+/** One extra (non-default) group: its routes plus the name shown in the switcher. */
+export interface ProviderGroupExtra {
+    readonly group: ProviderGroupConfig;
+    /** Display name; '' falls back to the group id. */
+    readonly label: string;
+}
+/** Extra groups per provider, keyed by group id; never contains the default id ''. */
+export type ProviderGroupExtras = Readonly<Record<string, Readonly<Record<string, ProviderGroupExtra>>>>;
+/**
+ * The additional groups a provider carries, keyed by group id.
+ *
+ * Reads the same stored array as {@link normalizeProviderGroups}: entries with a
+ * non-blank `groupId` land here, entries without one stay in the default map.
+ * Never throws on malformed storage.
+ * @param raw - the volatile `providerGroups` setting, in either storage shape.
+ * @returns provider → group id → extra group; empty when none are stored.
+ */
+export declare function normalizeProviderGroupExtras(raw: unknown): ProviderGroupExtras;
 /**
  * The base provider id a dsh-vision-router twin route resolves to.
  *
@@ -76,8 +104,45 @@ export declare function groupOf(groups: ProviderGroups | undefined, provider: st
  * @returns the normalized group, or undefined when neither key has one.
  */
 export declare function groupOfCanonical(groups: ProviderGroups | undefined, provider: string): ProviderGroupConfig | undefined;
+/**
+ * One provider's group by id, falling back to that provider's default group.
+ *
+ * A blank or unknown id resolves the default, which is what makes an
+ * un-pinned session — and every session created before a switch — follow the
+ * provider's default group instead of failing.
+ * @param groups - the normalized provider → default group map.
+ * @param extras - the normalized provider → extra groups map.
+ * @param provider - the provider a session runs on.
+ * @param groupId - the group the session pinned; '' or unknown means default.
+ * @returns the resolved group, or undefined when the provider has none.
+ */
+export declare function groupOfId(groups: ProviderGroups | undefined, extras: ProviderGroupExtras | undefined, provider: string, groupId: string): ProviderGroupConfig | undefined;
+/**
+ * Every group id a provider exposes, the default (`''`) first.
+ *
+ * The composer switcher lists groups by id and persists the chosen id; `''`
+ * names the default group so a user can return to it explicitly.
+ * @param groups - the normalized provider → default group map.
+ * @param extras - the normalized provider → extra groups map.
+ * @param provider - the provider whose group ids are listed.
+ * @returns the ids in stable order; `['']` when the provider has only a default.
+ */
+export declare function groupIdsOf(groups: ProviderGroups | undefined, extras: ProviderGroupExtras | undefined, provider: string): readonly string[];
+/**
+ * All groups a provider carries, default first.
+ *
+ * Callers that scan “what does this provider pin” (review timeouts, capability
+ * pins) must see every group, not just the default.
+ * @param groups - the normalized provider → default group map.
+ * @param extras - the normalized provider → extra groups map.
+ * @param provider - the provider being inspected.
+ * @returns the default group followed by every extra group.
+ */
+export declare function allGroupsOf(groups: ProviderGroups | undefined, extras: ProviderGroupExtras | undefined, provider: string): readonly ProviderGroupConfig[];
+/** Display name for one group id; '' or an unknown id falls back to the id itself. */
+export declare function groupLabelOf(extras: ProviderGroupExtras | undefined, provider: string, groupId: string): string;
 /** Storage entry for one provider's group; absent or blank route fields become ''. */
-export declare function entryOf(provider: string, group: ProviderGroupConfig): ProviderGroupEntry;
+export declare function entryOf(provider: string, group: ProviderGroupConfig, groupId?: string, label?: string): ProviderGroupEntry;
 /**
  * The stored entry list with one provider's group replaced (an entry) or
  * removed (undefined). Every entry is re-normalized and de-duplicated so a
@@ -85,3 +150,14 @@ export declare function entryOf(provider: string, group: ProviderGroupConfig): P
  * provider only normalizes.
  */
 export declare function withProviderGroup(storage: unknown, provider: string, group: ProviderGroupConfig | undefined): ProviderGroupsStorage;
+/**
+ * Write or remove one extra group, leaving the default group untouched.
+ *
+ * @param storage - the volatile `providerGroups` setting in either shape.
+ * @param provider - the provider that owns the group.
+ * @param groupId - the group id; a blank id is rejected (that is the default group).
+ * @param group - the routes, or undefined to remove the group.
+ * @param label - display name to store with it.
+ * @returns the complete entry list, default entries first.
+ */
+export declare function withProviderGroupExtra(storage: unknown, provider: string, groupId: string, group: ProviderGroupConfig | undefined, label?: string): ProviderGroupsStorage;

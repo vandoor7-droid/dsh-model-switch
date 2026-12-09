@@ -73,4 +73,27 @@ describe('saveProviderGroupFenced', () => {
     await saveProviderGroupFenced(b.form, 'codex', undefined)
     expect(b.mutate).not.toHaveBeenCalled()
   })
+
+  it('writes an extra group without disturbing the default one', async () => {
+    const b = bench({ groups: [{ provider: 'codex', compactProvider: 'codex', compactModel: 'fast' }] })
+    await saveProviderGroupFenced(b.form, 'codex', { compactProvider: 'codex', compactModel: 'slow' }, 'deep', 'Deep')
+    const written = (b.mutate.mock.calls[0]![0] as { value: unknown }[])[0]!.value as { groupId?: string; label?: string; compactModel?: string }[]
+    expect(written.map(row => [row.groupId ?? '', row.compactModel])).toEqual([
+      ['', 'fast'],
+      ['deep', 'slow'],
+    ])
+    expect(written[1]!.label).toBe('Deep')
+  })
+
+  it('removes an extra group by id while the default stays', async () => {
+    const b = bench({
+      groups: [
+        { provider: 'codex', compactProvider: 'codex', compactModel: 'fast' },
+        { provider: 'codex', groupId: 'deep', compactProvider: 'codex', compactModel: 'slow' },
+      ],
+    })
+    await saveProviderGroupFenced(b.form, 'codex', undefined, 'deep')
+    const written = (b.mutate.mock.calls[0]![0] as { value: unknown }[])[0]!.value as { groupId?: string; compactModel?: string }[]
+    expect(written.map(row => [row.groupId ?? '', row.compactModel])).toEqual([['', 'fast']])
+  })
 })

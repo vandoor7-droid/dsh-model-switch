@@ -21,7 +21,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Session } from '@deepseek-ai/dsh-session';
-import { type ProviderGroups } from './provider-group.js';
+import { type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
 /** Capabilities whose route can be derived per session. */
 export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision';
 /** A complete pinned route; either half missing means "follow the default". */
@@ -52,6 +52,13 @@ export interface RouteBearingSettings {
     readonly visionProvider?: string;
     readonly visionModel?: string;
     readonly providerGroups?: ProviderGroups;
+    /** Additional groups per provider. */
+    readonly providerGroupExtras?: ProviderGroupExtras;
+    /** Session → pinned group; absent means the provider's default group. */
+    readonly sessionGroupPins?: Readonly<Record<string, {
+        readonly provider: string;
+        readonly groupId: string;
+    }>>;
 }
 /**
  * The deployment-wide route for one capability: the flat settings pair.
@@ -112,7 +119,20 @@ export declare function subagentRouteOf(settings: RouteBearingSettings | undefin
  * @param capability - capability whose group pin is read.
  * @returns The complete group pair, or undefined when the group pins nothing here.
  */
-export declare function groupRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId): CapabilityRoute | undefined;
+export declare function groupRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): CapabilityRoute | undefined;
+/**
+ * The group a session actually runs for one provider.
+ *
+ * A session that pinned a group resolves that group; everything else — a new
+ * session, a session created before a switch, or a pin pointing at a group
+ * that no longer exists — resolves the provider's default group. That is what
+ * makes switching hot and session-local without a deployment-wide write.
+ * @param settings - live Model Switch settings.
+ * @param provider - the session's provider.
+ * @param sessionId - the session whose pin is read; absent means the default.
+ * @returns the resolved group, or undefined when the provider has none.
+ */
+export declare function sessionGroupOf(settings: RouteBearingSettings | undefined, provider: string, sessionId?: string): ProviderGroupConfig | undefined;
 /**
  * One provider group's pin for one capability, as the settings page shows it.
  */
@@ -146,7 +166,7 @@ export declare function capabilityGroupPins(groups: ProviderGroups | undefined, 
  * @param capability - capability being resolved.
  * @returns The complete pair, or undefined for the capability's official default.
  */
-export declare function resolveCapabilityRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId): CapabilityRoute | undefined;
+export declare function resolveCapabilityRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): CapabilityRoute | undefined;
 /**
  * The provider one session is using, from official durable state.
  *

@@ -29,9 +29,19 @@ export type ProviderGroupRouteField =
   | 'visionProvider'
   | 'visionModel'
 
-/** Stored entry: the owning provider plus every route field; '' means the capability stays at its default. */
+/** Stored entry: the owning provider, its group identity, plus every route field; '' means the capability stays at its default. */
 export interface ProviderGroupEntry {
   provider: string
+  /**
+   * Group identity within the provider; absent or '' is the provider's default group.
+   *
+   * Optional on purpose: every entry written before multiple groups existed
+   * has no `groupId`, and readers treat that as the default group, so nothing
+   * needs a migration step.
+   */
+  groupId?: string
+  /** Human-facing group name; absent or '' falls back to the group id. */
+  label?: string
   compactProvider: string
   compactModel: string
   autoReviewProvider: string
@@ -87,8 +97,8 @@ function present(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== ''
 }
 
-/** Normalize one raw entry to its owning provider and route view; undefined for non-object junk. */
-function normalizeEntry(value: unknown): { provider: string; group: ProviderGroupConfig } | undefined {
+/** Normalize one raw entry to its owning provider, group identity and route view; undefined for non-object junk. */
+function normalizeEntry(value: unknown): { provider: string; groupId: string; label: string; group: ProviderGroupConfig } | undefined {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
   const source = value as Record<string, unknown>
   const group: ProviderGroupConfig = {}
@@ -97,7 +107,9 @@ function normalizeEntry(value: unknown): { provider: string; group: ProviderGrou
     if (present(item)) group[field] = item
   }
   const provider = present(source.provider) ? source.provider : ''
-  return { provider, group }
+  const groupId = present(source.groupId) ? source.groupId : ''
+  const label = present(source.label) ? source.label : ''
+  return { provider, groupId, label, group }
 }
 
 /**
@@ -109,21 +121,65 @@ function normalizeEntry(value: unknown): { provider: string; group: ProviderGrou
  */
 export function normalizeProviderGroups(raw: unknown): ProviderGroups {
   const groups: Record<string, ProviderGroupConfig> = {}
+  const absorb = (provider: string, group: ProviderGroupConfig, groupId: string): void => {
+    // Only the default group lands here; entries carrying a groupId belong to
+    // {@link normalizeProviderGroupExtras}, so the flat map keeps exactly its
+    // pre-multi-group meaning.
+    if (provider === '' || groupId !== '') return
+    setKey(groups, provider, group)
+  }
   if (Array.isArray(raw)) {
     for (const entry of raw) {
       const view = normalizeEntry(entry)
-      if (view === undefined || view.provider === '') continue
-      setKey(groups, view.provider, view.group)
+      if (view === undefined) continue
+      absorb(view.provider, view.group, view.groupId)
     }
   } else if (raw !== null && typeof raw === 'object') {
     for (const [key, value] of Object.entries(raw)) {
       if (key.trim() === '') continue
       const view = normalizeEntry(value)
       if (view === undefined) continue
-      setKey(groups, key, view.group)
+      absorb(key, view.group, '')
     }
   }
   return foldTwinGroups(groups)
+}
+
+/** One extra (non-default) group: its routes plus the name shown in the switcher. */
+export interface ProviderGroupExtra {
+  readonly group: ProviderGroupConfig
+  /** Display name; '' falls back to the group id. */
+  readonly label: string
+}
+
+/** Extra groups per provider, keyed by group id; never contains the default id ''. */
+export type ProviderGroupExtras = Readonly<Record<string, Readonly<Record<string, ProviderGroupExtra>>>>
+
+/**
+ * The additional groups a provider carries, keyed by group id.
+ *
+ * Reads the same stored array as {@link normalizeProviderGroups}: entries with a
+ * non-blank `groupId` land here, entries without one stay in the default map.
+ * Never throws on malformed storage.
+ * @param raw - the volatile `providerGroups` setting, in either storage shape.
+ * @returns provider → group id → extra group; empty when none are stored.
+ */
+export function normalizeProviderGroupExtras(raw: unknown): ProviderGroupExtras {
+  const buckets: Record<string, Record<string, ProviderGroupExtra>> = {}
+  const absorb = (provider: string, view: { groupId: string; label: string; group: ProviderGroupConfig }): void => {
+    if (provider === '' || view.groupId === '') return
+    const bucket = buckets[provider] ?? (buckets[provider] = {})
+    if (Object.prototype.hasOwnProperty.call(bucket, view.groupId)) return
+    setKey(bucket, view.groupId, { group: view.group, label: view.label })
+  }
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      const view = normalizeEntry(entry)
+      if (view === undefined) continue
+      absorb(view.provider, view)
+    }
+  }
+  return buckets
 }
 
 /**
@@ -200,10 +256,103 @@ export function groupOfCanonical(groups: ProviderGroups | undefined, provider: s
   return undefined
 }
 
+/**
+ * One provider's group by id, falling back to that provider's default group.
+ *
+ * A blank or unknown id resolves the default, which is what makes an
+ * un-pinned session — and every session created before a switch — follow the
+ * provider's default group instead of failing.
+ * @param groups - the normalized provider → default group map.
+ * @param extras - the normalized provider → extra groups map.
+ * @param provider - the provider a session runs on.
+ * @param groupId - the group the session pinned; '' or unknown means default.
+ * @returns the resolved group, or undefined when the provider has none.
+ */
+export function groupOfId(
+  groups: ProviderGroups | undefined,
+  extras: ProviderGroupExtras | undefined,
+  provider: string,
+  groupId: string,
+): ProviderGroupConfig | undefined {
+  if (provider.trim() === '' || groupId.trim() === '') return groupOfCanonical(groups, provider)
+  const canonical = canonicalGroupProvider(provider)
+  const bucket = extras?.[canonical] ?? extras?.[provider]
+  const hit = bucket !== undefined && Object.prototype.hasOwnProperty.call(bucket, groupId)
+    ? bucket[groupId]
+    : undefined
+  return hit === undefined ? groupOfCanonical(groups, provider) : hit.group
+}
+
+/**
+ * Every group id a provider exposes, the default (`''`) first.
+ *
+ * The composer switcher lists groups by id and persists the chosen id; `''`
+ * names the default group so a user can return to it explicitly.
+ * @param groups - the normalized provider → default group map.
+ * @param extras - the normalized provider → extra groups map.
+ * @param provider - the provider whose group ids are listed.
+ * @returns the ids in stable order; `['']` when the provider has only a default.
+ */
+export function groupIdsOf(
+  groups: ProviderGroups | undefined,
+  extras: ProviderGroupExtras | undefined,
+  provider: string,
+): readonly string[] {
+  const canonical = canonicalGroupProvider(provider)
+  const bucket = extras?.[canonical] ?? extras?.[provider]
+  const ids = bucket === undefined ? [] : Object.keys(bucket)
+  // A provider with neither a stored default nor an extra group exposes no ids,
+  // so the switcher stays hidden instead of offering an empty default.
+  const hasDefault = groupOfCanonical(groups, provider) !== undefined
+  if (!hasDefault && ids.length === 0) return []
+  return ['', ...ids]
+}
+
+/**
+ * All groups a provider carries, default first.
+ *
+ * Callers that scan “what does this provider pin” (review timeouts, capability
+ * pins) must see every group, not just the default.
+ * @param groups - the normalized provider → default group map.
+ * @param extras - the normalized provider → extra groups map.
+ * @param provider - the provider being inspected.
+ * @returns the default group followed by every extra group.
+ */
+export function allGroupsOf(
+  groups: ProviderGroups | undefined,
+  extras: ProviderGroupExtras | undefined,
+  provider: string,
+): readonly ProviderGroupConfig[] {
+  const base = groupOfCanonical(groups, provider)
+  const canonical = canonicalGroupProvider(provider)
+  const bucket = extras?.[canonical] ?? extras?.[provider]
+  const rest = bucket === undefined ? [] : Object.values(bucket).map(item => item.group)
+  return base === undefined ? rest : [base, ...rest]
+}
+
+/** Display name for one group id; '' or an unknown id falls back to the id itself. */
+export function groupLabelOf(
+  extras: ProviderGroupExtras | undefined,
+  provider: string,
+  groupId: string,
+): string {
+  const canonical = canonicalGroupProvider(provider)
+  const bucket = extras?.[canonical] ?? extras?.[provider]
+  const item = bucket?.[groupId]
+  return item === undefined || item.label === '' ? groupId : item.label
+}
+
 /** Storage entry for one provider's group; absent or blank route fields become ''. */
-export function entryOf(provider: string, group: ProviderGroupConfig): ProviderGroupEntry {
+export function entryOf(
+  provider: string,
+  group: ProviderGroupConfig,
+  groupId = '',
+  label = '',
+): ProviderGroupEntry {
   return {
     provider,
+    ...(groupId === '' ? {} : { groupId }),
+    ...(groupId === '' || label === '' ? {} : { label }),
     compactProvider: group.compactProvider ?? '',
     compactModel: group.compactModel ?? '',
     autoReviewProvider: group.autoReviewProvider ?? '',
@@ -236,5 +385,54 @@ export function withProviderGroup(storage: unknown, provider: string, group: Pro
       setKey(groups, provider, group)
     }
   }
-  return Object.entries(groups).map(([key, value]) => entryOf(key, value))
+  // Rewriting the default group must not drop the extras stored beside it.
+  return [...Object.entries(groups).map(([key, value]) => entryOf(key, value)), ...extraEntriesOf(storage)]
+}
+
+/**
+ * The stored extra-group entries, re-emitted unchanged.
+ *
+ * Default-group writes rebuild the flat map from scratch, so the extras have to
+ * survive that pass; this returns them in storage order.
+ * @param storage - the volatile `providerGroups` setting in either shape.
+ * @returns the entries carrying a non-blank group id.
+ */
+function extraEntriesOf(storage: unknown): readonly ProviderGroupEntry[] {
+  if (!Array.isArray(storage)) return []
+  const rows: ProviderGroupEntry[] = []
+  for (const entry of storage) {
+    const view = normalizeEntry(entry)
+    if (view === undefined || view.provider === '' || view.groupId === '') continue
+    rows.push(entryOf(view.provider, view.group, view.groupId, view.label))
+  }
+  return rows
+}
+
+/**
+ * Write or remove one extra group, leaving the default group untouched.
+ *
+ * @param storage - the volatile `providerGroups` setting in either shape.
+ * @param provider - the provider that owns the group.
+ * @param groupId - the group id; a blank id is rejected (that is the default group).
+ * @param group - the routes, or undefined to remove the group.
+ * @param label - display name to store with it.
+ * @returns the complete entry list, default entries first.
+ */
+export function withProviderGroupExtra(
+  storage: unknown,
+  provider: string,
+  groupId: string,
+  group: ProviderGroupConfig | undefined,
+  label = '',
+): ProviderGroupsStorage {
+  const defaults = normalizeProviderGroups(storage)
+  const rows: ProviderGroupEntry[] = Object.entries(defaults).map(([key, value]) => entryOf(key, value))
+  if (provider.trim() !== '' && groupId.trim() !== '') {
+    const kept = extraEntriesOf(storage).filter(row => !(row.provider === provider && row.groupId === groupId))
+    if (group !== undefined) kept.push(entryOf(provider, group, groupId, label))
+    rows.push(...kept)
+  } else {
+    rows.push(...extraEntriesOf(storage))
+  }
+  return rows
 }

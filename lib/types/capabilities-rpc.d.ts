@@ -3,6 +3,7 @@ import { type ConnectionRpcHandler } from '@deepseek-ai/dsh-client-connection';
 import type { ModelSwitchAdapterRegistry } from './adapter-registry.js';
 import type { RuntimeCapabilities } from './runtime-capabilities.js';
 import { type ToolCatalogSnapshot } from './tool-catalog.js';
+import type { GroupSwitchView } from './group-switch.js';
 /** Live reviewer counters surfaced next to the allowlist editor. */
 export interface ReviewStatus {
     readonly held: boolean;
@@ -51,5 +52,7 @@ export interface CapabilitiesSnapshot {
 /** Bounded long-poll on the existing registry; each caller owns and disposes its subscription. */
 export declare function capabilitiesRpc(registry: ModelSwitchAdapterRegistry, snapshot: () => RuntimeCapabilities, lifetime: AbortSignal, catalog?: () => ToolCatalogSnapshot, 
 /** Live Auto-reviewer counters (see `autoReviewStatus`), shown next to the allowlist. */
-status?: () => ReviewStatus): ConnectionRpcHandler;
+status?: () => ReviewStatus, 
+/** Group-switcher reads; absent leaves the endpoint unavailable. */
+groups?: (payload: unknown) => Promise<GroupSwitchView>): ConnectionRpcHandler;
 export declare function installCapabilitiesRpc(ctx: Context, registry: ModelSwitchAdapterRegistry, snapshot: () => RuntimeCapabilities): void;

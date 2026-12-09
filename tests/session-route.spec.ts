@@ -4,6 +4,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import {
   deploymentRoute,
   groupRoute,
+  sessionGroupOf,
   resolveCapabilityRoute,
   sessionProviderOf,
   sessionSubagentRouteOf,
@@ -223,5 +224,50 @@ describe('sessionSubagentRouteOf', () => {
 
   it('keeps official inherit when the delegating session reports no provider and the default follows the main route', () => {
     expect(sessionSubagentRouteOf(fakeContext(), fakeSession(), settings())).toBeUndefined()
+  })
+})
+
+
+/**
+ * Session-level group switching (2026-12-09).
+ *
+ * A switch is session-local: the default group keeps serving every new and
+ * un-pinned session, and a pin only redirects the session that carries it.
+ */
+describe('sessionGroupOf', () => {
+  const groups = { codex: { compactProvider: 'codex', compactModel: 'fast' } }
+  const extras = { codex: { deep: { group: { compactProvider: 'codex', compactModel: 'slow' }, label: 'Deep' } } }
+
+  it('resolves the provider default when the session has no pin', () => {
+    expect(sessionGroupOf({ providerGroups: groups, providerGroupExtras: extras }, 'codex')?.compactModel).toBe('fast')
+    expect(sessionGroupOf({ providerGroups: groups, providerGroupExtras: extras }, 'codex', 'other-session')?.compactModel).toBe('fast')
+  })
+
+  it('resolves the pinned group for that session only', () => {
+    const settings = {
+      providerGroups: groups,
+      providerGroupExtras: extras,
+      sessionGroupPins: { 'session-a': { provider: 'codex', groupId: 'deep' } },
+    }
+    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('slow')
+    // A different session on the same provider stays on the default group.
+    expect(sessionGroupOf(settings, 'codex', 'session-b')?.compactModel).toBe('fast')
+  })
+
+  it('ignores a pin recorded for a different provider', () => {
+    const settings = {
+      providerGroups: groups,
+      providerGroupExtras: extras,
+      sessionGroupPins: { 'session-a': { provider: 'grok', groupId: 'deep' } },
+    }
+    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
+  })
+
+  it('falls back to the default when the pinned group no longer exists', () => {
+    const settings = {
+      providerGroups: groups,
+      sessionGroupPins: { 'session-a': { provider: 'codex', groupId: 'deleted' } },
+    }
+    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
   })
 })

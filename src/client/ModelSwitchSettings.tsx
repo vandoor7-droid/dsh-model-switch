@@ -4,7 +4,7 @@ import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { deriveAutoReviewAllowlist, routePairConfigured, subagentModeForEnabled, type CapabilityRouteView, type MemoryRouteView, type ModelSwitchSettingsView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js'
 import { DEFAULT_READ_ONLY_TOOLS, isAllowedByList, resolveToolSource, validateAllowEntry } from '../tool-allowlist.js'
-import { groupOf, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
+import { groupIdsOf, groupLabelOf, groupOf, groupOfId, normalizeProviderGroupExtras, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
 import { capabilityGroupPins, type CapabilityGroupPin } from '../session-route.js'
 import type { RuntimeCapabilities } from '../runtime-capabilities.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
@@ -30,7 +30,8 @@ export interface ModelSwitchSettingsFace {
   /** The Host's live tool catalog; absent on a Host without the `tools` RPC endpoint. */
   scanTools?: () => Promise<{ rows: readonly ToolCatalogRow[]; status?: ReviewStatusView }>
   /** Replace or remove (undefined) one provider's saved capability group. */
-  saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined) => Promise<void>
+  /** Write one group; a blank `groupId` edits the provider's default group. */
+  saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined, groupId?: string, label?: string) => Promise<void>
   loadCatalog: () => Promise<SettingsCatalogPayload>
   /** Host capabilities long-poll; absent in legacy faces, which keep the static-capabilities path. */
   subscribeProviderOrder?: (listener: () => void) => () => void
@@ -229,12 +230,15 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const [busy, setBusy] = useState<RouteId | undefined>()
   const [message, setMessage] = useState<{ route: RouteId; text: string } | undefined>()
   const [groupProvider, setGroupProvider] = useState<string>('')
+  /** Selected group id within the chosen provider; '' is that provider's default group. */
+  const [groupGroupId, setGroupGroupId] = useState<string>('')
   const [groupDraft, setGroupDraft] = useState<ProviderGroupConfig | undefined>(undefined)
   const [allowlistQuery, setAllowlistQuery] = useState('')
   const [catalogRows, setCatalogRows] = useState<readonly ToolCatalogRow[] | undefined>(undefined)
   const [catalogState, setCatalogState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
   const [reviewStatus, setReviewStatus] = useState<ReviewStatusView | undefined>(undefined)
   const providerGroups = normalizeProviderGroups(switchSettings.value?.providerGroups)
+  const providerGroupExtras = normalizeProviderGroupExtras(switchSettings.value?.providerGroups)
   // The layering each capability card reports: its summary is the default used
   // when no provider group applies, and these are the groups that override it.
   const groupPins = {
@@ -294,7 +298,9 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       setGroupDraft(undefined)
       return
     }
-    setGroupDraft(groupOf(providerGroups, groupProvider) ?? seedGroupFromActive())
+    setGroupDraft(
+      groupOfId(providerGroups, providerGroupExtras, groupProvider, groupGroupId) ?? seedGroupFromActive(),
+    )
   }
   /** Open the editor on the provider in use: the first configured group, else the catalog head. */
   useEffect(() => {
@@ -630,11 +636,11 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   }
   const saveProviderGroupCard = (): void => {
     if (groupProvider === '' || groupDraft === undefined) return
-    void run('providerGroups', () => props.saveProviderGroup(groupProvider, groupDraft))
+    void run('providerGroups', () => props.saveProviderGroup(groupProvider, groupDraft, groupGroupId, groupLabelOf(providerGroupExtras, groupProvider, groupGroupId)))
   }
   const deleteProviderGroupCard = (): void => {
     if (groupProvider === '') return
-    void run('providerGroups', () => props.saveProviderGroup(groupProvider, undefined))
+    void run('providerGroups', () => props.saveProviderGroup(groupProvider, undefined, groupGroupId))
   }
   /**
    * The memory adapter status line, from the same scan as the vision one: the
@@ -772,7 +778,19 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       <RouteCard title={props.t('providerGroupsCard')} summary={props.t('providerGroupsSummary')} hint={props.t('providerGroupsHelp')} icon="providerGroups" open={open === 'providerGroups'} onToggle={() => { toggle('providerGroups') }} {...(configuredGroupCount > 0 ? { badge: String(configuredGroupCount) } : {})}>
         <p className={css.hint}>{props.t('providerGroupsBodyHelp')}</p>
         <div className={css.formGrid}>
-          <Field label={props.t('provider')} value={groupProvider} disabled={groupControlsDisabled} choices={groupProviderChoices} onChange={setGroupProvider} />
+          <Field label={props.t('provider')} value={groupProvider} disabled={groupControlsDisabled} choices={groupProviderChoices} onChange={(next: string) => { setGroupProvider(next); setGroupGroupId('') }} />
+          {groupProvider === '' ? null : (
+            <Field
+              label={props.t('providerGroupGroup')}
+              value={groupGroupId}
+              disabled={groupControlsDisabled}
+              choices={groupIdsOf(providerGroups, providerGroupExtras, groupProvider).map(id => ({
+                id,
+                name: id === '' ? props.t('providerGroupDefault') : groupLabelOf(providerGroupExtras, groupProvider, id),
+              }))}
+              onChange={setGroupGroupId}
+            />
+          )}
         </div>
         {groupProvider === '' || groupDraft === undefined ? <p className={css.hint}>{props.t('providerGroupPick')}</p> : <>
           <div className={css.rowCard}>

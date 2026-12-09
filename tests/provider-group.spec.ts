@@ -2,10 +2,16 @@ import { describe, expect, it } from 'vitest'
 import {
   canonicalGroupProvider,
   entryOf,
+  allGroupsOf,
+  groupIdsOf,
+  groupLabelOf,
   groupOf,
   groupOfCanonical,
+  groupOfId,
+  normalizeProviderGroupExtras,
   normalizeProviderGroups,
   withProviderGroup,
+  withProviderGroupExtra,
 } from '../src/provider-group.js'
 
 describe('normalizeProviderGroups', () => {
@@ -191,5 +197,76 @@ describe('groupOfCanonical', () => {
     expect(groupOfCanonical(groups, '')).toBeUndefined()
     expect(groupOfCanonical(groups, 'deepseek')).toBeUndefined()
     expect(groupOfCanonical(undefined, 'codex')).toBeUndefined()
+  })
+})
+
+
+/**
+ * Multiple groups per provider (2026-12-09).
+ *
+ * The default group keeps living in the flat map so every pre-existing reader
+ * and fixture is untouched; the extras ride the same stored array under a
+ * non-blank `groupId`.
+ */
+describe('provider group extras', () => {
+  const STORED = [
+    { provider: 'codex', compactProvider: 'codex', compactModel: 'fast' },
+    { provider: 'codex', groupId: 'deep', label: 'Deep', compactProvider: 'codex', compactModel: 'slow' },
+  ]
+
+  it('keeps the default group in the flat map and the extras out of it', () => {
+    const groups = normalizeProviderGroups(STORED)
+    expect(groups).toEqual({ codex: { compactProvider: 'codex', compactModel: 'fast' } })
+    const extras = normalizeProviderGroupExtras(STORED)
+    expect(extras).toEqual({
+      codex: { deep: { group: { compactProvider: 'codex', compactModel: 'slow' }, label: 'Deep' } },
+    })
+  })
+
+  it('resolves a pinned group, and falls back to the default for a blank or unknown id', () => {
+    const groups = normalizeProviderGroups(STORED)
+    const extras = normalizeProviderGroupExtras(STORED)
+    expect(groupOfId(groups, extras, 'codex', 'deep')?.compactModel).toBe('slow')
+    expect(groupOfId(groups, extras, 'codex', '')?.compactModel).toBe('fast')
+    expect(groupOfId(groups, extras, 'codex', 'nope')?.compactModel).toBe('fast')
+    // A vision twin resolves its base provider's groups.
+    expect(groupOfId(groups, extras, 'codex-vision', 'deep')?.compactModel).toBe('slow')
+    expect(groupOfId(groups, extras, 'other', 'deep')).toBeUndefined()
+  })
+
+  it('lists ids default-first and exposes no ids for a provider with no groups', () => {
+    const groups = normalizeProviderGroups(STORED)
+    const extras = normalizeProviderGroupExtras(STORED)
+    expect(groupIdsOf(groups, extras, 'codex')).toEqual(['', 'deep'])
+    expect(groupIdsOf(groups, extras, 'absent')).toEqual([])
+    expect(groupLabelOf(extras, 'codex', 'deep')).toBe('Deep')
+    expect(groupLabelOf(extras, 'codex', '')).toBe('')
+  })
+
+  it('collects every group for capability scans', () => {
+    const groups = normalizeProviderGroups(STORED)
+    const extras = normalizeProviderGroupExtras(STORED)
+    expect(allGroupsOf(groups, extras, 'codex').map(item => item.compactModel)).toEqual(['fast', 'slow'])
+    expect(allGroupsOf(groups, extras, 'absent')).toEqual([])
+  })
+
+  it('writes an extra group without dropping the default one, and removes it again', () => {
+    const withDeep = withProviderGroupExtra(STORED, 'codex', 'cheap', { compactProvider: 'codex', compactModel: 'mini' }, 'Cheap')
+    expect(normalizeProviderGroups(withDeep)).toEqual({ codex: { compactProvider: 'codex', compactModel: 'fast' } })
+    expect(Object.keys(normalizeProviderGroupExtras(withDeep)['codex']!)).toEqual(['deep', 'cheap'])
+    const removed = withProviderGroupExtra(withDeep, 'codex', 'cheap', undefined)
+    expect(Object.keys(normalizeProviderGroupExtras(removed)['codex']!)).toEqual(['deep'])
+  })
+
+  it('keeps extras when the default group is rewritten', () => {
+    const rewritten = withProviderGroup(STORED, 'codex', { compactProvider: 'codex', compactModel: 'turbo' })
+    expect(normalizeProviderGroups(rewritten)).toEqual({ codex: { compactProvider: 'codex', compactModel: 'turbo' } })
+    expect(normalizeProviderGroupExtras(rewritten)['codex']!['deep']!.label).toBe('Deep')
+  })
+
+  it('ignores a blank group id so the default group cannot be shadowed', () => {
+    const rows = withProviderGroupExtra(STORED, 'codex', '', { compactModel: 'hijack' })
+    expect(normalizeProviderGroups(rows)).toEqual({ codex: { compactProvider: 'codex', compactModel: 'fast' } })
+    expect(normalizeProviderGroupExtras(rows)['codex']!['deep']!.label).toBe('Deep')
   })
 })

@@ -1,4 +1,6 @@
 import type { ProviderGroupsStorage } from './provider-group.js';
+import type { SessionGroupPinEntry } from './host-settings.js';
+import type { GroupSwitchView } from './group-switch.js';
 export declare const MODEL_SWITCH_CONFIG_ID = "model-switch";
 export declare const PROVIDERS_CONFIG_ID = "llm-providers-ui";
 export interface ModelSwitchSettingsView {
@@ -26,6 +28,46 @@ export interface ModelSwitchSettingsView {
     visionModel?: string;
     /** Raw saved per-provider groups; edited whole through the provider-groups card. */
     providerGroups?: ProviderGroupsStorage;
+    /**
+     * Whether the effective window is narrowed to `min(main, group compaction model)`.
+     *
+     * Absent means enabled: the settings page shows the switch on unless the stored
+     * value is an explicit `false`, matching the host's own `!== false` read.
+     */
+    contextWindowSync?: boolean;
+    /** Session → pinned group; the switcher writes this and nothing else. */
+    sessionGroupPins?: readonly SessionGroupPinEntry[];
+}
+/**
+ * One extra (non-default) group as the settings card edits it.
+ *
+ * The default group keeps living in `providerGroups` (the flat entry array);
+ * extras ride the same storage under a non-blank `groupId`, so a card save
+ * writes one array and never splits the groups across two settings.
+ */
+export interface ProviderGroupExtraView {
+    /** The provider that owns the group. */
+    readonly provider: string;
+    /** Group id within that provider; never blank. */
+    readonly groupId: string;
+    /** Display name; blank falls back to the id. */
+    readonly label: string;
+}
+/**
+ * The extra groups a stored table carries, in provider-then-id order.
+ *
+ * A blank `groupId` is the provider's default group and is skipped here: the
+ * card edits that one through its own row, and listing it twice would let two
+ * controls write the same entry.
+ * @param storage - the raw `providerGroups` setting.
+ * @returns one row per extra group; empty when none are stored.
+ */
+export declare function providerGroupExtrasOf(storage: readonly ProviderGroupExtraEntry[] | undefined): readonly ProviderGroupExtraView[];
+/** The stored shape one extra-group row reads from. */
+export interface ProviderGroupExtraEntry {
+    readonly provider?: unknown;
+    readonly groupId?: unknown;
+    readonly label?: unknown;
 }
 export interface SubagentSettingsView {
     mode: 'follow-main' | 'fixed';
@@ -160,3 +202,14 @@ export interface ToolCatalogRow {
  * @returns The rows, or undefined when the payload is not a catalog at all.
  */
 export declare function decodeToolCatalog(value: unknown): readonly ToolCatalogRow[] | undefined;
+/**
+ * Decode the `groups` RPC payload into a switch view, or undefined when it does
+ * not have the shape this build expects.
+ *
+ * A Host that predates the endpoint answers `unsupported`, and a future one may
+ * add fields: the switcher then simply renders nothing rather than showing a
+ * menu whose ids it cannot trust.
+ * @param value - the untrusted RPC value.
+ * @returns the view, or undefined for anything malformed.
+ */
+export declare function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefined;

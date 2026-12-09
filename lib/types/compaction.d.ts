@@ -2,6 +2,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader';
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic';
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
+import { type RouteCapacity } from './context-window-sync.js';
 /** Cordis plugin identity; matches the cordis.patch.yml insert row id. */
 export declare const name = "model-switch-compaction";
 /** The loader is awaited at row activation; settings and the official row are still read structurally so stock compaction survives a disabled Model Switch row. */
@@ -23,6 +24,19 @@ export interface CompactionRoute {
 /** Public llm face the official compaction engine uses (`stream` + `resolveModelInfo`). */
 export interface CompactionLlm {
     stream(options: GenerateOptions): AsyncIterable<StreamChunk>;
+    /** Exact route metadata; the engine prices its pressure budget from `context.contextWindow`. */
+    resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<ResolvedModelShape>;
+}
+/** The slice of `LlmResolvedModelInfo` this module reads or rewrites. */
+export interface ResolvedModelShape {
+    readonly provider: string;
+    readonly id: string;
+    readonly name: string;
+    readonly context?: {
+        readonly contextWindow: number;
+    };
+    readonly defaultMaxTokens?: number;
+    readonly [key: string]: unknown;
 }
 /**
  * Resolve the configurable summarization route from live settings.
@@ -81,7 +95,16 @@ export declare function resolveSessionCompactionRoute(ctx: Context, sessionId: s
  * @param onError - optional error sink when the resolver throws.
  * @returns A transparent Proxy over `real`.
  */
-export declare function compactionLlm<T extends CompactionLlm>(real: T, resolve: (sessionId: string) => CompactionRoute | undefined, onError?: (cause: unknown) => void): T;
+/** Optional capability same-window narrowing; absent keeps the official window. */
+export interface WindowNarrowing {
+    /** Whether the user enabled the feature at all. */
+    readonly enabled: boolean;
+    /** The group's compaction-model capacity for one provider, when resolvable. */
+    readonly compactCapacity: (provider: string) => RouteCapacity | undefined;
+    /** Headroom the engine will subtract from the message budget. */
+    readonly headroomTokens: number;
+}
+export declare function compactionLlm<T extends CompactionLlm>(real: T, resolve: (sessionId: string) => CompactionRoute | undefined, onError?: (cause: unknown) => void, narrowing?: WindowNarrowing): T;
 /**
  * Build the child context the compaction engine mounts under.
  *

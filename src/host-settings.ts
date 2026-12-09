@@ -1,6 +1,12 @@
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { normalizeProviderGroups, type ProviderGroupEntry, type ProviderGroups } from './provider-group.js'
+import {
+  normalizeProviderGroupExtras,
+  normalizeProviderGroups,
+  type ProviderGroupEntry,
+  type ProviderGroupExtras,
+  type ProviderGroups,
+} from './provider-group.js'
 import { DEFAULT_READ_ONLY_TOOLS } from './tool-allowlist.js'
 
 export type SubagentMode = 'follow-main' | 'fixed'
@@ -61,6 +67,27 @@ export interface ModelSwitchSettings {
   visionModel?: string
   /** Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved. */
   providerGroups?: ProviderGroups
+  /** Additional (non-default) groups per provider, keyed by group id. */
+  providerGroupExtras?: ProviderGroupExtras
+  /**
+   * The group each session pinned, keyed by session id.
+   *
+   * Switching is session-local on purpose: two sessions on the same provider
+   * can run different groups, and a switch never rewrites the deployment-wide
+   * default that new sessions start from.
+   */
+  sessionGroupPins?: Readonly<Record<string, SessionGroupPin>>
+  /**
+   * Whether the effective context window is narrowed to `min(main, group compaction model)`.
+   * Absent/false keeps the adapter's own window (the pre-0.6 behaviour).
+   */
+  contextWindowSync?: boolean
+}
+
+/** One session's pinned group. */
+export interface SessionGroupPin {
+  readonly provider: string
+  readonly groupId: string
 }
 
 /** Loader-owned references; every field is directly editable in the profile form. */
@@ -89,8 +116,19 @@ export interface Config {
   /** Vision backend route handed to dsh-vision-router when it follows its own chain. */
   visionProvider: Volatile<string | undefined>
   visionModel: Volatile<string | undefined>
-  /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. */
+  /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
   providerGroups: Volatile<readonly ProviderGroupEntry[]>
+  /** Session → pinned group; absent means the provider's default group. */
+  sessionGroupPins: Volatile<readonly SessionGroupPinEntry[]>
+  /** Shipped default narrows the effective window to min(main, group compaction model). */
+  contextWindowSync: Volatile<boolean>
+}
+
+/** Stored form of one session's pin. */
+export interface SessionGroupPinEntry {
+  session: string
+  provider: string
+  groupId: string
 }
 
 /**
@@ -135,6 +173,12 @@ export const Config: z<any, Config, 'plain'> = z.object({
     visionProvider: z.string().default(''),
     visionModel: z.string().default(''),
   })).default([]).volatile(),
+  sessionGroupPins: z.array(z.object({
+    session: z.string().default(''),
+    provider: z.string().default(''),
+    groupId: z.string().default(''),
+  })).default([]).volatile(),
+  contextWindowSync: z.boolean().default(true).volatile(),
 })
 
 export function readConfig(config: Config): ModelSwitchSettings {
@@ -156,6 +200,8 @@ export function readConfig(config: Config): ModelSwitchSettings {
   const visionProvider = config.visionProvider.get()
   const visionModel = config.visionModel.get()
   const providerGroups = normalizeProviderGroups(config.providerGroups.get())
+  const providerGroupExtras = normalizeProviderGroupExtras(config.providerGroups.get())
+  const sessionGroupPins = normalizeSessionGroupPins(config.sessionGroupPins.get())
   return {
     subagentMode: config.subagentMode.get(),
     ...(subagentProvider === undefined ? {} : { subagentProvider }),
@@ -176,5 +222,72 @@ export function readConfig(config: Config): ModelSwitchSettings {
     ...(visionProvider === undefined || visionProvider === '' ? {} : { visionProvider }),
     ...(visionModel === undefined || visionModel === '' ? {} : { visionModel }),
     ...(Object.keys(providerGroups).length === 0 ? {} : { providerGroups }),
+    ...(Object.keys(providerGroupExtras).length === 0 ? {} : { providerGroupExtras }),
+    ...(Object.keys(sessionGroupPins).length === 0 ? {} : { sessionGroupPins }),
+    ...(config.contextWindowSync.get() ? {} : { contextWindowSync: false }),
   }
+}
+
+/**
+ * One session's pin list with that session replaced, or cleared when the group
+ * is blank.
+ *
+ * A blank group id is the provider's default group, and pinning it explicitly
+ * would be indistinguishable from having no pin — so clearing writes an absent
+ * entry rather than a `groupId: ''` one.
+ * @param raw - the volatile `sessionGroupPins` array.
+ * @param session - the session being switched.
+ * @param provider - the provider the session runs.
+ * @param groupId - the selected group; blank removes the pin.
+ * @returns the complete entry list, unrelated sessions untouched.
+ */
+export function withSessionGroupPin(
+  raw: unknown,
+  session: string,
+  provider: string,
+  groupId: string,
+): readonly SessionGroupPinEntry[] {
+  const kept: SessionGroupPinEntry[] = []
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+      const record = entry as Record<string, unknown>
+      const id = typeof record['session'] === 'string' ? record['session'].trim() : ''
+      if (id === '' || id === session) continue
+      const owner = typeof record['provider'] === 'string' ? record['provider'].trim() : ''
+      const group = typeof record['groupId'] === 'string' ? record['groupId'].trim() : ''
+      if (owner === '' || group === '') continue
+      kept.push({ session: id, provider: owner, groupId: group })
+    }
+  }
+  const trimmedProvider = provider.trim()
+  const trimmedGroup = groupId.trim()
+  if (session.trim() !== '' && trimmedProvider !== '' && trimmedGroup !== '') {
+    kept.push({ session: session.trim(), provider: trimmedProvider, groupId: trimmedGroup })
+  }
+  return kept
+}
+
+/**
+ * Strip raw session pins to well-formed entries; never throws.
+ *
+ * A blank session, provider or group id is dropped rather than stored: a pin
+ * with no group would be indistinguishable from 'no pin', and keeping it would
+ * leak junk into the settings file on every switch.
+ * @param raw - the volatile `sessionGroupPins` array.
+ * @returns session id → pin; empty when nothing usable is stored.
+ */
+export function normalizeSessionGroupPins(raw: unknown): Readonly<Record<string, SessionGroupPin>> {
+  const pins: Record<string, SessionGroupPin> = {}
+  if (!Array.isArray(raw)) return pins
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const record = entry as Record<string, unknown>
+    const session = typeof record['session'] === 'string' ? record['session'].trim() : ''
+    const provider = typeof record['provider'] === 'string' ? record['provider'].trim() : ''
+    const groupId = typeof record['groupId'] === 'string' ? record['groupId'].trim() : ''
+    if (session === '' || provider === '' || groupId === '') continue
+    Object.defineProperty(pins, session, { value: { provider, groupId }, enumerable: true, writable: true, configurable: true })
+  }
+  return pins
 }

@@ -62,6 +62,8 @@ export declare const zh: {
     readonly visionLinkedUnset: "识图路由未配置，Vision Router 使用自身后端链。";
     readonly visionLinkedRejected: "识图后端链写入被拒绝，详见宿主日志。";
     readonly providerGroups: "供应商配置组";
+    readonly providerGroupGroup: "配置组";
+    readonly providerGroupDefault: "默认组";
     readonly providerGroupsCard: "按供应商预设路由";
     readonly providerGroupsSummary: "使用该供应商的会话自动采用对应组";
     readonly providerGroupsHelp: "为压缩、自动审查、会话命名、记忆蒸馏、识图与子代理按供应商分别保存路由。";

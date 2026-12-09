@@ -10,6 +10,9 @@ import { subagentDiscoveryHintStatus } from './subagent-runtime.js'
 import { reviewTimeoutStatus } from './review-timeout.js'
 import { primeMemoryCompatStatus } from './prime-memory-compat.js'
 import { visionRouterCompatStatus } from './vision-router-compat.js'
+import { answerGroupView } from './group-rpc.js'
+import type { ModelSwitchSettings } from './host-settings.js'
+import type { GroupSwitchView } from './group-switch.js'
 
 /** Live reviewer counters surfaced next to the allowlist editor. */
 export interface ReviewStatus {
@@ -111,6 +114,8 @@ export function capabilitiesRpc(
   catalog: () => ToolCatalogSnapshot = () => ({ tools: [], recommended: [...DEFAULT_READ_ONLY_TOOLS] }),
   /** Live Auto-reviewer counters (see `autoReviewStatus`), shown next to the allowlist. */
   status: () => ReviewStatus = () => ({ held: false, allowedCalls: 0, skippedReadOnly: 0 }),
+  /** Group-switcher reads; absent leaves the endpoint unavailable. */
+  groups?: (payload: unknown) => Promise<GroupSwitchView>,
 ): ConnectionRpcHandler {
   let revision = 0
   let previous: string | undefined
@@ -130,6 +135,10 @@ export function capabilitiesRpc(
         return { ok: false, error: { details: {}, code: 'invalid-request', message: 'Expected an empty payload' } }
       }
       return { ok: true, value: { ...catalog(), status: status() } }
+    }
+    if (endpoint === 'groups') {
+      if (groups === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Group switching is unavailable in this Host' } }
+      return { ok: true, value: await groups(payload) }
     }
     if (endpoint !== 'capabilities') return { ok: false, error: { details: {}, code: 'unknown-endpoint', message: 'Unknown Model Switch endpoint' } }
     if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).some(key => key !== 'revision')) return { ok: false, error: { details: {}, code: 'invalid-request', message: 'Expected optional revision' } }
@@ -185,7 +194,19 @@ export function installCapabilitiesRpc(ctx: Context, registry: ModelSwitchAdapte
           toolWrapped: subagentDiscoveryHintStatus.toolWrapped,
         },
       }),
+      // Read-only: the client writes the pin through its own revision-fenced
+      // settings form, so this side never mutates anything.
+      payload => answerGroupView(ctx, currentSettings(ctx), payload),
     )
+
+/** Live Model Switch settings, when the host service is reachable. */
+function currentSettings(ctx: Context): ModelSwitchSettings | undefined {
+  try {
+    return ctx.get('modelSwitch', false)?.currentSettings()
+  } catch {
+    return undefined
+  }
+}
     const dispose = scope.connection.fetch.register({
       path: '/api/plugin-rpc/model-switch',
       methods: ['POST'],

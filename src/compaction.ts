@@ -5,7 +5,8 @@ import type {} from '@deepseek-ai/dsh-compaction'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ModelSwitchSettings } from './host-settings.js'
-import { resolveCapabilityRoute, sessionProviderOf } from './session-route.js'
+import { resolveCapabilityRoute, sessionGroupOf, sessionProviderOf } from './session-route.js'
+import { applyNarrowing, narrowContextWindow, type RouteCapacity } from './context-window-sync.js'
 
 /** Official compaction row this module supersedes. */
 const OFFICIAL_COMPACTION_ROW = 'compaction-basic'
@@ -42,6 +43,18 @@ export interface CompactionRoute {
 /** Public llm face the official compaction engine uses (`stream` + `resolveModelInfo`). */
 export interface CompactionLlm {
   stream(options: GenerateOptions): AsyncIterable<StreamChunk>
+  /** Exact route metadata; the engine prices its pressure budget from `context.contextWindow`. */
+  resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<ResolvedModelShape>
+}
+
+/** The slice of `LlmResolvedModelInfo` this module reads or rewrites. */
+export interface ResolvedModelShape {
+  readonly provider: string
+  readonly id: string
+  readonly name: string
+  readonly context?: { readonly contextWindow: number }
+  readonly defaultMaxTokens?: number
+  readonly [key: string]: unknown
 }
 
 /** Reconcile ledger for one compaction row lifetime. */
@@ -183,10 +196,21 @@ export function resolveSessionCompactionRoute(ctx: Context, sessionId: string | 
  * @param onError - optional error sink when the resolver throws.
  * @returns A transparent Proxy over `real`.
  */
+/** Optional capability same-window narrowing; absent keeps the official window. */
+export interface WindowNarrowing {
+  /** Whether the user enabled the feature at all. */
+  readonly enabled: boolean
+  /** The group's compaction-model capacity for one provider, when resolvable. */
+  readonly compactCapacity: (provider: string) => RouteCapacity | undefined
+  /** Headroom the engine will subtract from the message budget. */
+  readonly headroomTokens: number
+}
+
 export function compactionLlm<T extends CompactionLlm>(
   real: T,
   resolve: (sessionId: string) => CompactionRoute | undefined,
   onError?: (cause: unknown) => void,
+  narrowing?: WindowNarrowing,
 ): T {
   return new Proxy(real, {
     get(target, property, _receiver) {
@@ -209,6 +233,30 @@ export function compactionLlm<T extends CompactionLlm>(
             }
           }
           return target.stream(options)
+        }
+      }
+      if (property === 'resolveModelInfo' && narrowing !== undefined) {
+        return async (provider: string, model: string, signal?: AbortSignal): Promise<ResolvedModelShape> => {
+          const info = signal === undefined
+            ? await real.resolveModelInfo(provider, model)
+            : await real.resolveModelInfo(provider, model, signal)
+          if (!narrowing.enabled) return info
+          // The engine calls this for the *session's* route when it prices
+          // pressure, so `info.context` is the main capacity; the candidate is
+          // that provider's group compaction model.
+          const result = narrowContextWindow(
+            info.context === undefined
+              ? undefined
+              : {
+                contextWindow: info.context.contextWindow,
+                ...(typeof info.defaultMaxTokens === 'number' ? { reservedCompletionTokens: info.defaultMaxTokens } : {}),
+              },
+            narrowing.compactCapacity(provider),
+            narrowing.headroomTokens,
+          )
+          // A kept decision is a normal outcome (missing capacity, equal windows),
+          // not an error worth logging on every call.
+          return applyNarrowing(info, result)
         }
       }
       const value = Reflect.get(target, property, target)
@@ -242,9 +290,80 @@ export function compactionScope(ctx: Context): Context {
         ctx.logger.error('model-switch: failed to resolve per-session compaction route; keeping the engine route')
         ctx.logger.error(cause)
       },
+      windowNarrowingOf(ctx, real),
     ),
   })
 }
+
+/**
+ * Build the window-narrowing capability from live settings.
+ *
+ * `compactCapacity` answers with the capacity of the model the *group* names
+ * for compaction. It resolves through `ctx.llm` (the real one, not this proxy)
+ * so the value is the adapter's own number rather than our narrowed one —
+ * re-entering the proxy here would recurse.
+ *
+ * A provider whose group pins no compaction route has no capacity to compare
+ * against, which is what keeps an unconfigured deployment byte-identical.
+ * @param ctx - this row's context.
+ * @param real - the host llm used for capacity lookups.
+ * @returns the capability, disabled when settings are unreachable.
+ */
+function windowNarrowingOf(ctx: Context, real: CompactionLlm): WindowNarrowing {
+  const settings = (): ModelSwitchSettings | undefined => {
+    try {
+      return ctx.get('modelSwitch', false)?.currentSettings()
+    } catch {
+      return undefined
+    }
+  }
+  return {
+    get enabled(): boolean {
+      const live = settings()
+      // Opt-out only: the shipped default narrows the window, and a deployment
+      // that never configured a group compaction model sees no change at all.
+      return live?.contextWindowSync !== false
+    },
+    compactCapacity(provider: string): RouteCapacity | undefined {
+      const live = settings()
+      if (live === undefined) return undefined
+      const group = sessionGroupOf(live, provider)
+      const model = group?.compactModel
+      const owner = group?.compactProvider
+      if (typeof owner !== 'string' || owner === '' || typeof model !== 'string' || model === '') return undefined
+      const cached = capacityCache.get(`${owner}/${model}`)
+      if (cached !== undefined) return cached
+      void real.resolveModelInfo(owner, model).then(
+        info => {
+          if (info.context !== undefined) {
+            capacityCache.set(`${owner}/${model}`, {
+              contextWindow: info.context.contextWindow,
+              ...(typeof info.defaultMaxTokens === 'number' ? { reservedCompletionTokens: info.defaultMaxTokens } : {}),
+            })
+          }
+        },
+        () => undefined,
+      )
+      return undefined
+    },
+    get headroomTokens(): number {
+      // compaction-basic's own default; the engine subtracts it from the message
+      // budget before a pressure budget exists at all.
+      return 65_536
+    },
+  }
+}
+
+/**
+ * Last known compaction-model capacities, keyed by `provider/model`.
+ *
+ * `resolveModelInfo` is asynchronous while the engine's call sites are not
+ * awaiting a cache, so the first consultation returns no capacity (no narrowing,
+ * the official behaviour) and the fetched value serves the calls that follow.
+ * Entries are refreshed on every miss, so a model switch converges within one
+ * request without holding a stale number forever.
+ */
+const capacityCache = new Map<string, RouteCapacity>()
 
 /**
  * Whether the compaction capability is actually served from this context.

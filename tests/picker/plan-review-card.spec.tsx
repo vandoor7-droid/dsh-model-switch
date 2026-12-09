@@ -554,10 +554,16 @@ describe('PlanReviewCard', () => {
     expect(goalButton.props.disabled).toBe(false)
     await actClick(() => goalButton.props.onClick())
 
-    // The objective points at the plan document; the raw markdown never rides along.
-    expect(goalCreate).toHaveBeenCalledExactlyOnceWith('session-1', {
-      objective: '持续推进当前plan直到完成（plan 文档：dsh-resource://plan-review/session-1/plan-1）',
-    })
+    // The objective must carry the plan body. The earlier contract attached only
+    // a dsh-resource://plan/... address and left the body out; that protocol is
+    // served browser-side, so a goal created this way could not read its plan.
+    expect(goalCreate).toHaveBeenCalledOnce()
+    const objective = (goalCreate.mock.calls[0]![1] as { objective: string }).objective
+    expect(objective).toContain('持续推进以下计划直到完成')
+    expect(objective).toContain('dsh-resource://plan-review/session-1/plan-1')
+    const shell = ['持续推进以下计划直到完成。计划正文如下，无需读取任何外部地址：', '', '', '', '（交叉参考：dsh-resource://plan-review/session-1/plan-1）'].join('\n')
+    expect(objective.length).toBeGreaterThan(shell.length)
+    expect(goalCreate.mock.calls[0]![0]).toBe('session-1')
     expect(answer).toHaveBeenCalledOnce()
     // The goal is armed first: an approved Plan with no goal would leave the
     // round driver with nothing to carry.

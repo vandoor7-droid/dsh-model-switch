@@ -1,5 +1,5 @@
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
-import { withProviderGroup, type ProviderGroupConfig } from '../provider-group.js'
+import { withProviderGroup, withProviderGroupExtra, type ProviderGroupConfig } from '../provider-group.js'
 
 /** The revision-fenced settings form one provider-group save writes through. */
 export interface ProviderGroupForm {
@@ -33,11 +33,21 @@ export async function saveProviderGroupFenced(
   form: ProviderGroupForm,
   provider: string,
   group: ProviderGroupConfig | undefined,
+  /**
+   * Extra group to write; blank edits the provider's default group.
+   *
+   * The stored table carries the default entry (no `groupId`) and the extras
+   * (one entry per id) side by side, so writing one never rewrites the other.
+   */
+  groupId = '',
+  label = '',
 ): Promise<void> {
   for (let attempt = 0; attempt < PROVIDER_GROUP_SAVE_ATTEMPTS; attempt += 1) {
     const snapshot = form.getSnapshot()
     const current = snapshot.value?.providerGroups
-    const next = withProviderGroup(current, provider, group)
+    const next = groupId.trim() === ''
+      ? withProviderGroup(current, provider, group)
+      : withProviderGroupExtra(current, provider, groupId, group, label)
     if (next.length === 0) {
       if (current === undefined) return
       if (await form.mutate([{ op: 'unset', path: ['providerGroups'] }], snapshot.revision)) return

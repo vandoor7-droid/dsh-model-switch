@@ -1,4 +1,6 @@
 import type { ProviderGroupsStorage } from './provider-group.js'
+import type { SessionGroupPinEntry } from './host-settings.js'
+import type { GroupSwitchView } from './group-switch.js'
 import { DEFAULT_READ_ONLY_TOOLS, hasConditionalRelease, isAllowedByList } from './tool-allowlist.js'
 
 export const MODEL_SWITCH_CONFIG_ID = 'model-switch'
@@ -22,6 +24,61 @@ export interface ModelSwitchSettingsView {
   visionProvider?: string; visionModel?: string
   /** Raw saved per-provider groups; edited whole through the provider-groups card. */
   providerGroups?: ProviderGroupsStorage
+  /**
+   * Whether the effective window is narrowed to `min(main, group compaction model)`.
+   *
+   * Absent means enabled: the settings page shows the switch on unless the stored
+   * value is an explicit `false`, matching the host's own `!== false` read.
+   */
+  contextWindowSync?: boolean
+  /** Session → pinned group; the switcher writes this and nothing else. */
+  sessionGroupPins?: readonly SessionGroupPinEntry[]
+}
+
+/**
+ * One extra (non-default) group as the settings card edits it.
+ *
+ * The default group keeps living in `providerGroups` (the flat entry array);
+ * extras ride the same storage under a non-blank `groupId`, so a card save
+ * writes one array and never splits the groups across two settings.
+ */
+export interface ProviderGroupExtraView {
+  /** The provider that owns the group. */
+  readonly provider: string
+  /** Group id within that provider; never blank. */
+  readonly groupId: string
+  /** Display name; blank falls back to the id. */
+  readonly label: string
+}
+
+/**
+ * The extra groups a stored table carries, in provider-then-id order.
+ *
+ * A blank `groupId` is the provider's default group and is skipped here: the
+ * card edits that one through its own row, and listing it twice would let two
+ * controls write the same entry.
+ * @param storage - the raw `providerGroups` setting.
+ * @returns one row per extra group; empty when none are stored.
+ */
+export function providerGroupExtrasOf(storage: readonly ProviderGroupExtraEntry[] | undefined): readonly ProviderGroupExtraView[] {
+  if (!Array.isArray(storage)) return []
+  const rows: ProviderGroupExtraView[] = []
+  for (const entry of storage) {
+    if (entry === null || typeof entry !== 'object') continue
+    const provider = typeof entry.provider === 'string' ? entry.provider.trim() : ''
+    const groupId = typeof entry.groupId === 'string' ? entry.groupId.trim() : ''
+    if (provider === '' || groupId === '') continue
+    const label = typeof entry.label === 'string' ? entry.label.trim() : ''
+    rows.push({ provider, groupId, label })
+  }
+  return rows
+}
+
+/** The stored shape one extra-group row reads from. */
+export interface ProviderGroupExtraEntry {
+  readonly provider?: unknown
+  readonly groupId?: unknown
+  readonly label?: unknown
 }
 export interface SubagentSettingsView { mode: 'follow-main' | 'fixed'; provider?: string; model?: string; reasoningEffort?: string }
 export interface CapabilityRouteView { provider?: string; model?: string }
@@ -186,4 +243,39 @@ export function decodeToolCatalog(value: unknown): readonly ToolCatalogRow[] | u
     })
   }
   return rows
+}
+
+/**
+ * Decode the `groups` RPC payload into a switch view, or undefined when it does
+ * not have the shape this build expects.
+ *
+ * A Host that predates the endpoint answers `unsupported`, and a future one may
+ * add fields: the switcher then simply renders nothing rather than showing a
+ * menu whose ids it cannot trust.
+ * @param value - the untrusted RPC value.
+ * @returns the view, or undefined for anything malformed.
+ */
+export function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const provider = typeof record['provider'] === 'string' ? record['provider'] : ''
+  const activeId = typeof record['activeId'] === 'string' ? record['activeId'] : ''
+  const raw = record['groups']
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  const groups: GroupSwitchView['groups'][number][] = []
+  for (const item of raw) {
+    if (item === null || typeof item !== 'object' || Array.isArray(item)) return undefined
+    const row = item as Record<string, unknown>
+    if (typeof row['id'] !== 'string' || typeof row['label'] !== 'string' || typeof row['active'] !== 'boolean') return undefined
+    const windowTokens = row['windowTokens']
+    const blocked = row['blocked']
+    groups.push({
+      id: row['id'],
+      label: row['label'],
+      active: row['active'],
+      ...(typeof windowTokens === 'number' && Number.isFinite(windowTokens) ? { windowTokens } : {}),
+      ...(blocked === 'already-active' || blocked === 'no-window' || blocked === 'over-threshold' ? { blocked } : {}),
+    })
+  }
+  return { provider, activeId, groups }
 }

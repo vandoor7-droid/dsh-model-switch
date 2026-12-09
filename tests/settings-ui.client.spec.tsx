@@ -601,7 +601,8 @@ describe('Model Switch settings menu', () => {
       remove?.()?.props.onClick()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
-    expect(saveProviderGroup).toHaveBeenCalledWith('codex', undefined)
+    // The card now names the group it deletes; blank means the provider's default.
+    expect(saveProviderGroup).toHaveBeenCalledWith('codex', undefined, '')
   })
 
   it('disables the delete button when the selected provider has no group', () => {

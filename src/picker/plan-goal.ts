@@ -139,12 +139,57 @@ export function planDocumentAddress(sessionId: string, ref: PlanDocumentRef): st
 }
 
 /**
+ * Cap on the plan body carried by a goal objective.
+ *
+ * `dsh-goal` registers no prompt section, so an objective is returned by
+ * `get_goal` rather than injected into every round: the body costs tokens only
+ * when the model actually reads it. The cap still exists because a pathological
+ * plan would otherwise bloat every `get_goal` reply; past it the objective keeps
+ * the plan's opening plus an explicit note pointing at the logged call.
+ */
+export const GOAL_PLAN_BODY_LIMIT = 4000
+
+/**
+ * Build the goal objective for a reviewed plan.
+ *
+ * The objective carries the plan's own text rather than only a resource address.
+ * A `dsh-resource://plan/...` address is served by the *browser* resource provider
+ * (`dsh-client-ui-plan`'s `planResourceProvider`, which pages the session log
+ * client-side) and no host-side tool resolves it, so an objective built from the
+ * address alone is unreadable by the model — the failure this function fixes.
+ * The address stays in the text as a human-facing cross-reference.
+ *
+ * @param sessionId - the session that owns the review.
+ * @param ref - logged call identity plus the pending request key.
+ * @param plan - the reviewed plan markdown (validated non-empty by the caller).
+ * @returns A self-contained objective the model can act on without any tool.
+ */
+export function goalObjectiveFor(sessionId: string, ref: PlanDocumentRef, plan: string): string {
+  const address = planDocumentAddress(sessionId, ref)
+  const body = plan.trim()
+  const clipped = body.length > GOAL_PLAN_BODY_LIMIT
+  const carried = clipped
+    ? [body.slice(0, GOAL_PLAN_BODY_LIMIT).trimEnd(), '', TRUNCATION_NOTE].join('\n')
+    : body
+  return [
+    '持续推进以下计划直到完成。计划正文如下，无需读取任何外部地址：',
+    '',
+    carried,
+    '',
+    `（交叉参考：${address}）`,
+  ].join('\n')
+}
+
+/** Note appended when a plan exceeds {@link GOAL_PLAN_BODY_LIMIT}. */
+const TRUNCATION_NOTE = '…（计划正文超长，其余部分见本次会话中 exit_plan_mode 调用提交的完整 plan 参数）'
+
+/**
  * Make this plan the session's armed goal, replacing any unfinished goal.
  *
- * The objective is a short instruction carrying the plan document's address,
- * not the plan's raw markdown: goal objectives are injected into every round,
- * and a full plan would be truncated by length limits mid-sentence. The round
- * driver reads the plan from the address instead.
+ * The objective carries the plan's text (see {@link goalObjectiveFor}); it used
+ * to carry only a `dsh-resource://plan/...` address on the assumption that the
+ * round driver resolved it, but that protocol is browser-side and unreadable by
+ * the model, so goals created that way could not see their plan at all.
  *
  * Ordering mirrors the card's own commit-then-answer rule: a refusal here keeps
  * the Plan pending instead of approving work that no goal tracks. The replace
@@ -167,7 +212,7 @@ export async function setPlanAsGoal(
   if (plan.trim() === '') {
     return { kind: 'failed', code: 'GOAL_INVALID_OBJECTIVE', message: 'goal objective must be a non-empty string' }
   }
-  const objective = `持续推进当前plan直到完成（plan 文档：${planDocumentAddress(sessionId, ref)}）`
+  const objective = goalObjectiveFor(sessionId, ref, plan)
 
   const created = await guarded(() => remote.create(sessionId, { objective }), 'the goal could not be created')
   if (created.ok) return { kind: 'created' }
