@@ -187,7 +187,8 @@ export function groupRoute(
   capability: CapabilityId,
   sessionId?: string,
 ): CapabilityRoute | undefined {
-  if (!present(provider)) return undefined
+  // No early return on a blank provider: the session pin names the provider itself, so
+  // `sessionGroupOf` can still resolve a group when only the session id is known.
   const group = sessionGroupOf(settings, provider, sessionId)
   return pairOf(group, CAPABILITY_FIELDS[capability])
 }
@@ -206,7 +207,7 @@ export function groupRoute(
  */
 export function sessionGroupOf(
   settings: RouteBearingSettings | undefined,
-  provider: string,
+  provider: string | undefined,
   sessionId?: string,
 ): ProviderGroupConfig | undefined {
   const pin = sessionId === undefined ? undefined : settings?.sessionGroupPins?.[sessionId]
