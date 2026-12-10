@@ -11,6 +11,7 @@
   - ⚠️ **memory 部署级已实测**：`capabilities.status.primeMemory.route = "apigoto/deepseek-flash"`，即记忆蒸馏按扁平默认取路由，不随会话 pin。
   - ❌ **memory / vision 结构性不支持**：其调用方是 compat 适配器，契约为无参 `routeOf: () => Route`（部署级），要支持会话 pin 需改适配器回调签名，未在本次改动。
 - **证据**：`tests/session-group-pin-routing.spec.ts` 7 项钉住解析层（4 正例 + 默认回落 + 跨供应商忽略）；运行时证据见上。**因 autoReview 未闭环，0.6.2 不发布**。
+- **subagent 链路已通到注入点，但会话 id 对接待确认**：加临时诊断后实测 `routedSubagentRequest` 被调用两次，`session` 也确实传入（`session=session-5b1c…`），但解析到的仍是默认组。随后发现会话 id 有两种写法——`session/list` 返回**裸 uuid**，而 pin 的键（`Session.id`）是**带 `session-` 前缀**的形式。harness 已按前缀修正后重测，仍未命中，**故本条未验成**；产品侧没有证据表明路由逻辑有问题。
 - **窗口收缩不随会话 pin（实测结论）**：`compactCapacity` 只能拿到 provider。诊断日志显示 `compactCapacity` 确实被调用（一轮 4 次），但 `sid=(none)` —— 普通对话请求不设 `options.sessionId`，`resolveModelInfo(provider, model)` 的签名里也没有会话，所以「借用最近一次请求的会话」这条路行不通。结论：**上下文窗口按供应商默认组收缩，不随手动切组变化**。要改变需官方压缩引擎把会话传入 `resolveModelInfo`，插件侧无法单独实现；已撤回尝试性改动并留注释。
 
 ## v0.6.1
