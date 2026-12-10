@@ -132,7 +132,7 @@ export declare function groupRoute(settings: RouteBearingSettings | undefined, p
  * @param sessionId - the session whose pin is read; absent means the default.
  * @returns the resolved group, or undefined when the provider has none.
  */
-export declare function sessionGroupOf(settings: RouteBearingSettings | undefined, provider: string, sessionId?: string): ProviderGroupConfig | undefined;
+export declare function sessionGroupOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): ProviderGroupConfig | undefined;
 /**
  * One provider group's pin for one capability, as the settings page shows it.
  */
