@@ -152,12 +152,14 @@ export function autoReviewRouteOf(settings: {
  * @param route - live route resolver; undefined means "do not rewrite".
  * @returns A structurally compatible llm face for the scoped context.
  */
-export function reviewLlm(real: ReviewLlm, route: () => AutoReviewRoute | undefined): ReviewLlm {
+export function reviewLlm(real: ReviewLlm, route: (sessionId?: string) => AutoReviewRoute | undefined): ReviewLlm {
   return new Proxy(real, {
     get(target, property, _receiver) {
       if (property === 'stream') {
         return (options: GenerateOptions): AsyncIterable<StreamChunk> => {
-          const pinned = route()
+          // The official gate sets `sessionId` on the review request (verified in its
+          // classifyRisk), so the route can be resolved from the request alone.
+          const pinned = route(options.sessionId)
           return pinned === undefined
             ? target.stream(options)
             : target.stream({ ...options, provider: pinned.provider, model: pinned.model })
@@ -184,7 +186,8 @@ export function resolveSessionAutoReviewRoute(ctx: Context, session?: Session): 
     settings = undefined
   }
   const provider = sessionProviderOf(ctx, session)
-  return resolveCapabilityRoute(settings, provider, 'autoReview')
+  // Same reason as compaction: the pin lives on the session, so the resolver needs it.
+  return resolveCapabilityRoute(settings, provider, 'autoReview', session?.id)
 }
 
 /**
@@ -207,7 +210,15 @@ export function bindAutoReviewSessionCorrelation(
   scope.effect(function* () {
     yield scope.on(
       'tools/pre-execute',
-      (exec, next) => activeSession.run({ session: exec.agent?.session, tool: exec.name, arguments: exec.arguments }, next),
+      // `agent.session` is the documented access path, but the exec shape reaching a
+      // plugin hook is not guaranteed to carry `agent`; without a session here the
+      // reviewer resolver loses the per-session group pin and silently falls back to
+      // the provider default. Accept a directly attached session as a fallback.
+      (exec, next) => activeSession.run({
+        session: exec.agent?.session ?? (exec as { session?: Session }).session,
+        tool: exec.name,
+        arguments: exec.arguments,
+      }, next),
       { prepend: true },
     )
   }, 'model-switch: auto-review session correlation')
@@ -480,7 +491,19 @@ export function reviewScope(
   presets: ManagedPermissionPresetsFace = defensivePermissionPresets(() => permissionPresetsOf(ctx), ctx.logger, () => fiberChainOf(ctx)),
 ): Context {
   return ctx.extend({
-    llm: reviewLlm(ctx.llm, () => resolveSessionAutoReviewRoute(ctx, activeSession.getStore()?.session)),
+    llm: reviewLlm(ctx.llm, (requestSessionId?: string) => {
+        const correlated = activeSession.getStore()?.session
+        if (correlated !== undefined) return resolveSessionAutoReviewRoute(ctx, correlated)
+        // No correlated Session, but the review request carries the id: resolve straight
+        // from the pin (sessionGroupOf reads the provider off the pin itself).
+        let settings: ModelSwitchSettings | undefined
+        try {
+          settings = ctx.get('modelSwitch', false)?.currentSettings()
+        } catch {
+          settings = undefined
+        }
+        return resolveCapabilityRoute(settings, undefined, 'autoReview', requestSessionId)
+      }),
     permissionPresets: presets,
   } as never)
 }

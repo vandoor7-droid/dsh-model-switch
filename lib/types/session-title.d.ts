@@ -206,7 +206,7 @@ export declare function resolveNamingPolicy(module: TitleLlmModule, forwarded: R
  * @param requestRoute - the session's logged main-request route, when one exists.
  * @returns The ordered, deduplicated candidates; empty when only the row policy applies.
  */
-export declare function titleRouteCandidates(settings: RouteBearingSettings | undefined, provider: string | undefined, policy: TitleLlmPolicy, requestRoute: CapabilityRoute | undefined): readonly CapabilityRoute[];
+export declare function titleRouteCandidates(settings: RouteBearingSettings | undefined, provider: string | undefined, policy: TitleLlmPolicy, requestRoute: CapabilityRoute | undefined, sessionId?: string): readonly CapabilityRoute[];
 /**
  * Whether a failure may be retried on another candidate.
  * A superseded or disposed request keeps no budget, and a deadline that fired is

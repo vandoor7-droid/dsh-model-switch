@@ -118,7 +118,7 @@ export declare function autoReviewRouteOf(settings: {
  * @param route - live route resolver; undefined means "do not rewrite".
  * @returns A structurally compatible llm face for the scoped context.
  */
-export declare function reviewLlm(real: ReviewLlm, route: () => AutoReviewRoute | undefined): ReviewLlm;
+export declare function reviewLlm(real: ReviewLlm, route: (sessionId?: string) => AutoReviewRoute | undefined): ReviewLlm;
 /**
  * Resolve the reviewer route for one session (or deployment-wide when no session is bound).
  *

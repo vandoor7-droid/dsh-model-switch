@@ -1,3 +1,18 @@
+## v0.6.2
+
+- **修复：切换配置组后，各能力路由仍然全部走供应商默认组（会话级 pin 从未生效）。** 根因是解析调用点没有把会话 id 传下去：`resolveCapabilityRoute` 的第四个参数 `sessionId?` 是可选的，但 `compaction.ts` 与 `auto-review.ts` 都没传，于是 `sessionGroupOf` 拿到的 pin 恒为 `undefined`，组 id 退化成 `''` → 永远解析到默认组。`titleRouteCandidates` 也没有接收会话 id。修法是给这三处补上会话 id。
+- **`subagentRouteOf` 结构上缺会话维度**：签名只有 `(settings, provider)`，`sessionSubagentRouteOf` 取到 `session` 后没有把 id 传进去。现新增可选 `sessionId` 形参，并让 reasoning effort 也跟随 pin 的组取值，而非固定读默认组。
+- **仍未覆盖的两项（结构性缺口，不是遗漏）**：`memoryRouteOf` 与 `visionRouteOf` 的调用方是 compat 适配器，契约是**无参** `routeOf: () => Route`（部署级）。要支持会话级 pin 需改适配器回调签名，属另一处改动，本次不动，报告中单列。
+- **运行时验收结果（分层，勿混读）**：
+  - ✅ **title 会话命名确实随 pin 切换**。lab 双会话对照（virtual / 零真实额度）：未 pin 会话的首个非主代理请求为默认组 `mimo-v2.6-flash`；pin 到 deep 后同一位置变为 `mimo-v2.6-pro`（deep 组的 title 模型）。探针日志 `probe-r2.jsonl`。
+  - ✅ **compaction / subagent 的会话 id 来源成立**：compaction 取 `GenerateOptions.sessionId`（官方压缩引擎自带），subagent 直接持有 `Session`，两者都不依赖异步作用域。运行时未逐一实测，仅有代码路径与单测支撑。
+  - ⚠️ **autoReview 在本 lab 无法验证**，且此前「审查模型不跟随 pin」的判断已更正为「审查从未运行」。判定依据是插件自己的计数器：`capabilities.status` 返回 `held: true`、`allowedCalls: 0`、`skippedReadOnly: 0`，整轮无增量。根因是 lab 既未安装 `dsh-experimental-auto-review` 包、也无对应 patch 行，官方审查 gate 缺失，本插件的接管层因此一直处于 held。
+  - ✅ 顺带确认了官方审查请求**确实携带会话**：`dsh-experimental-auto-review/src/index.ts:688` 设 `sessionId: agent.session.id`。代码已按 `options.sessionId` 解析，并让 pin 自身提供 provider（`sessionGroupOf` 在 provider 缺失时读 pin 的 provider），这条路径待有官方 gate 的环境才能实测。
+  - ⚠️ **memory 部署级已实测**：`capabilities.status.primeMemory.route = "apigoto/deepseek-flash"`，即记忆蒸馏按扁平默认取路由，不随会话 pin。
+  - ❌ **memory / vision 结构性不支持**：其调用方是 compat 适配器，契约为无参 `routeOf: () => Route`（部署级），要支持会话 pin 需改适配器回调签名，未在本次改动。
+- **证据**：`tests/session-group-pin-routing.spec.ts` 7 项钉住解析层（4 正例 + 默认回落 + 跨供应商忽略）；运行时证据见上。**因 autoReview 未闭环，0.6.2 不发布**。
+- **窗口收缩不随会话 pin（实测结论）**：`compactCapacity` 只能拿到 provider。诊断日志显示 `compactCapacity` 确实被调用（一轮 4 次），但 `sid=(none)` —— 普通对话请求不设 `options.sessionId`，`resolveModelInfo(provider, model)` 的签名里也没有会话，所以「借用最近一次请求的会话」这条路行不通。结论：**上下文窗口按供应商默认组收缩，不随手动切组变化**。要改变需官方压缩引擎把会话传入 `resolveModelInfo`，插件侧无法单独实现；已撤回尝试性改动并留注释。
+
 ## v0.6.1
 
 - **修复：客户端插件整包加载失败，导致 0.6.0 新增的界面全部不出现。** `src/client/session-group-pin.ts` 从 `host-settings.js` **值导入** `withSessionGroupPin`，而该文件顶层 `import z from '@deepseek-ai/schemastery'`，于是客户端分包也 require 了 schemastery。DSH web 的模块表无法满足它，启动时报 `dsh-model-switch: import failed: require("@deepseek-ai/schemastery") missed the module table`，**整个客户端入口不加载**，`conversation.input.left` 切换件与 `sidebar.panellist` 入口因此从未注册。

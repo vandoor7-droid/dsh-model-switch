@@ -111,7 +111,7 @@ export interface SubagentRoute extends CapabilityRoute {
  * @param provider - the delegating session's provider, when one is observable.
  * @returns The complete route, or undefined for official inherit.
  */
-export declare function subagentRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined): SubagentRoute | undefined;
+export declare function subagentRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): SubagentRoute | undefined;
 /**
  * One provider's saved route for one capability.
  * @param settings - live Model Switch settings carrying the group table.

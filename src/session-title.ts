@@ -385,6 +385,7 @@ export function titleRouteCandidates(
   provider: string | undefined,
   policy: TitleLlmPolicy,
   requestRoute: CapabilityRoute | undefined,
+  sessionId?: string,
 ): readonly CapabilityRoute[] {
   const candidates: CapabilityRoute[] = []
   const push = (route: CapabilityRoute | undefined): void => {
@@ -392,7 +393,8 @@ export function titleRouteCandidates(
     if (candidates.some(candidate => candidate.provider === route.provider && candidate.model === route.model)) return
     candidates.push(route)
   }
-  push(groupRoute(settings, provider, 'title'))
+  // sessionId carries the per-session group pin; without it only the provider default applies.
+  push(groupRoute(settings, provider, 'title', sessionId))
   push(deploymentRoute(settings, 'title'))
   if (policy.provider !== undefined && policy.model !== undefined) push({ provider: policy.provider, model: policy.model })
   push(requestRoute)
@@ -629,7 +631,7 @@ async function generateTitle(
   request: SessionTitleProviderRequest,
   settingsReader: () => ModelSwitchSettings | undefined,
 ): Promise<SessionTitleProviderResult> {
-  const candidates = titleRouteCandidates(settingsReader(), sessionProviderOf(ctx, request.session), plan.config, request.route)
+  const candidates = titleRouteCandidates(settingsReader(), sessionProviderOf(ctx, request.session), plan.config, request.route, request.session?.id)
   const attempts: readonly TitleAttempt[] = candidates.length === 0
     ? [{ route: undefined, config: plan.config }]
     : candidates.map(route => ({ route, config: composeTitleRoute(plan.config, route) }))

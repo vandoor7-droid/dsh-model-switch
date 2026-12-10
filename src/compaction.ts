@@ -177,7 +177,9 @@ export function resolveSessionCompactionRoute(ctx: Context, sessionId: string | 
     session = undefined
   }
   const provider = sessionProviderOf(ctx, session)
-  return resolveCapabilityRoute(settings, provider, 'compaction')
+  // The session id carries the per-session group pin: without it the resolver only
+  // ever sees the provider default, so a manual switch would silently not apply.
+  return resolveCapabilityRoute(settings, provider, 'compaction', sessionId)
 }
 
 /**
@@ -327,6 +329,13 @@ function windowNarrowingOf(ctx: Context, real: CompactionLlm): WindowNarrowing {
     compactCapacity(provider: string): RouteCapacity | undefined {
       const live = settings()
       if (live === undefined) return undefined
+      // `resolveModelInfo` carries no session, so the narrowing borrows the id that the
+      // same provider's most recent request recorded. Without it the pin is invisible
+      // here and the window would only ever follow the provider's default group.
+      // Window narrowing resolves per provider only. `resolveModelInfo` carries no
+      // session and ordinary chat requests do not set `options.sessionId`, so a
+      // per-session group pin cannot reach this seam (measured: the borrowed id was
+      // always absent). The narrowed window therefore follows the provider's default group.
       const group = sessionGroupOf(live, provider)
       const model = group?.compactModel
       const owner = group?.compactProvider

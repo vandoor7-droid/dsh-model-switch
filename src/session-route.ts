@@ -159,10 +159,13 @@ export interface SubagentRoute extends CapabilityRoute {
  * @param provider - the delegating session's provider, when one is observable.
  * @returns The complete route, or undefined for official inherit.
  */
-export function subagentRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined): SubagentRoute | undefined {
-  const group = groupRoute(settings, provider, 'subagent')
+export function subagentRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): SubagentRoute | undefined {
+  // sessionId carries the per-session group pin, so the reasoning effort is read from
+  // that same group rather than from whichever group the provider defaults to.
+  const group = groupRoute(settings, provider, 'subagent', sessionId)
   if (group !== undefined) {
-    const effort = groupOfCanonical(settings?.providerGroups, provider ?? '')?.subagentReasoningEffort
+    const pinned = sessionGroupOf(settings, provider ?? '', sessionId)
+    const effort = (pinned ?? groupOfCanonical(settings?.providerGroups, provider ?? ''))?.subagentReasoningEffort
     return present(effort) ? { ...group, reasoningEffort: effort } : group
   }
   if (settings?.subagentMode !== 'fixed') return undefined
@@ -206,10 +209,14 @@ export function sessionGroupOf(
   provider: string,
   sessionId?: string,
 ): ProviderGroupConfig | undefined {
-  if (!present(provider)) return undefined
   const pin = sessionId === undefined ? undefined : settings?.sessionGroupPins?.[sessionId]
-  const groupId = pin !== undefined && pin.provider === provider ? pin.groupId : ''
-  return groupOfId(settings?.providerGroups, settings?.providerGroupExtras, provider, groupId)
+  // A caller may know the session but not its provider (the reviewer request carries
+  // only the session id). The pin itself names the provider, so it can supply the
+  // missing half instead of resolving to nothing.
+  const owner = present(provider) ? provider : (pin?.provider ?? '')
+  if (!present(owner)) return undefined
+  const groupId = pin !== undefined && pin.provider === owner ? pin.groupId : ''
+  return groupOfId(settings?.providerGroups, settings?.providerGroupExtras, owner, groupId)
 }
 
 /**
@@ -330,5 +337,5 @@ export function sessionSubagentRouteOf(
   session: Session | undefined,
   settings: RouteBearingSettings | undefined,
 ): SubagentRoute | undefined {
-  return subagentRouteOf(settings, sessionProviderOf(ctx, session))
+  return subagentRouteOf(settings, sessionProviderOf(ctx, session), session?.id)
 }
