@@ -2,6 +2,7 @@ import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 import { type SessionGroupPin, type SessionGroupPinEntry } from './session-pin.js';
 import { type ProviderGroupEntry, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
+import { type ConfigGroup, type ConfigGroupEntry, type SessionGroupState, type SessionGroupStateEntry } from './config-group.js';
 export type SubagentMode = 'follow-main' | 'fixed';
 /** Resolved live values consumed by Model Switch. */
 export interface ModelSwitchSettings {
@@ -57,18 +58,32 @@ export interface ModelSwitchSettings {
     visionProvider?: string;
     /** Vision backend model for dsh-vision-router; set together with `visionProvider`. */
     visionModel?: string;
-    /** Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved. */
+    /**
+     * Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved.
+     *
+     * Only each provider's default entry is read. Entries carrying a `groupId`
+     * belong to the frozen per-provider multi-group feature and are ignored.
+     */
     providerGroups?: ProviderGroups;
-    /** Additional (non-default) groups per provider, keyed by group id. */
+    /**
+     * Additional (non-default) groups per provider, keyed by group id.
+     * @deprecated Frozen with the per-provider multi-group feature; nothing reads it.
+     */
     providerGroupExtras?: ProviderGroupExtras;
     /**
      * The group each session pinned, keyed by session id.
-     *
-     * Switching is session-local on purpose: two sessions on the same provider
-     * can run different groups, and a switch never rewrites the deployment-wide
-     * default that new sessions start from.
+     * @deprecated Frozen with the per-provider multi-group feature; nothing reads or writes it.
      */
     sessionGroupPins?: Readonly<Record<string, SessionGroupPin>>;
+    /**
+     * Global configuration groups, in stored order; absent when none is configured.
+     * Each one materializes as its own provider route (see `src/twin-route.ts`).
+     */
+    configGroups?: readonly ConfigGroup[];
+    /** Session → desired group plus the main model to restore when it leaves that group. */
+    sessionGroupState?: Readonly<Record<string, SessionGroupState>>;
+    /** Whether global groups and their routes are active; absent/true keeps them on. */
+    configGroupsEnabled?: boolean;
     /**
      * Whether the effective context window is narrowed to `min(main, group compaction model)`.
      * Absent/false keeps the adapter's own window (the pre-0.6 behaviour).
@@ -104,8 +119,14 @@ export interface Config {
     visionModel: Volatile<string | undefined>;
     /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
     providerGroups: Volatile<readonly ProviderGroupEntry[]>;
-    /** Session → pinned group; absent means the provider's default group. */
+    /** Session → pinned group; absent means the provider's default group. Frozen with the per-provider multi-group feature. */
     sessionGroupPins: Volatile<readonly SessionGroupPinEntry[]>;
+    /** Global configuration groups, one entry per group. */
+    configGroups: Volatile<readonly ConfigGroupEntry[]>;
+    /** Session → desired group and the main model to restore when it leaves that group. */
+    sessionGroupState: Volatile<readonly SessionGroupStateEntry[]>;
+    /** Shipped default keeps global groups and their routes active. */
+    configGroupsEnabled: Volatile<boolean>;
     /** Shipped default narrows the effective window to min(main, group compaction model). */
     contextWindowSync: Volatile<boolean>;
 }

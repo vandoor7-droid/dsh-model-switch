@@ -1,0 +1,342 @@
+/**
+ * Settings card for global configuration groups.
+ *
+ * A group is a complete route set no provider owns: the main model a session
+ * runs on plus the capability routes it resolves while it runs on that group.
+ * Each provider keeps exactly one group of its own (the per-provider card
+ * below), and a session that names no group runs on that one.
+ *
+ * The card edits the stored list only; what a group's route actually declares
+ * is derived by the Host from the live capacities, and the preview here shows
+ * the same derivation from the catalog so the user sees the window before
+ * saving.
+ */
+
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types'
+import { validateConfigGroupId, type ConfigGroup, type ConfigGroupIdRejection, type ConfigGroupMain } from '../config-group.js'
+import { DEFAULT_ENGINE_POLICY } from '../context-window-sync.js'
+import { deriveTwinCapacity } from '../twin-route.js'
+import type { ModelSwitchLocaleKey } from './locales.js'
+import { deriveRouteChoices, selectRouteModel, type Choice } from './main-row-controller.js'
+import css from './ModelSwitchSettings.module.css'
+
+/** One editable capability route pair. */
+interface RouteSpec { readonly provider: string; readonly model: string; readonly label: ModelSwitchLocaleKey; readonly effort?: string }
+
+/** One editable capability route pair. */
+const ROUTES: readonly RouteSpec[] = [
+  { provider: 'compactProvider', model: 'compactModel', label: 'compaction' },
+  { provider: 'autoReviewProvider', model: 'autoReviewModel', label: 'autoReview' },
+  { provider: 'titleProvider', model: 'titleModel', label: 'sessionTitle' },
+  { provider: 'memoryProvider', model: 'memoryModel', label: 'memory', effort: 'memoryReasoningEffort' },
+  { provider: 'visionProvider', model: 'visionModel', label: 'vision' },
+  { provider: 'subagentProvider', model: 'subagentModel', label: 'subagent', effort: 'subagentReasoningEffort' },
+]
+
+type RouteField = string
+
+/** What the card reads and writes. */
+export interface ConfigGroupsCardProps {
+  t: (key: ModelSwitchLocaleKey) => string
+  /** Live catalog (with load failures merged) for the provider/model choices. */
+  catalog: readonly ModelProviderGroup[]
+  groups: readonly ConfigGroup[]
+  enabled: boolean
+  disabled: boolean
+  busy: boolean
+  message?: string | undefined
+  /** Replace or remove (undefined) one group. */
+  onSave: (groupId: string, group: ConfigGroup | undefined) => Promise<void>
+  onToggleEnabled: (enabled: boolean) => Promise<void>
+}
+
+function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
+
+/** The catalog's context window for one model, when it publishes one. */
+function windowOf(catalog: readonly ModelProviderGroup[], provider: string, model: string): number | undefined {
+  const entry = catalog.find(group => group.id === provider)?.models.find(item => item.id === model) as
+    { contextWindow?: unknown; context?: { contextWindow?: unknown } } | undefined
+  const raw = typeof entry?.contextWindow === 'number' ? entry.contextWindow : entry?.context?.contextWindow
+  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : undefined
+}
+
+/** The reasoning efforts one model publishes, plus the stored one when it is not listed. */
+function effortsOf(catalog: readonly ModelProviderGroup[], provider: string, model: string, stored: string): Choice[] {
+  const efforts = (catalog.find(group => group.id === provider)?.models.find(item => item.id === model)?.reasoning?.efforts ?? [])
+    .map(effort => ({ id: effort.id, name: effort.name }))
+  if (stored !== '' && !efforts.some(option => option.id === stored)) efforts.push({ id: stored, name: stored })
+  return efforts
+}
+
+function Select({ label, value, disabled, choices, empty, onChange }: {
+  label: string; value: string; disabled: boolean; choices: readonly Choice[]; empty: string; onChange: (value: string) => void
+}): ReactNode {
+  return <label className={css.field}><span className={css.fieldLabel}>{label}</span>
+    <select className={css.input} disabled={disabled} value={value} onChange={event => { onChange(event.target.value) }}>
+      <option value="">{empty}</option>
+      {choices.map(option => <option key={option.id} value={option.id}>{option.name}{option.unavailable === true ? ' ⚠' : ''}</option>)}
+    </select>
+  </label>
+}
+
+/** The group the editor starts from when a new one is created. */
+function emptyGroup(groupId: string, label: string): ConfigGroup {
+  return { groupId, label, main: undefined, routes: {} }
+}
+
+/** A positive safe integer typed into an override field, or undefined. */
+function parsePositive(text: string): number | undefined {
+  const trimmed = text.trim()
+  if (trimmed === '') return undefined
+  const value = Number(trimmed)
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
+/** The derived window line for one draft. */
+function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProviderGroup[], draft: ConfigGroup, windowText: string, outputText: string): string {
+  const mainWindow = draft.main === undefined ? undefined : windowOf(catalog, draft.main.provider, draft.main.model)
+  const compactWindow = draft.routes.compactProvider === undefined || draft.routes.compactModel === undefined
+    ? undefined
+    : windowOf(catalog, draft.routes.compactProvider, draft.routes.compactModel)
+  const override = parsePositive(windowText)
+  const outputOverride = parsePositive(outputText)
+  if (mainWindow === undefined && override === undefined) return t('configGroupsPreviewUnknown')
+  const result = deriveTwinCapacity({
+    main: mainWindow === undefined ? undefined : { contextWindow: mainWindow },
+    compact: compactWindow === undefined ? undefined : { contextWindow: compactWindow },
+    ...(override === undefined ? {} : { contextWindow: override }),
+    ...(outputOverride === undefined ? {} : { maxOutputTokens: outputOverride }),
+    policy: DEFAULT_ENGINE_POLICY,
+  })
+  if (result.kind === 'narrowed') {
+    return t('configGroupsPreviewNarrowed')
+      .replace('{window}', String(result.capacity.contextWindow))
+      .replace('{output}', String(result.capacity.maxOutput))
+      .replace('{threshold}', String(result.capacity.thresholdTokens))
+  }
+  return t('configGroupsPreviewKept').replace('{reason}', result.reason)
+}
+
+/** Locale key for one refused group id. */
+function rejectionKey(reason: ConfigGroupIdRejection): ModelSwitchLocaleKey {
+  if (reason === 'blank') return 'providerGroupIdBlank'
+  if (reason === 'duplicate') return 'providerGroupIdDuplicate'
+  if (reason === 'too-long') return 'providerGroupIdTooLong'
+  if (reason === 'reserved') return 'configGroupsIdReserved'
+  return 'providerGroupIdCharset'
+}
+
+/** Render the global-groups card. */
+export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled }: ConfigGroupsCardProps): ReactNode {
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
+  const [draft, setDraft] = useState<ConfigGroup | undefined>(undefined)
+  const [creating, setCreating] = useState(false)
+  const [newId, setNewId] = useState('')
+  const [newLabel, setNewLabel] = useState('')
+  const [idError, setIdError] = useState<ConfigGroupIdRejection | undefined>(undefined)
+  const [windowText, setWindowText] = useState('')
+  const [outputText, setOutputText] = useState('')
+  /** True while the editor holds a staged group that is not stored yet. */
+  const stagedRef = useRef(false)
+
+  // Adopt the stored version whenever the stored list changes. A staged group
+  // (created here, not written yet) keeps its draft until it is saved.
+  useEffect(() => {
+    if (selectedId === undefined) return
+    const stored = groups.find(group => group.groupId === selectedId)
+    if (stored === undefined) {
+      if (stagedRef.current) return
+      setSelectedId(undefined)
+      setDraft(undefined)
+      return
+    }
+    stagedRef.current = false
+    setDraft(stored)
+    setWindowText(stored.contextWindow === undefined ? '' : String(stored.contextWindow))
+    setOutputText(stored.maxOutputTokens === undefined ? '' : String(stored.maxOutputTokens))
+    // `selectedId` is read, not a trigger: moving the selection goes through `open`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups])
+
+  const open = (group: ConfigGroup, staged = false): void => {
+    stagedRef.current = staged
+    setCreating(false)
+    setSelectedId(group.groupId)
+    setDraft(group)
+    setWindowText(group.contextWindow === undefined ? '' : String(group.contextWindow))
+    setOutputText(group.maxOutputTokens === undefined ? '' : String(group.maxOutputTokens))
+  }
+
+  const startCreate = (): void => {
+    const check = validateConfigGroupId(newId, groups.map(group => group.groupId))
+    if (!check.ok) {
+      setIdError(check.reason)
+      return
+    }
+    setIdError(undefined)
+    const group = emptyGroup(check.id, newLabel.trim())
+    setNewId('')
+    setNewLabel('')
+    open(group, true)
+  }
+
+
+  const commit = (): void => {
+    if (draft === undefined) return
+    const contextWindow = parsePositive(windowText)
+    const maxOutputTokens = parsePositive(outputText)
+    const routes: Record<string, string> = {}
+    for (const route of ROUTES) {
+      const provider = (draft.routes as Record<string, string | undefined>)[route.provider] ?? ''
+      const model = (draft.routes as Record<string, string | undefined>)[route.model] ?? ''
+      if (provider.trim() !== '' && model.trim() !== '') {
+        routes[route.provider] = provider
+        routes[route.model] = model
+      }
+      if (route.effort !== undefined) {
+        const effort = (draft.routes as Record<string, string | undefined>)[route.effort] ?? ''
+        if (effort.trim() !== '' && provider.trim() !== '' && model.trim() !== '') routes[route.effort] = effort
+      }
+    }
+    const group: ConfigGroup = {
+      groupId: draft.groupId,
+      label: draft.label.trim(),
+      main: draft.main,
+      routes,
+      ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
+    }
+    void onSave(group.groupId, group)
+  }
+
+  const setRoute = (field: RouteField, value: string): void => {
+    setDraft(current => current === undefined ? current : { ...current, routes: { ...current.routes, [field]: value === '' ? undefined : value } })
+  }
+
+  const setMain = (main: ConfigGroupMain | undefined): void => {
+    setDraft(current => current === undefined ? current : { ...current, main })
+  }
+
+  const head = catalog[0]?.models[0]
+  const controlsDisabled = disabled || busy
+
+  return <section className={css.group}>
+    <h2 className={css.groupLabel}>{t('configGroups')}</h2>
+    <article className={css.routeCard}>
+      <div className={css.routeHeaderRow}>
+        <div className={css.routeHeader}>
+          <span className={css.routeCopy}>
+            <span className={css.routeName}>{t('configGroupsCard')}</span>
+            <span className={css.routeSummary}>{t('configGroupsSummary')}</span>
+            <span className={css.hint}>{t('configGroupsHelp')}</span>
+          </span>
+        </div>
+        <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} aria-pressed={enabled}
+          onClick={() => { void onToggleEnabled(!enabled) }}>{enabled ? '✓ ' : ''}{t('configGroupsEnabled')}</button>
+      </div>
+      <div className={css.cardBody}>
+        {groups.length === 0 ? <p className={css.hint}>{t('configGroupsEmpty')}</p> : null}
+        <div className={css.formGrid}>
+          {groups.map(group => (
+            <button key={group.groupId} type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled}
+              aria-pressed={selectedId === group.groupId}
+              onClick={() => { open(group) }}>
+              {group.label === '' ? group.groupId : group.label}
+              {group.main === undefined ? '' : ' · ' + group.main.provider + '/' + group.main.model}
+            </button>
+          ))}
+        </div>
+        {creating ? <div className={css.formGrid}>
+          <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsId')}</span>
+            <input className={css.textInput} value={newId} maxLength={32} placeholder="deep" onChange={event => { setNewId(event.target.value); setIdError(undefined) }} /></label>
+          <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
+            <input className={css.textInput} value={newLabel} placeholder={newId} onChange={event => { setNewLabel(event.target.value) }} /></label>
+          <div className={css.field}><span className={css.fieldLabel}>{t('configGroupsCreate')}</span>
+            <button type="button" className={cx(css.button, css.primaryButton)} disabled={controlsDisabled} onClick={startCreate}>{t('configGroupsCreate')}</button></div>
+        </div> : <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={() => { setCreating(true); setIdError(undefined) }}>{t('configGroupsNew')}</button>}
+        <p className={css.hint}>{t('providerGroupIdHint')}</p>
+        {idError === undefined ? null : <p className={cx(css.hint, css.message)}>{t(rejectionKey(idError))}</p>}
+        {draft === undefined ? null : <>
+          <div className={css.formGrid}>
+            <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsId')}</span>
+              <input className={css.textInput} value={draft.groupId} readOnly /></label>
+            <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
+              <input className={css.textInput} value={draft.label} disabled={controlsDisabled} placeholder={draft.groupId}
+                onChange={event => { const label = event.target.value; setDraft(current => current === undefined ? current : { ...current, label }) }} /></label>
+          </div>
+          <div className={css.rowCard}><div className={css.rowCopy}>
+            <span className={css.rowTitle}>{t('configGroupsMain')}</span>
+            <p className={css.hint}>{t('configGroupsMainHint')}</p>
+          </div></div>
+          <div className={css.formGrid}>
+            <Select label={t('provider')} value={draft.main?.provider ?? ''} disabled={controlsDisabled} empty={t('configGroupsNoMain')}
+              choices={deriveRouteChoices(catalog, draft.main === undefined ? undefined : { provider: draft.main.provider }).providers}
+              onChange={provider => {
+                if (provider === '') { setMain(undefined); return }
+                const first = catalog.find(group => group.id === provider)?.models[0]
+                const routed = selectRouteModel(catalog, provider, first?.id ?? '')
+                setMain(routed.reasoningEffort === undefined ? { provider, model: routed.model } : { provider, model: routed.model, reasoningEffort: routed.reasoningEffort })
+              }} />
+            <Select label={t('model')} value={draft.main?.model ?? ''} disabled={controlsDisabled || draft.main === undefined} empty="—"
+              choices={deriveRouteChoices(catalog, draft.main === undefined ? undefined : { provider: draft.main.provider, model: draft.main.model }).models}
+              onChange={model => {
+                if (draft.main === undefined) return
+                const routed = selectRouteModel(catalog, draft.main.provider, model)
+                setMain(routed.reasoningEffort === undefined ? { provider: draft.main.provider, model } : { provider: draft.main.provider, model, reasoningEffort: routed.reasoningEffort })
+              }} />
+            <Select label={t('effort')} value={draft.main?.reasoningEffort ?? ''} disabled={controlsDisabled || draft.main === undefined} empty={t('providerDefault')}
+              choices={draft.main === undefined ? [] : effortsOf(catalog, draft.main.provider, draft.main.model, draft.main.reasoningEffort ?? '')}
+              onChange={effort => {
+                if (draft.main === undefined) return
+                setMain(effort === '' ? { provider: draft.main.provider, model: draft.main.model } : { provider: draft.main.provider, model: draft.main.model, reasoningEffort: effort })
+              }} />
+          </div>
+          <p className={css.hint}>{t('configGroupsRoutes')}</p>
+          {ROUTES.map(route => {
+            const provider = (draft.routes as Record<string, string | undefined>)[route.provider] ?? ''
+            const model = (draft.routes as Record<string, string | undefined>)[route.model] ?? ''
+            const effort = route.effort === undefined ? '' : ((draft.routes as Record<string, string | undefined>)[route.effort] ?? '')
+            const choices = deriveRouteChoices(catalog, provider === '' && model === '' ? undefined : { provider, model })
+            const on = provider !== '' && model !== ''
+            return <div key={route.provider} className={css.formGrid}>
+              <label className={css.field}><span className={css.fieldLabel}>{t(route.label)}</span>
+                <input type="checkbox" checked={on} disabled={controlsDisabled} onChange={event => {
+                  if (!event.target.checked) { setRoute(route.provider, ''); setRoute(route.model, ''); return }
+                  const first = head
+                  const seedProvider = catalog[0]?.id ?? ''
+                  setRoute(route.provider, seedProvider)
+                  setRoute(route.model, first?.id ?? '')
+                }} /></label>
+              <Select label={t('provider')} value={provider} disabled={controlsDisabled} empty="—" choices={choices.providers}
+                onChange={next => {
+                  const first = catalog.find(group => group.id === next)?.models[0]
+                  setRoute(route.provider, next)
+                  setRoute(route.model, first?.id ?? '')
+                }} />
+              <Select label={t('model')} value={model} disabled={controlsDisabled} empty="—" choices={choices.models}
+                onChange={next => { setRoute(route.model, next) }} />
+              {route.effort === undefined ? null : <Select label={t('effort')} value={effort} disabled={controlsDisabled || !on} empty={t('providerDefault')}
+                choices={effortsOf(catalog, provider, model, effort)} onChange={next => { setRoute(route.effort as RouteField, next) }} />}
+            </div>
+          })}
+          <div className={css.formGrid}>
+            <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsWindow')}</span>
+              <input className={css.textInput} inputMode="numeric" value={windowText} disabled={controlsDisabled} placeholder="min(主模型, 压缩模型)"
+                onChange={event => { setWindowText(event.target.value) }} /></label>
+            <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsOutput')}</span>
+              <input className={css.textInput} inputMode="numeric" value={outputText} disabled={controlsDisabled} placeholder="32K / 64K / 128K"
+                onChange={event => { setOutputText(event.target.value) }} /></label>
+          </div>
+          <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText)}</p>
+          <div className={css.cardFooter}>
+            {message === undefined ? null : <p className={cx(css.hint, css.message)}>{message}</p>}
+            <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={() => { void onSave(draft.groupId, undefined) }}>{t('configGroupsDelete')}</button>
+            <button type="button" className={cx(css.button, css.secondaryButton)} disabled={busy} onClick={() => { setSelectedId(undefined); setDraft(undefined) }}>{t('cancel')}</button>
+            <button type="button" className={cx(css.button, css.primaryButton)} disabled={controlsDisabled} onClick={commit}>{busy ? t('saving') : t('save')}</button>
+          </div>
+        </>}
+      </div>
+    </article>
+  </section>
+}

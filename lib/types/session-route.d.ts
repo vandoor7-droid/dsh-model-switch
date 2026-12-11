@@ -22,6 +22,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { Session } from '@deepseek-ai/dsh-session';
 import { type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
+import { type ConfigGroup, type SessionGroupState } from './config-group.js';
 /** Capabilities whose route can be derived per session. */
 export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision';
 /** A complete pinned route; either half missing means "follow the default". */
@@ -52,13 +53,23 @@ export interface RouteBearingSettings {
     readonly visionProvider?: string;
     readonly visionModel?: string;
     readonly providerGroups?: ProviderGroups;
-    /** Additional groups per provider. */
+    /**
+     * Additional groups per provider.
+     * @deprecated Frozen with the per-provider multi-group feature; nothing reads it.
+     */
     readonly providerGroupExtras?: ProviderGroupExtras;
-    /** Session → pinned group; absent means the provider's default group. */
+    /**
+     * Session → pinned group; absent means the provider's default group.
+     * @deprecated Frozen with the per-provider multi-group feature; nothing reads it.
+     */
     readonly sessionGroupPins?: Readonly<Record<string, {
         readonly provider: string;
         readonly groupId: string;
     }>>;
+    /** Global configuration groups; a group route or the session state selects one. */
+    readonly configGroups?: readonly ConfigGroup[];
+    /** Session → desired group; absent means the provider's default group. */
+    readonly sessionGroupState?: Readonly<Record<string, SessionGroupState>>;
 }
 /**
  * The deployment-wide route for one capability: the flat settings pair.
@@ -121,16 +132,19 @@ export declare function subagentRouteOf(settings: RouteBearingSettings | undefin
  */
 export declare function groupRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): CapabilityRoute | undefined;
 /**
- * The group a session actually runs for one provider.
+ * The group a session actually runs.
  *
- * A session that pinned a group resolves that group; everything else — a new
- * session, a session created before a switch, or a pin pointing at a group
- * that no longer exists — resolves the provider's default group. That is what
- * makes switching hot and session-local without a deployment-wide write.
+ * The session's provider decides it: a group route (`ms-<groupId>`) names its
+ * global group, and any real provider resolves that provider's single default
+ * group. The stored state only fills the two cases the provider cannot answer:
+ * a caller that knows the session but not its provider (the reviewer request
+ * carries only the session id), and a group that pins no main model at all —
+ * entering such a group swaps capability routes and leaves the main model
+ * where it is.
  * @param settings - live Model Switch settings.
- * @param provider - the session's provider.
- * @param sessionId - the session whose pin is read; absent means the default.
- * @returns the resolved group, or undefined when the provider has none.
+ * @param provider - the session's provider; blank means "not known".
+ * @param sessionId - the session whose stored state is read.
+ * @returns the resolved group, or undefined when nothing names one.
  */
 export declare function sessionGroupOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): ProviderGroupConfig | undefined;
 /**

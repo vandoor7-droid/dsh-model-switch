@@ -554,15 +554,17 @@ describe('PlanReviewCard', () => {
     expect(goalButton.props.disabled).toBe(false)
     await actClick(() => goalButton.props.onClick())
 
-    // The objective must carry the plan body. The earlier contract attached only
-    // a dsh-resource://plan/... address and left the body out; that protocol is
-    // served browser-side, so a goal created this way could not read its plan.
+    // The objective must NOT carry the plan body: the round driver injects it into
+    // every round, so a body is re-billed per round. This fixture injects no
+    // planEvent lookup, so the objective also falls back to the search
+    // instruction — the pointer the model can still follow.
     expect(goalCreate).toHaveBeenCalledOnce()
     const objective = (goalCreate.mock.calls[0]![1] as { objective: string }).objective
-    expect(objective).toContain('持续推进以下计划直到完成')
+    expect(objective).toContain('持续推进本次会话里已批准的计划直到完成。')
+    expect(objective).toContain('session_event_search')
+    // The address survives only as a human-facing cross-reference.
     expect(objective).toContain('dsh-resource://plan-review/session-1/plan-1')
-    const shell = ['持续推进以下计划直到完成。计划正文如下，无需读取任何外部地址：', '', '', '', '（交叉参考：dsh-resource://plan-review/session-1/plan-1）'].join('\n')
-    expect(objective.length).toBeGreaterThan(shell.length)
+    expect(objective).not.toContain('# Plan')
     expect(goalCreate.mock.calls[0]![0]).toBe('session-1')
     expect(answer).toHaveBeenCalledOnce()
     // The goal is armed first: an approved Plan with no goal would leave the

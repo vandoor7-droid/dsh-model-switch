@@ -3,6 +3,7 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { type CapabilityRouteView, type MemoryRouteView, type ModelSwitchSettingsView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js';
 import { type ProviderGroupConfig } from '../provider-group.js';
+import { type ConfigGroup } from '../config-group.js';
 import type { RuntimeCapabilities } from '../runtime-capabilities.js';
 import type { ModelSwitchLocaleKey } from './locales.js';
 import { type SettingsCatalogPayload } from './main-row-controller.js';
@@ -20,8 +21,11 @@ export interface ModelSwitchSettingsFace {
     };
     capabilities: RuntimeCapabilities;
     /**
+  
      * Apply one row's changes as a SINGLE revision-fenced write, so a refused
+  
      * write can never leave a half-written provider/model pair behind.
+  
      */
     saveSubagent: (ops: readonly ConfigViewOp<SubagentSettingsView>[]) => Promise<void>;
     saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>;
@@ -37,9 +41,12 @@ export interface ModelSwitchSettingsFace {
         rows: readonly ToolCatalogRow[];
         status?: ReviewStatusView;
     }>;
-    /** Replace or remove (undefined) one provider's saved capability group. */
-    /** Write one group; a blank `groupId` edits the provider's default group. */
-    saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined, groupId?: string, label?: string) => Promise<void>;
+    /** Replace or remove (undefined) one provider's default capability group. */
+    saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined) => Promise<void>;
+    /** Replace or remove (undefined) one global configuration group. */
+    saveConfigGroup: (groupId: string, group: ConfigGroup | undefined) => Promise<void>;
+    /** Flip the global-groups switch. */
+    setConfigGroupsEnabled: (enabled: boolean) => Promise<void>;
     loadCatalog: () => Promise<SettingsCatalogPayload>;
     /** Host capabilities long-poll; absent in legacy faces, which keep the static-capabilities path. */
     subscribeProviderOrder?: (listener: () => void) => () => void;

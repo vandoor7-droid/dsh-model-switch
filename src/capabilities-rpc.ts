@@ -10,9 +10,13 @@ import { subagentDiscoveryHintStatus } from './subagent-runtime.js'
 import { reviewTimeoutStatus } from './review-timeout.js'
 import { primeMemoryCompatStatus } from './prime-memory-compat.js'
 import { visionRouterCompatStatus } from './vision-router-compat.js'
-import { answerGroupView } from './group-rpc.js'
+import { answerConfigGroupView } from './config-group-view.js'
+import { answerSwitchGroup, type GroupApplyResult } from './session-group-apply.js'
+import type { GroupProviderRuntime } from './twin-adapter.js'
+import { resolvePlanEvent } from './plan-doc.js'
+import type { PlanEventPointer } from './plan-pointer.js'
 import type { ModelSwitchSettings } from './host-settings.js'
-import type { GroupSwitchView } from './group-switch.js'
+import type { GroupSwitchView } from './config-group-view.js'
 
 /** Live reviewer counters surfaced next to the allowlist editor. */
 export interface ReviewStatus {
@@ -116,6 +120,10 @@ export function capabilitiesRpc(
   status: () => ReviewStatus = () => ({ held: false, allowedCalls: 0, skippedReadOnly: 0 }),
   /** Group-switcher reads; absent leaves the endpoint unavailable. */
   groups?: (payload: unknown) => Promise<GroupSwitchView>,
+  /** Applies a session's stored group to its live agent; absent leaves the endpoint unavailable. */
+  switchGroup?: (payload: unknown) => Promise<GroupApplyResult>,
+  /** Plan-document pointer lookups; absent leaves the endpoint unavailable. */
+  planEvent?: (payload: unknown) => Promise<PlanEventPointer>,
 ): ConnectionRpcHandler {
   let revision = 0
   let previous: string | undefined
@@ -140,6 +148,14 @@ export function capabilitiesRpc(
       if (groups === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Group switching is unavailable in this Host' } }
       return { ok: true, value: await groups(payload) }
     }
+    if (endpoint === 'switch-group') {
+      if (switchGroup === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Group switching is unavailable in this Host' } }
+      return { ok: true, value: await switchGroup(payload) }
+    }
+    if (endpoint === 'plan-event') {
+      if (planEvent === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Plan documents are unavailable in this Host' } }
+      return { ok: true, value: await planEvent(payload) }
+    }
     if (endpoint !== 'capabilities') return { ok: false, error: { details: {}, code: 'unknown-endpoint', message: 'Unknown Model Switch endpoint' } }
     if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).some(key => key !== 'revision')) return { ok: false, error: { details: {}, code: 'invalid-request', message: 'Expected optional revision' } }
     const requested = (payload as { revision?: unknown }).revision
@@ -157,7 +173,12 @@ export function capabilitiesRpc(
   }
 }
 
-export function installCapabilitiesRpc(ctx: Context, registry: ModelSwitchAdapterRegistry, snapshot: () => RuntimeCapabilities): void {
+export function installCapabilitiesRpc(
+  ctx: Context,
+  registry: ModelSwitchAdapterRegistry,
+  snapshot: () => RuntimeCapabilities,
+  groupProviders: GroupProviderRuntime,
+): void {
   ctx.inject(['connection'], scope => scope.effect(() => {
     const lifetime = new AbortController()
     const handler = capabilitiesRpc(
@@ -194,9 +215,14 @@ export function installCapabilitiesRpc(ctx: Context, registry: ModelSwitchAdapte
           toolWrapped: subagentDiscoveryHintStatus.toolWrapped,
         },
       }),
-      // Read-only: the client writes the pin through its own revision-fenced
-      // settings form, so this side never mutates anything.
-      payload => answerGroupView(ctx, currentSettings(ctx), payload),
+      // Read-only: the client writes the session's group state through its own
+      // revision-fenced settings form, so this side never mutates settings.
+      payload => answerConfigGroupView(ctx, currentSettings(ctx), groupProviders, payload),
+      // Applies that stored state to the live agent; settings stay client-owned.
+      payload => answerSwitchGroup(ctx, currentSettings(ctx), groupProviders, payload),
+      // Also read-only: it asks the session log where the reviewed plan was
+      // logged, so the goal objective can point at a read the model can perform.
+      payload => resolvePlanEvent(ctx, payload),
     )
 
 /** Live Model Switch settings, when the host service is reachable. */

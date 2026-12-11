@@ -1,41 +1,134 @@
 import { describe, expect, it } from 'vitest'
-import { applyNarrowing, narrowContextWindow } from '../src/context-window-sync.js'
+import {
+  applyNarrowing,
+  DEFAULT_ENGINE_POLICY,
+  narrowContextWindow,
+  resolveEnginePolicy,
+} from '../src/context-window-sync.js'
+
+/** A policy with no headroom, so plain window math is visible per test. */
+const bare = { headroomTokens: 0, thresholdRatio: 0.8, retainRatio: 0.16 } as const
 
 describe('narrowContextWindow', () => {
-  it('takes the smaller of the two windows', () => {
-    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 128_000 }, 0))
-      .toEqual({ kind: 'narrowed', contextWindow: 128_000 })
-    expect(narrowContextWindow({ contextWindow: 64_000 }, { contextWindow: 200_000 }, 0))
+  it('takes the smaller window and reports the engine threshold with it', () => {
+    // 128 000 candidate, no reservation: threshold = min(128000*0.8, 128000) = 102 400.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 128_000 }, bare))
+      .toEqual({ kind: 'narrowed', contextWindow: 128_000, thresholdTokens: 102_400 })
+    expect(narrowContextWindow({ contextWindow: 64_000 }, { contextWindow: 200_000 }, bare))
       .toEqual({ kind: 'kept', reason: 'not-smaller' })
   })
 
   it('never narrows when either side has no capacity', () => {
     // The official engine raises its own TargetPressureConfigError for a missing
     // capacity; inventing a number here would hide that contract.
-    expect(narrowContextWindow(undefined, { contextWindow: 128_000 }, 0)).toEqual({ kind: 'kept', reason: 'no-main-capacity' })
-    expect(narrowContextWindow({ contextWindow: 200_000 }, undefined, 0)).toEqual({ kind: 'kept', reason: 'no-compact-capacity' })
+    expect(narrowContextWindow(undefined, { contextWindow: 128_000 }, bare)).toEqual({ kind: 'kept', reason: 'no-main-capacity' })
+    expect(narrowContextWindow({ contextWindow: 200_000 }, undefined, bare)).toEqual({ kind: 'kept', reason: 'no-compact-capacity' })
   })
 
   it('refuses a capacity that is not a positive integer', () => {
-    expect(narrowContextWindow({ contextWindow: 0 }, { contextWindow: 100 }, 0)).toEqual({ kind: 'kept', reason: 'no-main-capacity' })
-    expect(narrowContextWindow({ contextWindow: 200 }, { contextWindow: -5 }, 0)).toEqual({ kind: 'kept', reason: 'no-compact-capacity' })
-    expect(narrowContextWindow({ contextWindow: 200 }, { contextWindow: 1.5 }, 0)).toEqual({ kind: 'kept', reason: 'no-compact-capacity' })
+    expect(narrowContextWindow({ contextWindow: 0 }, { contextWindow: 100 }, bare)).toEqual({ kind: 'kept', reason: 'no-main-capacity' })
+    expect(narrowContextWindow({ contextWindow: 200 }, { contextWindow: -5 }, bare)).toEqual({ kind: 'kept', reason: 'no-compact-capacity' })
+    expect(narrowContextWindow({ contextWindow: 200 }, { contextWindow: 1.5 }, bare)).toEqual({ kind: 'kept', reason: 'no-compact-capacity' })
+  })
+
+  it('reserves the MAIN route output, never the summarization model cap', () => {
+    // resolveCompactSpec gets reservedCompletionTokens from the priced request
+    // header / the priced model's defaultMaxTokens. The compact side's own cap
+    // must not enter the arithmetic in either direction.
+    // Regression (lab, 0.6.3): main 500k reserving 128k + a 128k compaction
+    // model left the engine with a zero message budget at the narrowed window;
+    // it threw TargetPressureConfigError every step and auto-compaction died
+    // silently, while the OLD guard (compact-side 16k reservation) narrowed.
+    expect(narrowContextWindow(
+      { contextWindow: 500_000, reservedCompletionTokens: 128_000 },
+      { contextWindow: 128_000, reservedCompletionTokens: 16_000 },
+      DEFAULT_ENGINE_POLICY,
+    )).toEqual({ kind: 'kept', reason: 'no-message-budget' })
+    // A compact reservation larger than its window changes nothing now.
+    expect(narrowContextWindow(
+      { contextWindow: 500_000 },
+      { contextWindow: 128_000, reservedCompletionTokens: 999_999 },
+      bare,
+    )).toEqual({ kind: 'narrowed', contextWindow: 128_000, thresholdTokens: 102_400 })
   })
 
   it('refuses a narrowing that would leave no message or pressure budget', () => {
-    // resolveCompactSpec throws on both, so a silent configuration failure is
-    // worse than leaving the adapter's own window in place.
-    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 1_000, reservedCompletionTokens: 4_000 }, 0))
+    expect(narrowContextWindow({ contextWindow: 200_000, reservedCompletionTokens: 130_000 }, { contextWindow: 128_000 }, bare))
       .toEqual({ kind: 'kept', reason: 'no-message-budget' })
-    // 65 000 - 65 536 headroom leaves nothing for pressure at all.
-    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 65_000 }, 65_536))
+    // 65 000 candidate - 65 536 headroom leaves no pressure budget at all.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 65_000 }, DEFAULT_ENGINE_POLICY))
       .toEqual({ kind: 'kept', reason: 'no-pressure-budget' })
   })
 
-  it('narrows when the smaller window still leaves both budgets positive', () => {
-    // 128 000 - 65 536 headroom still leaves a positive pressure budget.
-    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 128_000 }, 65_536))
-      .toEqual({ kind: 'narrowed', contextWindow: 128_000 })
+  it('caps the threshold by the pressure budget when the ratio would exceed it', () => {
+    // 128 000 - 65 536 = 62 464 pressure; 128000*0.8 = 102 400; min is the former.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 128_000 }, DEFAULT_ENGINE_POLICY))
+      .toEqual({ kind: 'narrowed', contextWindow: 128_000, thresholdTokens: 62_464 })
+  })
+
+  it('refuses a retention that would meet or exceed the threshold', () => {
+    // resolveCompactSpec also throws when retainTokens >= thresholdTokens.
+    // Candidate 64 000: message 64 000, pressure 64 000, threshold 51 200.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 64_000 }, { ...bare, retainTokens: 51_200 }))
+      .toEqual({ kind: 'kept', reason: 'retention-exceeds-threshold' })
+    // retainRatio 0.9 of a 64 000 message budget = 57 600 >= 51 200.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 64_000 }, { ...bare, retainRatio: 0.9 }))
+      .toEqual({ kind: 'kept', reason: 'retention-exceeds-threshold' })
+    // An explicit retainTokens wins over the ratio form (resolveRetention).
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 64_000 }, { headroomTokens: 0, thresholdRatio: 0.8, retainRatio: 0.9, retainTokens: 100 }))
+      .toEqual({ kind: 'narrowed', contextWindow: 64_000, thresholdTokens: 51_200 })
+  })
+
+  it('keeps a degenerate threshold out entirely', () => {
+    // thresholdRatio so small the threshold would floor to 0: nothing can be
+    // retained under it, and the engine's own ratio guard rejects 0 anyway.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 1 }, { headroomTokens: 0, thresholdRatio: 0.01, retainRatio: 0 }))
+      .toEqual({ kind: 'kept', reason: 'no-pressure-budget' })
+  })
+})
+
+describe('resolveEnginePolicy', () => {
+  it('answers the package defaults for an absent or empty config', () => {
+    expect(resolveEnginePolicy(undefined, 'p', 'm')).toEqual(DEFAULT_ENGINE_POLICY)
+    expect(resolveEnginePolicy({}, 'p', 'm')).toEqual(DEFAULT_ENGINE_POLICY)
+  })
+
+  it('layers the exact modelPolicies entry over the row defaults', () => {
+    const config = {
+      headroomTokens: 1000,
+      thresholdRatio: 0.5,
+      modelPolicies: [
+        { provider: 'other', model: 'x', headroomTokens: 999 },
+        { provider: 'p', model: 'm', headroomTokens: 0, retainTokens: 12 },
+      ],
+    }
+    expect(resolveEnginePolicy(config, 'p', 'm')).toEqual({ headroomTokens: 0, thresholdRatio: 0.5, retainTokens: 12 })
+    // A non-matching target keeps the row defaults, not another entry's override.
+    expect(resolveEnginePolicy(config, 'p', 'nothere')).toEqual({ headroomTokens: 1000, thresholdRatio: 0.5, retainRatio: 0.16 })
+  })
+
+  it('prefers retainTokens over retainRatio like resolveRetention', () => {
+    expect(resolveEnginePolicy({ retainRatio: 0.3, retainTokens: 7 }, 'p', 'm'))
+      .toEqual({ headroomTokens: 65_536, thresholdRatio: 0.8, retainTokens: 7 })
+    // The override side wins when either half is present.
+    expect(resolveEnginePolicy({ retainRatio: 0.3, modelPolicies: [{ provider: 'p', model: 'm', retainRatio: 0.1 }] }, 'p', 'm').retainRatio)
+      .toBe(0.1)
+  })
+
+  it('falls back to defaults for malformed values instead of poisoning the math', () => {
+    const config = {
+      headroomTokens: -5,
+      thresholdRatio: 'nope',
+      retainRatio: Number.NaN,
+      modelPolicies: [null, { provider: 'p', model: 'm', headroomTokens: Number.POSITIVE_INFINITY, retainTokens: -1 }],
+    }
+    // Malformed override values drop to the (also malformed) row values, which
+    // in turn drop to the package defaults.
+    expect(resolveEnginePolicy(config as never, 'p', 'm')).toEqual(DEFAULT_ENGINE_POLICY)
+  })
+
+  it('tolerates a non-array modelPolicies payload', () => {
+    expect(resolveEnginePolicy({ modelPolicies: 'broken' } as never, 'p', 'm')).toEqual(DEFAULT_ENGINE_POLICY)
   })
 })
 
@@ -47,7 +140,7 @@ describe('applyNarrowing', () => {
 
   it('rewrites only the context window and leaves every other field alone', () => {
     const info = { provider: 'p', id: 'm', name: 'M', context: { contextWindow: 200_000 }, defaultMaxTokens: 8192 }
-    const narrowed = applyNarrowing(info, { kind: 'narrowed', contextWindow: 128_000 })
+    const narrowed = applyNarrowing(info, { kind: 'narrowed', contextWindow: 128_000, thresholdTokens: 102_400 })
     expect(narrowed).toEqual({ ...info, context: { contextWindow: 128_000 } })
     expect(narrowed.defaultMaxTokens).toBe(8192)
     // The adapter's object is never mutated.

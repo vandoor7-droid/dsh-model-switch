@@ -3,23 +3,45 @@ import {
   setPlanAsGoal,
   goalObjectiveFor,
   planDocumentAddress,
-  GOAL_PLAN_BODY_LIMIT,
+  planTitleOf,
+  GOAL_OBJECTIVE_LIMIT,
+  PLAN_TITLE_LIMIT,
   type GoalRef,
   type GoalRemote,
   type GoalRemoteResult,
   type GoalView,
 } from '../../src/picker/plan-goal.ts'
+import type { PlanEventPointer } from '../../src/plan-pointer.ts'
 
 const SESSION = 'session-1'
 const PLAN = '  # Ship it\n\n1. build  '
 const REF: GoalRef = { id: 'goal-1', revision: 3 }
 const VIEW: GoalView = { id: 'goal-1', revision: 3, phase: 'active', activation: 'armed' }
 const DOC_REF = { requestKey: 'plan-1' } as const
-/** New contract: the objective carries the plan body, not only a browser-only address. */
-function objectiveFor(address: string): string {
-  return ['持续推进以下计划直到完成。计划正文如下，无需读取任何外部地址：', '', PLAN.trim(), '', `（交叉参考：${address}）`].join('\n')
+/** A pointer the Host proved readable, with the seq it resolved. */
+const POINTER: PlanEventPointer = { readable: true, seq: 42 }
+
+/** A pointer the Host could not resolve, so the objective names a search instead. */
+const NO_POINTER: PlanEventPointer = { readable: false }
+
+/** The plan's title: first line, markdown decoration removed. */
+const TITLE = 'Ship it'
+
+/**
+ * New contract: a bounded objective that names the plan and points at its logged
+ * call. The body never rides on the objective, because the round driver injects it
+ * into every round.
+ */
+function objectiveFor(address: string, seq: number): string {
+  return [
+    '持续推进本次会话里已批准的计划直到完成。',
+    '',
+    `计划标题：${TITLE}`,
+    `读取完整计划：session_event_read(session_id="${SESSION}", seq=${seq})`,
+    `（文档地址，仅供人工交叉参考：${address}）`,
+  ].join('\n')
 }
-const OBJECTIVE = objectiveFor('dsh-resource://plan-review/session-1/plan-1')
+const OBJECTIVE = objectiveFor('dsh-resource://plan-review/session-1/plan-1', POINTER.seq!)
 
 const ok = <T,>(value: T): GoalRemoteResult<T> => ({ ok: true, value })
 const refuse = (code: string, message = `${code} detail`): GoalRemoteResult<never> => ({ ok: false, error: { code, message } })
@@ -44,18 +66,22 @@ function bench(options: {
 }
 
 describe('setPlanAsGoal', () => {
-  it('creates the goal with an objective that carries the plan body itself', async () => {
+  it('creates the goal with a bounded objective that points at the logged call', async () => {
     const { remote, create, get, clear } = bench()
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'created' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'created' })
 
     expect(create).toHaveBeenCalledExactlyOnceWith(SESSION, { objective: OBJECTIVE })
-    // The body must ride on the objective. The previous contract attached only a
-    // dsh-resource://plan/... address and assumed the round driver resolved it,
-    // but that protocol is served browser-side, so the model could not read the
-    // plan at all.
-    expect((create.mock.calls[0]![1] as { objective: string }).objective).toContain('# Ship it')
-    expect((create.mock.calls[0]![1] as { objective: string }).objective).toContain('1. build')
+    const objective = (create.mock.calls[0]![1] as { objective: string }).objective
+    // The body must NOT ride on the objective: the round driver injects it into
+    // every round, so a long plan is re-billed per round and eventually hits a
+    // model-side length limit. That shape was rejected once before.
+    expect(objective).not.toContain('# Ship it')
+    expect(objective).not.toContain('1. build')
+    // What it carries instead: the title and a pointer the model can act on.
+    expect(objective).toContain(`计划标题：${TITLE}`)
+    expect(objective).toContain('session_event_read')
+    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
     expect(get).not.toHaveBeenCalled()
     expect(clear).not.toHaveBeenCalled()
   })
@@ -63,10 +89,10 @@ describe('setPlanAsGoal', () => {
   it('points at the durable plan address when the review carries a logged call id', async () => {
     const { remote, create } = bench()
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, { callId: 'call/ 1', requestKey: 'plan-1' })).resolves.toEqual({ kind: 'created' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, { callId: 'call/ 1', requestKey: 'plan-1' }, POINTER)).resolves.toEqual({ kind: 'created' })
 
     expect(create).toHaveBeenCalledExactlyOnceWith(SESSION, {
-      objective: objectiveFor('dsh-resource://plan/session-1/call%2F%201'),
+      objective: objectiveFor('dsh-resource://plan/session-1/call%2F%201', POINTER.seq!),
     })
   })
 
@@ -75,7 +101,7 @@ describe('setPlanAsGoal', () => {
       create: [refuse('GOAL_ALREADY_EXISTS'), ok({ ref: { id: 'goal-2', revision: 1 } })],
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
 
     expect(get).toHaveBeenCalledExactlyOnceWith(SESSION)
     expect(clear).toHaveBeenCalledExactlyOnceWith(SESSION, { id: 'goal-1', revision: 3 })
@@ -92,7 +118,7 @@ describe('setPlanAsGoal', () => {
       get: ok({ id: 'goal-9', revision: 42, phase: 'paused', activation: 'disarmed' }),
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
 
     expect(clear).toHaveBeenCalledWith(SESSION, { id: 'goal-9', revision: 42 })
   })
@@ -102,7 +128,7 @@ describe('setPlanAsGoal', () => {
     async (code) => {
       const { remote, create, get, clear } = bench({ create: [refuse(code, 'create refused')] })
 
-      await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'failed', code, message: 'create refused' })
+      await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'failed', code, message: 'create refused' })
 
       expect(create).toHaveBeenCalledOnce()
       expect(get).not.toHaveBeenCalled()
@@ -113,7 +139,7 @@ describe('setPlanAsGoal', () => {
   it('reports an unreadable current goal', async () => {
     const { remote, clear } = bench({ create: [refuse('GOAL_ALREADY_EXISTS'), ok({ ref: REF })], get: refuse('GOAL_AGENT_NOT_LIVE', 'agent is gone') })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'failed', code: 'GOAL_AGENT_NOT_LIVE', message: 'agent is gone' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'failed', code: 'GOAL_AGENT_NOT_LIVE', message: 'agent is gone' })
 
     expect(clear).not.toHaveBeenCalled()
   })
@@ -124,7 +150,7 @@ describe('setPlanAsGoal', () => {
       clear: refuse('GOAL_STALE_REVISION', 'someone else edited'),
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'failed', code: 'GOAL_STALE_REVISION', message: 'someone else edited' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'failed', code: 'GOAL_STALE_REVISION', message: 'someone else edited' })
 
     expect(create).toHaveBeenCalledOnce()
   })
@@ -132,20 +158,20 @@ describe('setPlanAsGoal', () => {
   it('reports the second create refusing after a successful clear', async () => {
     const { remote, create } = bench({ create: [refuse('GOAL_ALREADY_EXISTS'), refuse('GOAL_INVALID_OBJECTIVE', 'untrimmed')] })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'failed', code: 'GOAL_INVALID_OBJECTIVE', message: 'untrimmed' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'failed', code: 'GOAL_INVALID_OBJECTIVE', message: 'untrimmed' })
   })
 
   it('falls back to its own wording when the Host sends a blank message', async () => {
     const { remote } = bench({ create: [refuse('GOAL_INVALID_TRANSISION', '   ')] })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF))
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER))
       .resolves.toEqual({ kind: 'failed', code: 'GOAL_INVALID_TRANSISION', message: 'the goal could not be created' })
   })
 
   it('reports an unsupported deployment before any call', async () => {
     const create = vi.fn()
 
-    await expect(setPlanAsGoal(undefined, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'unsupported' })
+    await expect(setPlanAsGoal(undefined, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'unsupported' })
 
     expect(create).not.toHaveBeenCalled()
   })
@@ -153,7 +179,7 @@ describe('setPlanAsGoal', () => {
   it('refuses an empty plan locally with the Host objective code', async () => {
     const { remote, create } = bench()
 
-    await expect(setPlanAsGoal(remote, SESSION, '   \n ', DOC_REF))
+    await expect(setPlanAsGoal(remote, SESSION, '   \n ', DOC_REF, POINTER))
       .resolves.toEqual({ kind: 'failed', code: 'GOAL_INVALID_OBJECTIVE', message: 'goal objective must be a non-empty string' })
 
     expect(create).not.toHaveBeenCalled()
@@ -171,7 +197,7 @@ describe('setPlanAsGoal', () => {
       get: ok({ id: 'goal-1', revision: 7, phase: 'paused', activation: 'disarmed' }),
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
 
     expect(clear).toHaveBeenCalledExactlyOnceWith(SESSION, { id: 'goal-1', revision: 7 })
     expect(create).toHaveBeenCalledTimes(2)
@@ -183,7 +209,7 @@ describe('setPlanAsGoal', () => {
       get: ok({ id: 'goal-1', revision: 4, phase: 'blocked', activation: 'disarmed' }),
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
 
     expect(clear).toHaveBeenCalledWith(SESSION, { id: 'goal-1', revision: 4 })
   })
@@ -193,7 +219,7 @@ describe('setPlanAsGoal', () => {
       create: [refuse('gateway/internal', 'goal "goal-1" owner agent is not live')],
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({
       kind: 'failed',
       message: 'goal "goal-1" owner agent is not live',
     })
@@ -210,7 +236,7 @@ describe('setPlanAsGoal', () => {
       clear: vi.fn() as unknown as GoalRemote['clear'],
     }
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({
       kind: 'failed',
       message: 'connection lost',
     })
@@ -224,7 +250,7 @@ describe('setPlanAsGoal', () => {
       clear: clear as unknown as GoalRemote['clear'],
     }
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'failed', message: 'read exploded' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'failed', message: 'read exploded' })
 
     expect(clear).not.toHaveBeenCalled()
   })
@@ -237,27 +263,86 @@ describe('setPlanAsGoal', () => {
       clear: (async () => { throw new Error('clear exploded') }) as unknown as GoalRemote['clear'],
     }
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF)).resolves.toEqual({ kind: 'failed', message: 'clear exploded' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'failed', message: 'clear exploded' })
 
     expect(create).toHaveBeenCalledOnce()
   })
 
-  // Regression for the reported defect: a goal created from an address alone
-  // was unreadable, because dsh-resource://plan/... is served by the browser
-  // resource provider and no host tool resolves it.
-  it('never returns an objective whose only plan reference is the resource address', () => {
-    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN)
-    expect(objective).not.toBe(`持续推进当前plan直到完成（plan 文档：${planDocumentAddress(SESSION, DOC_REF)}）`)
-    expect(objective).toContain(PLAN.trim())
-    // The address survives as a human-facing cross-reference.
+  // The body-in-objective shape was rejected once before: the round driver
+  // re-injects the objective into every round, so a long plan is re-billed each
+  // round and eventually hits a model-side length limit.
+  it('never carries the plan body, and bounds the objective', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, POINTER)
+    expect(objective).not.toContain('# Ship it')
+    expect(objective).not.toContain('1. build')
+    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
+    // The address survives only as a human-facing cross-reference.
     expect(objective).toContain(planDocumentAddress(SESSION, DOC_REF))
   })
 
-  it('clips an over-long plan body and points at the logged call instead', () => {
-    const huge = `# Huge\n\n${'x'.repeat(GOAL_PLAN_BODY_LIMIT + 500)}`
-    const objective = goalObjectiveFor(SESSION, DOC_REF, huge)
-    expect(objective.length).toBeLessThan(huge.length)
-    expect(objective).toContain('exit_plan_mode')
-    expect(objective).toContain('# Huge')
+  it('names the exact read the model should perform when the Host resolved a seq', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, POINTER)
+    expect(objective).toContain(`读取完整计划：session_event_read(session_id="${SESSION}", seq=${POINTER.seq})`)
+    expect(objective).not.toContain('session_event_search')
+    // The single-step shape stays a single line, not a numbered list.
+    expect(objective).not.toContain('两步')
+  })
+
+  // The official session-search bundle isolates `sessionQuery` in its own group,
+  // so our resolver cannot see the seq there: the two-step instruction is the
+  // NORMAL path on such a deployment, not a degraded one. It must name both
+  // calls, because "search for it" alone leaves the model without the read.
+  it('names both steps when the Host could not resolve a seq', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, NO_POINTER)
+    expect(objective).toContain('读取完整计划（两步）：')
+    expect(objective).toContain(`session_event_search(session_id="${SESSION}", query="exit_plan_mode")`)
+    expect(objective).toContain('记下它的 seq')
+    expect(objective).toContain(`session_event_read(session_id="${SESSION}", seq=<第 1 步得到的 seq>)`)
+    expect(objective).toContain('读取计划全文')
+    // Still bounded and still bodyless: the round driver re-injects it.
+    expect(objective).not.toContain('# Ship it')
+    expect(objective).not.toContain('1. build')
+    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
+  })
+
+  it('takes the two-step path when a pointer is readable but carries no seq', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, { readable: true })
+    expect(objective).toContain('读取完整计划（两步）：')
+    expect(objective).toContain('seq=<第 1 步得到的 seq>')
+  })
+
+  it('stays within the objective budget on the two-step path with a maximal title', () => {
+    const huge = `# ${'x'.repeat(PLAN_TITLE_LIMIT)}`
+    const objective = goalObjectiveFor(SESSION, DOC_REF, huge, NO_POINTER)
+    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
+    // The read instruction survives intact: no runtime truncation.
+    expect(objective).toContain(`session_event_read(session_id="${SESSION}", seq=<第 1 步得到的 seq>)`)
+  })
+
+  it('stays within the objective budget even with a maximal title', () => {
+    // The title is the only variable part of any length, so a plan whose title
+    // hits PLAN_TITLE_LIMIT is the worst case the cap has to hold for.
+    const huge = `# ${'x'.repeat(PLAN_TITLE_LIMIT)}`
+    const objective = goalObjectiveFor(SESSION, DOC_REF, huge, POINTER)
+    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
+    // The read instruction must survive intact: clipping it would leave the
+    // model without anything it can act on.
+    expect(objective).toContain(`session_event_read(session_id="${SESSION}", seq=${POINTER.seq})`)
+  })
+})
+
+describe('planTitleOf', () => {
+  it('uses the first non-blank line and strips markdown decoration', () => {
+    expect(planTitleOf(PLAN)).toBe(TITLE)
+    expect(planTitleOf('\n\n## Ship it now\n\nbody')).toBe('Ship it now')
+    expect(planTitleOf('* **bold** title')).toBe('bold title')
+  })
+
+  it('answers nothing when the plan has no text at all', () => {
+    expect(planTitleOf('   \n\n  ')).toBe('')
+  })
+
+  it('clips a very long first line', () => {
+    expect(planTitleOf('y'.repeat(PLAN_TITLE_LIMIT + 40))).toHaveLength(PLAN_TITLE_LIMIT)
   })
 })

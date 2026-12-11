@@ -2,11 +2,14 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader';
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic';
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
-import { type RouteCapacity } from './context-window-sync.js';
+import { type RouteBearingSettings } from './session-route.js';
+import { type EnginePressurePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js';
 /** Cordis plugin identity; matches the cordis.patch.yml insert row id. */
 export declare const name = "model-switch-compaction";
 /** The loader is awaited at row activation; settings and the official row are still read structurally so stock compaction survives a disabled Model Switch row. */
 export declare const inject: string[];
+type EngineModule = typeof import('@deepseek-ai/dsh-compaction-basic');
+type EngineClass = EngineModule['default'];
 /**
  * Both identifiers trimmed and non-empty; undefined means "official default".
  *
@@ -47,6 +50,32 @@ export declare function compactionRouteOf(settings: {
     readonly compactProvider?: string;
     readonly compactModel?: string;
 } | undefined): CompactionRoute | undefined;
+/**
+ * The session id one engine call belongs to.
+ * @param agent - the agent the engine was handed.
+ * @returns the id, or undefined when the Host exposes no usable one.
+ */
+export declare function sessionIdOfAgent(agent: unknown): string | undefined;
+/**
+ * The compaction pair one provider resolves to inside the bound session.
+ *
+ * This is the same group → flat default layering every capability route uses;
+ * what the binding adds is the `sessionId` that makes a pinned group win.
+ * @param settings - live Model Switch settings.
+ * @param provider - the route the engine is pricing.
+ * @returns the pair the group names, or undefined when it pins none.
+ */
+export declare function boundCompactionRoute(settings: RouteBearingSettings | undefined, provider: string): CompactionRoute | undefined;
+/**
+ * Wrap the official engine class so every `compactIfNeeded` call carries its session.
+ *
+ * A Host that renames or drops that entry leaves the official class untouched:
+ * the narrowing then falls back to the provider's default group instead of
+ * failing, which is exactly the pre-binding behaviour.
+ * @param base - the official engine class.
+ * @returns the wrapped class, or `base` when the entry is not overridable.
+ */
+export declare function sessionBoundEngine(base: EngineClass): EngineClass;
 /**
  * Merge the resolved route over the official row's own config.
  * @param forwarded - config the official compaction-basic row was configured with.
@@ -99,10 +128,16 @@ export declare function resolveSessionCompactionRoute(ctx: Context, sessionId: s
 export interface WindowNarrowing {
     /** Whether the user enabled the feature at all. */
     readonly enabled: boolean;
-    /** The group's compaction-model capacity for one provider, when resolvable. */
+    /** The pinned group's compaction-model capacity for the priced provider, when resolvable. */
     readonly compactCapacity: (provider: string) => RouteCapacity | undefined;
-    /** Headroom the engine will subtract from the message budget. */
-    readonly headroomTokens: number;
+    /** The merged engine policy the engine will price this exact route with. */
+    readonly policyFor: (provider: string, model: string) => EnginePressurePolicy;
+    /**
+     * The exact output reservation the engine will apply to this route: the
+     * bounded session's own `header.config.maxTokens`, falling back to the
+     * adapter default the caller already read.
+     */
+    readonly reservedFor: (provider: string, model: string) => number | undefined;
 }
 export declare function compactionLlm<T extends CompactionLlm>(real: T, resolve: (sessionId: string) => CompactionRoute | undefined, onError?: (cause: unknown) => void, narrowing?: WindowNarrowing): T;
 /**
@@ -114,7 +149,7 @@ export declare function compactionLlm<T extends CompactionLlm>(real: T, resolve:
  * @param ctx - this row's context.
  * @returns A context shadowing `llm` when available, else `ctx`.
  */
-export declare function compactionScope(ctx: Context): Context;
+export declare function compactionScope(ctx: Context, config?: PolicyBearingConfig): Context;
 /**
  * Whether the compaction capability is actually served from this context.
  *
@@ -142,3 +177,4 @@ export declare function engineActive(ctx: Context): boolean;
  * @param ctx - this row's context.
  */
 export declare function apply(ctx: Context): Promise<void>;
+export {};

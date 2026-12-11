@@ -6,6 +6,8 @@ import { RUNTIME_CAPABILITIES } from './runtime-capabilities.js'
 import { autoReviewStatus } from './auto-review.js'
 import { ModelSwitchAdapterRegistry } from './adapter-registry.js'
 import { installCapabilitiesRpc } from './capabilities-rpc.js'
+import { installGroupProviders } from './twin-adapter.js'
+import { installSessionGroupApply } from './session-group-apply.js'
 import { allowDshRuntime } from './compatibility.js'
 import { bridgeAgentPresets } from './preset-sync.js'
 
@@ -42,7 +44,11 @@ export class ModelSwitchRuntime extends Service {
         'Model Switch: disable automatic settings form',
       ))
       if (!allowDshRuntime(ctx.logger, 'dsh-model-switch', ['@deepseek-ai/dsh-agent'])) return
-      installCapabilitiesRpc(ctx, this.adapters, () => this.capabilities)
+      // Group routes first: the RPC reports their live state, and the apply
+      // listeners need the registry to know which groups can be entered.
+      const groupProviders = installGroupProviders(ctx, () => this.currentSettings())
+      installSessionGroupApply(ctx, () => this.currentSettings(), groupProviders)
+      installCapabilitiesRpc(ctx, this.adapters, () => this.capabilities, groupProviders)
       ctx.on('loader/volatile-update', () => {
         ctx.emit('model-switch/settings-update')
       })

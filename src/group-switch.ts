@@ -13,7 +13,7 @@
  */
 
 import { groupIdsOf, groupLabelOf, groupOfId, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js'
-import { narrowContextWindow, type RouteCapacity } from './context-window-sync.js'
+import { DEFAULT_ENGINE_POLICY, narrowContextWindow, type EnginePressurePolicy, type RouteCapacity } from './context-window-sync.js'
 
 /** Why one target group cannot be selected right now. */
 export type GroupSwitchBlock =
@@ -50,7 +50,7 @@ export interface GroupSwitchSettings {
 }
 
 /** Pressure fraction the official compaction engine uses by default. */
-export const GROUP_SWITCH_THRESHOLD_RATIO = 0.8
+export const GROUP_SWITCH_THRESHOLD_RATIO = DEFAULT_ENGINE_POLICY.thresholdRatio
 
 /**
  * Build the switcher view for one session.
@@ -61,6 +61,8 @@ export const GROUP_SWITCH_THRESHOLD_RATIO = 0.8
  * @param mainCapacity - the session route's own adapter capacity, when known.
  * @param compactCapacity - resolves a group's compaction-model capacity, when known.
  * @param usedTokens - the session's measured context, when known.
+ * @param policy - the merged engine policy for the priced route; the official
+ * defaults stand in when the caller cannot read the compaction row's config.
  * @returns the groups to list, with a block reason on any unsafe target.
  */
 export function groupSwitchView(
@@ -70,12 +72,15 @@ export function groupSwitchView(
   mainCapacity: RouteCapacity | undefined,
   compactCapacity: (groupId: string) => RouteCapacity | undefined,
   usedTokens: number | undefined,
+  policy: EnginePressurePolicy = DEFAULT_ENGINE_POLICY,
 ): GroupSwitchView {
   if (provider.trim() === '') return { provider: '', activeId: '', groups: [] }
   const ids = groupIdsOf(settings?.providerGroups, settings?.providerGroupExtras, provider)
   const pin = sessionId === undefined ? undefined : settings?.sessionGroupPins?.[sessionId]
-  const activeId = pin !== undefined && pin.provider === provider ? pin.groupId : ''
-  const groups = ids.map(id => optionFor(id, activeId, provider, settings, mainCapacity, compactCapacity, usedTokens))
+  const pinned = pin !== undefined && pin.provider === provider ? pin.groupId : ''
+  // A group deleted from the settings must not stay reported as the active one.
+  const activeId = ids.includes(pinned) ? pinned : ''
+  const groups = ids.map(id => optionFor(id, activeId, provider, settings, mainCapacity, compactCapacity, usedTokens, policy))
   return { provider, activeId, groups }
 }
 
@@ -88,20 +93,29 @@ function optionFor(
   mainCapacity: RouteCapacity | undefined,
   compactCapacity: (groupId: string) => RouteCapacity | undefined,
   usedTokens: number | undefined,
+  policy: EnginePressurePolicy,
 ): GroupOption {
   const label = id === '' ? groupLabelOf(settings?.providerGroupExtras, provider, '') || '' : groupLabelOf(settings?.providerGroupExtras, provider, id)
-  if (id === activeId) return { id, label, active: true, blocked: 'already-active' }
+  const active = id === activeId
   // A group with no compaction route of its own cannot narrow anything, so it
   // stays selectable; the capacity lookup below reports that as `no-window`.
   if (groupOfId(settings?.providerGroups, settings?.providerGroupExtras, provider, id) === undefined && id !== '') {
-    return { id, label, active: false }
+    return { id, label, active, ...(active ? { blocked: 'already-active' as const } : {}) }
   }
-  if (mainCapacity === undefined) return { id, label, active: false }
-  const result = narrowContextWindow(mainCapacity, compactCapacity(id), 0)
-  if (result.kind === 'kept') return { id, label, active: false, blocked: result.reason === 'no-compact-capacity' ? 'no-window' : undefined }
+  if (mainCapacity === undefined) return { id, label, active, ...(active ? { blocked: 'already-active' as const } : {}) }
+  const result = narrowContextWindow(mainCapacity, compactCapacity(id), policy)
+  if (result.kind === 'kept') {
+    return active
+      ? { id, label, active: true, blocked: 'already-active' }
+      : { id, label, active: false, blocked: result.reason === 'no-compact-capacity' ? 'no-window' : undefined }
+  }
   const windowTokens = result.contextWindow
-  const threshold = Math.floor(windowTokens * GROUP_SWITCH_THRESHOLD_RATIO)
-  const over = usedTokens !== undefined && usedTokens >= threshold
+  // The active row reports the window it actually runs; a target also carries
+  // it plus the block reason when the running context already exceeds it.
+  if (active) return { id, label, active: true, windowTokens, blocked: 'already-active' }
+  // Block on the threshold the engine actually prices (window fraction capped
+  // by the headroom-burdened budget), never on a bare ratio guess.
+  const over = usedTokens !== undefined && usedTokens >= result.thresholdTokens
   return {
     id,
     label,

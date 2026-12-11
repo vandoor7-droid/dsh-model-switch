@@ -8,8 +8,10 @@ import {
   groupOf,
   groupOfCanonical,
   groupOfId,
+  normalizeGroupId,
   normalizeProviderGroupExtras,
   normalizeProviderGroups,
+  validateGroupId,
   withProviderGroup,
   withProviderGroupExtra,
 } from '../src/provider-group.js'
@@ -268,5 +270,49 @@ describe('provider group extras', () => {
     const rows = withProviderGroupExtra(STORED, 'codex', '', { compactModel: 'hijack' })
     expect(normalizeProviderGroups(rows)).toEqual({ codex: { compactProvider: 'codex', compactModel: 'fast' } })
     expect(normalizeProviderGroupExtras(rows)['codex']!['deep']!.label).toBe('Deep')
+  })
+})
+
+describe('validateGroupId', () => {
+  it('trims a usable id and reports it as the canonical form', () => {
+    expect(normalizeGroupId('  deep-2  ')).toBe('deep-2')
+    expect(validateGroupId('  deep-2  ')).toEqual({ ok: true, id: 'deep-2' })
+  })
+
+  it('refuses blank input instead of treating it as the default group', () => {
+    // A blank id would collide with the default group's own '' id, so creating
+    // one is refused rather than silently shadowing the default.
+    expect(validateGroupId('')).toEqual({ ok: false, reason: 'blank' })
+    expect(validateGroupId('   ')).toEqual({ ok: false, reason: 'blank' })
+    expect(validateGroupId(undefined)).toEqual({ ok: false, reason: 'blank' })
+    expect(validateGroupId(42)).toEqual({ ok: false, reason: 'blank' })
+  })
+
+  it('refuses an id longer than the stored settings key allows', () => {
+    expect(validateGroupId('a'.repeat(32))).toEqual({ ok: true, id: 'a'.repeat(32) })
+    expect(validateGroupId('a'.repeat(33))).toEqual({ ok: false, reason: 'too-long' })
+  })
+
+  it('refuses characters that would not survive a settings path', () => {
+    expect(validateGroupId('deep.group')).toEqual({ ok: false, reason: 'charset' })
+    expect(validateGroupId('deep group')).toEqual({ ok: false, reason: 'charset' })
+    expect(validateGroupId('深')).toEqual({ ok: false, reason: 'charset' })
+    expect(validateGroupId('deep/2')).toEqual({ ok: false, reason: 'charset' })
+    expect(validateGroupId('deep_2-3')).toEqual({ ok: true, id: 'deep_2-3' })
+  })
+
+  it('refuses an id the provider already exposes', () => {
+    // '' is the default group's id and never competes with a typed name.
+    expect(validateGroupId('deep', ['', 'deep'])).toEqual({ ok: false, reason: 'duplicate' })
+    expect(validateGroupId('cheap', ['', 'deep'])).toEqual({ ok: true, id: 'cheap' })
+  })
+
+  it('keeps the staged id distinct from every stored id', () => {
+    // The staged id is what the select lists before the first save, so it has to
+    // pass the same check the save will apply.
+    const stored = ['', 'deep']
+    const check = validateGroupId('  cheap ', stored)
+    expect(check).toEqual({ ok: true, id: 'cheap' })
+    if (check.ok) expect(stored.includes(check.id)).toBe(false)
   })
 })

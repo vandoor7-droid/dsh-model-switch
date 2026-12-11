@@ -1,0 +1,62 @@
+import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
+// Imported from the schemastery-free module on purpose: a value import of
+// host-settings here would put `@deepseek-ai/schemastery` into the client bundle.
+import { withSessionGroupState, type SessionGroupHome, type SessionGroupStateEntry } from '../config-group.js'
+
+/** The revision-fenced settings form one session-state write goes through. */
+export interface SessionGroupStateForm {
+  getSnapshot(): {
+    readonly revision: number | undefined
+    readonly value: { readonly sessionGroupState?: readonly SessionGroupStateEntry[] } | undefined
+  }
+  mutate(ops: readonly SettingsPathOpView[], expectedRevision?: number): Promise<boolean>
+}
+
+/** The JSON value one `set` path op carries. */
+type SettingsPathOpValue = Extract<SettingsPathOpView, { op: 'set' }>['value']
+
+/** One fenced write; a thrown transport error counts as a refusal so the caller retries. */
+async function mutateFenced(form: { mutate(ops: readonly SettingsPathOpView[], expectedRevision?: number): Promise<boolean> }, ops: readonly SettingsPathOpView[], revision: number | undefined): Promise<boolean> {
+  try {
+    return await form.mutate(ops, revision)
+  } catch {
+    return false
+  }
+}
+
+/** How many times one write re-reads and retries after a refused write. */
+export const SESSION_GROUP_STATE_ATTEMPTS = 3
+
+/**
+ * Record the group one session should run, or clear it with a blank group id.
+ *
+ * The write is session-local by construction: only this session's entry
+ * changes, so two sessions keep independent groups and no deployment-wide
+ * default is touched. Every attempt re-reads the snapshot, because another
+ * window or the runtime's own capture can move the revision fence between the
+ * read and the write; a refused write costs one retry instead of a lost switch.
+ * @param form - the settings form the states live in.
+ * @param session - the session id being switched.
+ * @param groupId - the group to enter; blank leaves the group.
+ * @param home - the main model to restore when leaving; omit to keep the stored one.
+ * @returns nothing; rejects with `settings-rejected` after every attempt is refused.
+ */
+export async function saveSessionGroupStateFenced(
+  form: SessionGroupStateForm,
+  session: string,
+  groupId: string,
+  home?: SessionGroupHome,
+): Promise<void> {
+  for (let attempt = 0; attempt < SESSION_GROUP_STATE_ATTEMPTS; attempt += 1) {
+    const snapshot = form.getSnapshot()
+    const current = snapshot.value?.sessionGroupState
+    const next = withSessionGroupState(current, session, groupId, home)
+    if (next.length === 0) {
+      if (current === undefined) return
+      if (await mutateFenced(form, [{ op: 'unset', path: ['sessionGroupState'] }], snapshot.revision)) return
+      continue
+    }
+    if (await mutateFenced(form, [{ op: 'set', path: ['sessionGroupState'], value: next as unknown as SettingsPathOpValue }], snapshot.revision)) return
+  }
+  throw new Error('settings-rejected')
+}

@@ -12,6 +12,8 @@
  *
  * @module
  */
+/** How many session pins one settings file keeps. */
+export declare const SESSION_GROUP_PIN_LIMIT = 256;
 /** Stored form of one session's pin. */
 export interface SessionGroupPinEntry {
     session: string;

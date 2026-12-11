@@ -342,6 +342,55 @@ export function groupLabelOf(
   return item === undefined || item.label === '' ? groupId : item.label
 }
 
+/** Longest accepted group id. */
+export const GROUP_ID_MAX_LENGTH = 32
+
+/** Accepted group id shape: letters, digits, hyphen and underscore only. */
+const GROUP_ID_PATTERN = /^[A-Za-z0-9_-]+$/
+
+/**
+ * Why one proposed group id was refused.
+ *
+ * The default group has no id of its own, so a blank proposal is refused rather
+ * than silently treated as the default: a user who wants the default group
+ * selects it in the list, they do not type nothing.
+ */
+export type GroupIdRejection = 'blank' | 'too-long' | 'charset' | 'duplicate'
+
+/** Outcome of one proposed group id. */
+export type GroupIdCheck =
+  | { readonly ok: true; readonly id: string }
+  | { readonly ok: false; readonly reason: GroupIdRejection }
+
+/**
+ * Trim a proposed group id; anything but a string becomes ''.
+ * @param raw - the untrusted input value.
+ * @returns the trimmed id, or '' when nothing usable was typed.
+ */
+export function normalizeGroupId(raw: unknown): string {
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+/**
+ * Validate a proposed group id against the provider's existing groups.
+ *
+ * The id becomes part of the stored settings key and of the composer switcher's
+ * option list, so it is checked before any draft exists: a blank, over-long,
+ * non-ASCII-punctuation or duplicate id is reported as a reason the UI can
+ * localize, never written back to be normalized later.
+ * @param raw - the proposed id, as typed.
+ * @param existing - group ids the provider already exposes; '' is ignored because the default group never competes.
+ * @returns the canonical id to write, or why it was refused.
+ */
+export function validateGroupId(raw: unknown, existing: readonly string[] = []): GroupIdCheck {
+  const id = normalizeGroupId(raw)
+  if (id === '') return { ok: false, reason: 'blank' }
+  if (id.length > GROUP_ID_MAX_LENGTH) return { ok: false, reason: 'too-long' }
+  if (!GROUP_ID_PATTERN.test(id)) return { ok: false, reason: 'charset' }
+  if (existing.some(item => item === id)) return { ok: false, reason: 'duplicate' }
+  return { ok: true, id }
+}
+
 /** Storage entry for one provider's group; absent or blank route fields become ''. */
 export function entryOf(
   provider: string,

@@ -3,15 +3,18 @@
  *
  * The browser cannot price a switch on its own: the catalog it sees carries no
  * real capacity, and the session's measured context lives on the Host. So this
- * module answers the switcher's question (`groups`) using the same two sources
- * the official compaction engine uses — `session.requestHeader().config` for the
- * session's route and `ctx.tokenMeter.measure()` for its usage — and leaves the
- * *write* to the client's revision-fenced settings form, exactly as the
- * provider-group card already does.
+ * module answers the switcher's question (`groups`) with the same inputs the
+ * official compaction engine prices from — `session.requestHeader().config` for
+ * the session's route, `ctx.tokenMeter.measure()` for its usage, and the
+ * compaction row's stored config for the pressure policy (headroom, threshold
+ * ratio, retention, incl. a `modelPolicies` override for that exact route) — and
+ * leaves the *write* to the client's revision-fenced settings form, exactly as
+ * the provider-group card already does.
  *
  * Every read is optional and never throws: a deployment without the meter or the
  * llm service still lists its groups, just without window numbers, and a group
- * whose capacity is unknown stays selectable rather than silently blocked.
+ * whose capacity is unknown — or whose narrowing the engine would reject — stays
+ * selectable without advertising a window rather than silently blocked.
  * @module
  */
 import type { Context } from '@deepseek-ai/cordis';

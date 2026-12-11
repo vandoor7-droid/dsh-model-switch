@@ -2,6 +2,7 @@ import type { PendingQuestion } from '@deepseek-ai/dsh-client-ui-user-questions/
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { type CancelTurn } from '../../picker/discuss-plan.ts';
 import { type GoalRemote } from '../../picker/plan-goal.ts';
+import type { PlanEventPointer } from '../../plan-pointer.js';
 import type { PlanPreviewBinding } from './plan-preview.ts';
 import { type PickerDirectoryFace } from './PickerDirectory.ts';
 import type { PickerInteractionOperations } from './popup-dismissal.ts';
@@ -23,6 +24,8 @@ export interface PlanReviewFace extends PickerDirectoryFace {
     refreshProviderLock: () => void;
     /** Released goal remote; absent when this deployment mounts no goal service. */
     goalRemote: () => GoalRemote | undefined;
+    /** Host lookup of the logged plan pointer; absent on a Host that exposes none. */
+    planEvent?: (sessionId: string) => Promise<PlanEventPointer>;
     /** Full-plan sidebar navigation (ui-plan's registered opener). */
     planPreview: PlanPreviewBinding;
     /** Live catalog-group-id → card-key map from ProviderDirectory. */

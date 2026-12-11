@@ -9,6 +9,14 @@ import {
   type ProviderGroupExtras,
   type ProviderGroups,
 } from './provider-group.js'
+import {
+  normalizeConfigGroups,
+  normalizeSessionGroupState,
+  type ConfigGroup,
+  type ConfigGroupEntry,
+  type SessionGroupState,
+  type SessionGroupStateEntry,
+} from './config-group.js'
 import { DEFAULT_READ_ONLY_TOOLS } from './tool-allowlist.js'
 
 export type SubagentMode = 'follow-main' | 'fixed'
@@ -67,18 +75,32 @@ export interface ModelSwitchSettings {
   visionProvider?: string
   /** Vision backend model for dsh-vision-router; set together with `visionProvider`. */
   visionModel?: string
-  /** Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved. */
+  /**
+   * Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved.
+   *
+   * Only each provider's default entry is read. Entries carrying a `groupId`
+   * belong to the frozen per-provider multi-group feature and are ignored.
+   */
   providerGroups?: ProviderGroups
-  /** Additional (non-default) groups per provider, keyed by group id. */
+  /**
+   * Additional (non-default) groups per provider, keyed by group id.
+   * @deprecated Frozen with the per-provider multi-group feature; nothing reads it.
+   */
   providerGroupExtras?: ProviderGroupExtras
   /**
    * The group each session pinned, keyed by session id.
-   *
-   * Switching is session-local on purpose: two sessions on the same provider
-   * can run different groups, and a switch never rewrites the deployment-wide
-   * default that new sessions start from.
+   * @deprecated Frozen with the per-provider multi-group feature; nothing reads or writes it.
    */
   sessionGroupPins?: Readonly<Record<string, SessionGroupPin>>
+  /**
+   * Global configuration groups, in stored order; absent when none is configured.
+   * Each one materializes as its own provider route (see `src/twin-route.ts`).
+   */
+  configGroups?: readonly ConfigGroup[]
+  /** Session → desired group plus the main model to restore when it leaves that group. */
+  sessionGroupState?: Readonly<Record<string, SessionGroupState>>
+  /** Whether global groups and their routes are active; absent/true keeps them on. */
+  configGroupsEnabled?: boolean
   /**
    * Whether the effective context window is narrowed to `min(main, group compaction model)`.
    * Absent/false keeps the adapter's own window (the pre-0.6 behaviour).
@@ -115,8 +137,14 @@ export interface Config {
   visionModel: Volatile<string | undefined>
   /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
   providerGroups: Volatile<readonly ProviderGroupEntry[]>
-  /** Session → pinned group; absent means the provider's default group. */
+  /** Session → pinned group; absent means the provider's default group. Frozen with the per-provider multi-group feature. */
   sessionGroupPins: Volatile<readonly SessionGroupPinEntry[]>
+  /** Global configuration groups, one entry per group. */
+  configGroups: Volatile<readonly ConfigGroupEntry[]>
+  /** Session → desired group and the main model to restore when it leaves that group. */
+  sessionGroupState: Volatile<readonly SessionGroupStateEntry[]>
+  /** Shipped default keeps global groups and their routes active. */
+  configGroupsEnabled: Volatile<boolean>
   /** Shipped default narrows the effective window to min(main, group compaction model). */
   contextWindowSync: Volatile<boolean>
 }
@@ -149,6 +177,10 @@ export const Config: z<any, Config, 'plain'> = z.object({
   visionModel: z.string().volatile(),
   providerGroups: z.array(z.object({
     provider: z.string().default(''),
+    /** Group identity within the provider; '' is that provider's default group. */
+    groupId: z.string().default(''),
+    /** Display name for an extra group; '' falls back to the id. */
+    label: z.string().default(''),
     compactProvider: z.string().default(''),
     compactModel: z.string().default(''),
     autoReviewProvider: z.string().default(''),
@@ -169,6 +201,39 @@ export const Config: z<any, Config, 'plain'> = z.object({
     provider: z.string().default(''),
     groupId: z.string().default(''),
   })).default([]).volatile(),
+  configGroups: z.array(z.object({
+    groupId: z.string().default(''),
+    label: z.string().default(''),
+    mainProvider: z.string().default(''),
+    mainModel: z.string().default(''),
+    mainReasoningEffort: z.string().default(''),
+    compactProvider: z.string().default(''),
+    compactModel: z.string().default(''),
+    autoReviewProvider: z.string().default(''),
+    autoReviewModel: z.string().default(''),
+    subagentProvider: z.string().default(''),
+    subagentModel: z.string().default(''),
+    subagentReasoningEffort: z.string().default(''),
+    titleProvider: z.string().default(''),
+    titleModel: z.string().default(''),
+    memoryProvider: z.string().default(''),
+    memoryModel: z.string().default(''),
+    memoryReasoningEffort: z.string().default(''),
+    visionProvider: z.string().default(''),
+    visionModel: z.string().default(''),
+    /** Explicit effective window; 0 derives min(main model, compaction model). */
+    contextWindow: z.number().step(1).min(0).default(0),
+    /** Explicit output cap; 0 derives the window's tier. */
+    maxOutputTokens: z.number().step(1).min(0).default(0),
+  })).default([]).volatile(),
+  sessionGroupState: z.array(z.object({
+    session: z.string().default(''),
+    groupId: z.string().default(''),
+    homeProvider: z.string().default(''),
+    homeModel: z.string().default(''),
+    homeReasoningEffort: z.string().default(''),
+  })).default([]).volatile(),
+  configGroupsEnabled: z.boolean().default(true).volatile(),
   contextWindowSync: z.boolean().default(true).volatile(),
 })
 
@@ -193,6 +258,8 @@ export function readConfig(config: Config): ModelSwitchSettings {
   const providerGroups = normalizeProviderGroups(config.providerGroups.get())
   const providerGroupExtras = normalizeProviderGroupExtras(config.providerGroups.get())
   const sessionGroupPins = normalizeSessionGroupPins(config.sessionGroupPins.get())
+  const configGroups = normalizeConfigGroups(config.configGroups.get())
+  const sessionGroupState = normalizeSessionGroupState(config.sessionGroupState.get())
   return {
     subagentMode: config.subagentMode.get(),
     ...(subagentProvider === undefined ? {} : { subagentProvider }),
@@ -215,6 +282,9 @@ export function readConfig(config: Config): ModelSwitchSettings {
     ...(Object.keys(providerGroups).length === 0 ? {} : { providerGroups }),
     ...(Object.keys(providerGroupExtras).length === 0 ? {} : { providerGroupExtras }),
     ...(Object.keys(sessionGroupPins).length === 0 ? {} : { sessionGroupPins }),
+    ...(configGroups.length === 0 ? {} : { configGroups }),
+    ...(Object.keys(sessionGroupState).length === 0 ? {} : { sessionGroupState }),
+    ...(config.configGroupsEnabled.get() ? {} : { configGroupsEnabled: false }),
     ...(config.contextWindowSync.get() ? {} : { contextWindowSync: false }),
   }
 }

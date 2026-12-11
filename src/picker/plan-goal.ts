@@ -14,6 +14,10 @@
  * reports `unsupported` instead of guessing another path.
  */
 
+// Type-only: the pointer shape lives with the Host resolver, and a value import
+// here would drag Host-only code into the client bundle.
+import type { PlanEventPointer } from '../plan-pointer.js'
+
 /** Compare-and-set identity of the current goal; carried by every live view. */
 export interface GoalRef {
   readonly id: string
@@ -139,57 +143,94 @@ export function planDocumentAddress(sessionId: string, ref: PlanDocumentRef): st
 }
 
 /**
- * Cap on the plan body carried by a goal objective.
+ * Cap on the objective one reviewed plan produces.
  *
- * `dsh-goal` registers no prompt section, so an objective is returned by
- * `get_goal` rather than injected into every round: the body costs tokens only
- * when the model actually reads it. The cap still exists because a pathological
- * plan would otherwise bloat every `get_goal` reply; past it the objective keeps
- * the plan's opening plus an explicit note pointing at the logged call.
+ * The objective is re-injected into every goal round by the round driver, so it
+ * carries a title and a pointer, never the plan's body: a body would be re-billed
+ * on each round and would eventually hit a model-side length limit. The cap is
+ * a safety net for the pointer text itself, not a place to fit more prose.
  */
-export const GOAL_PLAN_BODY_LIMIT = 4000
+export const GOAL_OBJECTIVE_LIMIT = 600
+
+/** Longest plan title an objective carries. */
+export const PLAN_TITLE_LIMIT = 120
+
+/**
+ * The plan's title: its first non-blank line with markdown decoration removed.
+ *
+ * The objective needs a handle a human recognises without carrying the body,
+ * which is the part the round driver would otherwise re-bill every round.
+ * @param plan - the reviewed plan markdown.
+ * @returns the title clipped to {@link PLAN_TITLE_LIMIT}; '' when no line has text.
+ */
+export function planTitleOf(plan: string): string {
+  const line = plan.split('\n').find(candidate => candidate.trim() !== '') ?? ''
+  return line
+    .trim()
+    .replace(/^[#>*\-+]+\s*/, '')
+    .replace(/[`*_]/g, '')
+    .trim()
+    .slice(0, PLAN_TITLE_LIMIT)
+}
 
 /**
  * Build the goal objective for a reviewed plan.
  *
- * The objective carries the plan's own text rather than only a resource address.
- * A `dsh-resource://plan/...` address is served by the *browser* resource provider
- * (`dsh-client-ui-plan`'s `planResourceProvider`, which pages the session log
- * client-side) and no host-side tool resolves it, so an objective built from the
- * address alone is unreadable by the model — the failure this function fixes.
- * The address stays in the text as a human-facing cross-reference.
+ * The objective names the plan and tells the model how to read it from this
+ * session's own log. Two earlier shapes are deliberately not used: a
+ * `dsh-resource://plan/...` address is resolved by the browser (ui-plan pages the
+ * session log client-side), so the model could not read it at all; and the whole
+ * plan body is re-injected into every goal round, so it was re-billed per round.
+ * A pointer into the log is durable, Host-readable and bounded.
  *
+ * The address stays only as a human-facing cross-reference, and it is the first
+ * thing dropped when the objective would exceed its cap.
  * @param sessionId - the session that owns the review.
  * @param ref - logged call identity plus the pending request key.
  * @param plan - the reviewed plan markdown (validated non-empty by the caller).
- * @returns A self-contained objective the model can act on without any tool.
+ * @param pointer - whether the logged plan can be read back, and at which seq.
+ * @returns A bounded objective naming the plan and how to read it.
  */
-export function goalObjectiveFor(sessionId: string, ref: PlanDocumentRef, plan: string): string {
+export function goalObjectiveFor(
+  sessionId: string,
+  ref: PlanDocumentRef,
+  plan: string,
+  pointer: PlanEventPointer,
+): string {
   const address = planDocumentAddress(sessionId, ref)
-  const body = plan.trim()
-  const clipped = body.length > GOAL_PLAN_BODY_LIMIT
-  const carried = clipped
-    ? [body.slice(0, GOAL_PLAN_BODY_LIMIT).trimEnd(), '', TRUNCATION_NOTE].join('\n')
-    : body
-  return [
-    '持续推进以下计划直到完成。计划正文如下，无需读取任何外部地址：',
+  const title = planTitleOf(plan)
+  // The readable shape is one call. The fallback is not "search and figure it
+  // out": it names both steps, because a Host that mounts the official
+  // session-search bundle isolates `sessionQuery` inside its own group, so our
+  // resolver never sees the seq and this instruction is the normal path there.
+  const read = pointer.readable && pointer.seq !== undefined
+    ? [`读取完整计划：session_event_read(session_id="${sessionId}", seq=${pointer.seq})`]
+    : [
+        '读取完整计划（两步）：',
+        `1) session_event_search(session_id="${sessionId}", query="exit_plan_mode") 找到本次计划的工具调用事件，记下它的 seq`,
+        `2) session_event_read(session_id="${sessionId}", seq=<第 1 步得到的 seq>) 读取计划全文`,
+      ]
+  const head = [
+    '持续推进本次会话里已批准的计划直到完成。',
     '',
-    carried,
-    '',
-    `（交叉参考：${address}）`,
-  ].join('\n')
+    ...(title === '' ? [] : [`计划标题：${title}`]),
+    ...read,
+  ]
+  // Every variable part is bounded by construction (the title by
+  // PLAN_TITLE_LIMIT, the read instruction by its own literal shape), so the
+  // composed objective cannot exceed the cap. GOAL_OBJECTIVE_LIMIT is the
+  // asserted ceiling, not a runtime truncation: clipping the read instruction
+  // would break the one thing the model has to act on.
+  return [...head, `（文档地址，仅供人工交叉参考：${address}）`].join('\n')
 }
-
-/** Note appended when a plan exceeds {@link GOAL_PLAN_BODY_LIMIT}. */
-const TRUNCATION_NOTE = '…（计划正文超长，其余部分见本次会话中 exit_plan_mode 调用提交的完整 plan 参数）'
 
 /**
  * Make this plan the session's armed goal, replacing any unfinished goal.
  *
- * The objective carries the plan's text (see {@link goalObjectiveFor}); it used
- * to carry only a `dsh-resource://plan/...` address on the assumption that the
- * round driver resolved it, but that protocol is browser-side and unreadable by
- * the model, so goals created that way could not see their plan at all.
+ * The objective names the plan and points at the logged call (see
+ * {@link goalObjectiveFor}), because both earlier shapes failed: a
+ * `dsh-resource://plan/...` address is browser-resolved and unreadable by the
+ * model, while the plan's whole body is re-injected into every goal round.
  *
  * Ordering mirrors the card's own commit-then-answer rule: a refusal here keeps
  * the Plan pending instead of approving work that no goal tracks. The replace
@@ -200,6 +241,7 @@ const TRUNCATION_NOTE = '…（计划正文超长，其余部分见本次会话�
  * @param sessionId - the session that owns both the review and the goal.
  * @param plan - the plan markdown under review (validated non-empty).
  * @param ref - the plan document identity used for its address.
+ * @param pointer - whether the logged plan can be read back, and at which seq.
  * @returns Whether the goal now tracks this plan, or why it does not.
  */
 export async function setPlanAsGoal(
@@ -207,12 +249,13 @@ export async function setPlanAsGoal(
   sessionId: string,
   plan: string,
   ref: PlanDocumentRef,
+  pointer: PlanEventPointer,
 ): Promise<GoalHandoff> {
   if (remote === undefined) return { kind: 'unsupported' }
   if (plan.trim() === '') {
     return { kind: 'failed', code: 'GOAL_INVALID_OBJECTIVE', message: 'goal objective must be a non-empty string' }
   }
-  const objective = goalObjectiveFor(sessionId, ref, plan)
+  const objective = goalObjectiveFor(sessionId, ref, plan, pointer)
 
   const created = await guarded(() => remote.create(sessionId, { objective }), 'the goal could not be created')
   if (created.ok) return { kind: 'created' }

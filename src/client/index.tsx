@@ -6,7 +6,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
-import { groupIdsOf, groupLabelOf, normalizeProviderGroupExtras, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
+import type { ProviderGroupConfig } from '../provider-group.js'
+import { normalizeConfigGroups, normalizeSessionGroupState, type ConfigGroup } from '../config-group.js'
+import { configGroupSwitchView } from '../config-group-view.js'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { deriveConfigForm } from './derived-config-form.js'
 import { RUNTIME_CAPABILITIES } from '../runtime-capabilities.js'
@@ -16,7 +18,8 @@ import { callPluginRpc, type PluginRpcClient } from './plugin-rpc.ts'
 import { fetchAntigravityCatalogGroups, readProviderRole, withAntigravityCatalog } from './antigravity-catalog.ts'
 import { installComposerPicker, providerOrderStore } from './picker/install.tsx'
 import { saveProviderGroupFenced } from './provider-group-save.js'
-import { saveSessionGroupPinFenced } from './session-group-pin.js'
+import { saveConfigGroupFenced, saveConfigGroupsEnabledFenced } from './config-group-save.js'
+import { saveSessionGroupStateFenced } from './session-group-state.js'
 import { decodeGroupSwitchView } from '../client-contract.js'
 import { GroupSwitcher } from './GroupSwitcher.tsx'
 import { GroupPanel, GroupPanelIcon, type GroupPanelRow } from './GroupPanel.tsx'
@@ -107,11 +110,16 @@ export function apply(ctx: ClientContext): void {
         const status = decodeReviewStatus(response.value)
         return status === undefined ? { rows } : { rows, status }
       } }),
-      saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefined, groupId?: string, label?: string) => {
-        // Revision-fenced and retried: see saveProviderGroupFenced for why one
-        // refused write must not surface as a lost save.
-        await saveProviderGroupFenced(owned, provider, group, groupId, label)
-      }, providerRoleOf, loadCatalog: async () => {
+saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefined) => {
+        await saveProviderGroupFenced(owned, provider, group)
+      },
+      saveConfigGroup: async (groupId: string, group: ConfigGroup | undefined) => {
+        await saveConfigGroupFenced(owned, groupId, group)
+      },
+      setConfigGroupsEnabled: async (enabled: boolean) => {
+        await saveConfigGroupsEnabledFenced(owned, enabled)
+      },
+      providerRoleOf, loadCatalog: async () => {
       const response = await remote.session.modelCatalog()
       if (!response.ok || response.value === undefined) throw new Error(t('catalogFailed'))
       const enabled = await fetchAntigravityCatalogGroups(connectionRpc)
@@ -126,7 +134,7 @@ export function apply(ctx: ClientContext): void {
   }, ModelSwitchSettings))
 
   // Composer group switcher: the compact control left of the model seat.
-  // It renders nothing unless the provider has more than one group.
+  // It renders nothing unless at least one global group is configured.
   const groupNs = 'group-switch'
   ctx.effect(() => ctx.locale.register(groupNs, { zh: groupZh, en: groupEn }), 'dsh-model-switch: group switcher dictionaries')
   ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
@@ -144,29 +152,23 @@ export function apply(ctx: ClientContext): void {
       // Built from the settings the client already holds: no RPC, so the switcher
       // still lists groups and marks the active one when the host is unreachable.
       loadLocal: (sessionId: string, provider: string) => {
-        if (provider === '') return undefined
         const value = owned.getSnapshot().value
-        const groups = normalizeProviderGroups(value?.providerGroups)
-        const extras = normalizeProviderGroupExtras(value?.providerGroups)
-        const ids = groupIdsOf(groups, extras, provider)
-        if (ids.length === 0) return undefined
-        const pin = (value?.sessionGroupPins ?? []).find(item => item['session'] === sessionId)
-        const activeId = pin !== undefined && pin['provider'] === provider ? String(pin['groupId'] ?? '') : ''
-        return {
-          provider,
-          activeId,
-          groups: ids.map(id => ({
-            id,
-            label: id === '' ? '' : groupLabelOf(extras, provider, id),
-            active: id === activeId,
-            ...(id === activeId ? { blocked: 'already-active' as const } : {}),
-          })),
-        }
+        if ((value?.configGroups ?? []).length === 0) return undefined
+        return configGroupSwitchView(
+          { configGroups: normalizeConfigGroups(value?.configGroups), sessionGroupState: normalizeSessionGroupState(value?.sessionGroupState) },
+          { provider, sessionId },
+        )
       },
-      switchTo: async (sessionId: string, provider: string, groupId: string) => {
-        // Session-local write: only this Session's pin moves, so another
-        // Session on the same provider keeps its own group.
-        await saveSessionGroupPinFenced(owned, sessionId, provider, groupId)
+      switchTo: async (sessionId: string, _provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => {
+        // Session-local write: only this Session's state moves, so another
+        // Session keeps its own group. The Host then applies it to the live agent.
+        await saveSessionGroupStateFenced(owned, sessionId, groupId, home)
+        if (connectionRpc === undefined) return
+        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'switch-group', { sessionId, groupId })
+        if (!response.ok) throw new Error('switch-rejected')
+        const result = response.value as { status?: unknown; reason?: unknown } | undefined
+        if (result?.status === 'blocked') throw new Error('switch-blocked')
+        if (result?.status === 'unavailable' || result?.status === 'unknown-group') throw new Error('switch-unavailable')
       },
     }),
   }, GroupSwitcher))
@@ -175,17 +177,13 @@ export function apply(ctx: ClientContext): void {
   // The id doubles as the `main` key, which is how the row addresses its panel.
   const PANEL_ID = 'model-switch-groups' as MainPanelId
   const panelRows = (): readonly GroupPanelRow[] => {
-    const out: GroupPanelRow[] = []
     const view = owned.getSnapshot().value
-    const groups = normalizeProviderGroups(view?.providerGroups)
-    const extras = normalizeProviderGroupExtras(view?.providerGroups)
-    for (const provider of Object.keys(groups).sort()) {
-      out.push({ provider, groupId: '', label: '' })
-      const bucket = extras[provider]
-      if (bucket === undefined) continue
-      for (const groupId of Object.keys(bucket)) out.push({ provider, groupId, label: bucket[groupId]!.label })
-    }
-    return out
+    return normalizeConfigGroups(view?.configGroups).map(group => ({
+      groupId: group.groupId,
+      label: group.label,
+      main: group.main === undefined ? '' : group.main.provider + ' · ' + group.main.model,
+      routes: Math.floor(Object.keys(group.routes).length / 2),
+    }))
   }
   const syncEnabled = (): boolean => owned.getSnapshot().value?.contextWindowSync !== false
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({

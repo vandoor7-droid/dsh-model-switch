@@ -24,7 +24,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types'
-import { groupOfCanonical, groupOfId, type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js'
+import { groupOfCanonical, type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js'
+import { configGroupOf, type ConfigGroup, type SessionGroupState } from './config-group.js'
+import { groupIdOfTwinRoute } from './twin-route.js'
 
 /** Capabilities whose route can be derived per session. */
 export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision'
@@ -58,10 +60,20 @@ export interface RouteBearingSettings {
   readonly visionProvider?: string
   readonly visionModel?: string
   readonly providerGroups?: ProviderGroups
-  /** Additional groups per provider. */
+  /**
+   * Additional groups per provider.
+   * @deprecated Frozen with the per-provider multi-group feature; nothing reads it.
+   */
   readonly providerGroupExtras?: ProviderGroupExtras
-  /** Session → pinned group; absent means the provider's default group. */
+  /**
+   * Session → pinned group; absent means the provider's default group.
+   * @deprecated Frozen with the per-provider multi-group feature; nothing reads it.
+   */
   readonly sessionGroupPins?: Readonly<Record<string, { readonly provider: string; readonly groupId: string }>>
+  /** Global configuration groups; a group route or the session state selects one. */
+  readonly configGroups?: readonly ConfigGroup[]
+  /** Session → desired group; absent means the provider's default group. */
+  readonly sessionGroupState?: Readonly<Record<string, SessionGroupState>>
 }
 
 /** Flat deployment-default fields per capability, in group-storage field names. */
@@ -164,8 +176,9 @@ export function subagentRouteOf(settings: RouteBearingSettings | undefined, prov
   // that same group rather than from whichever group the provider defaults to.
   const group = groupRoute(settings, provider, 'subagent', sessionId)
   if (group !== undefined) {
-    const pinned = sessionGroupOf(settings, provider ?? '', sessionId)
-    const effort = (pinned ?? groupOfCanonical(settings?.providerGroups, provider ?? ''))?.subagentReasoningEffort
+    // The effort belongs to the group the session actually runs, not to
+    // whichever group the provider defaults to.
+    const effort = sessionGroupOf(settings, provider, sessionId)?.subagentReasoningEffort
     return present(effort) ? { ...group, reasoningEffort: effort } : group
   }
   if (settings?.subagentMode !== 'fixed') return undefined
@@ -187,37 +200,40 @@ export function groupRoute(
   capability: CapabilityId,
   sessionId?: string,
 ): CapabilityRoute | undefined {
-  // No early return on a blank provider: the session pin names the provider itself, so
-  // `sessionGroupOf` can still resolve a group when only the session id is known.
+  // No early return on a blank provider: a caller that knows only the session
+  // id (the reviewer request) still resolves through its stored group state.
   const group = sessionGroupOf(settings, provider, sessionId)
   return pairOf(group, CAPABILITY_FIELDS[capability])
 }
 
 /**
- * The group a session actually runs for one provider.
+ * The group a session actually runs.
  *
- * A session that pinned a group resolves that group; everything else — a new
- * session, a session created before a switch, or a pin pointing at a group
- * that no longer exists — resolves the provider's default group. That is what
- * makes switching hot and session-local without a deployment-wide write.
+ * The session's provider decides it: a group route (`ms-<groupId>`) names its
+ * global group, and any real provider resolves that provider's single default
+ * group. The stored state only fills the two cases the provider cannot answer:
+ * a caller that knows the session but not its provider (the reviewer request
+ * carries only the session id), and a group that pins no main model at all —
+ * entering such a group swaps capability routes and leaves the main model
+ * where it is.
  * @param settings - live Model Switch settings.
- * @param provider - the session's provider.
- * @param sessionId - the session whose pin is read; absent means the default.
- * @returns the resolved group, or undefined when the provider has none.
+ * @param provider - the session's provider; blank means "not known".
+ * @param sessionId - the session whose stored state is read.
+ * @returns the resolved group, or undefined when nothing names one.
  */
 export function sessionGroupOf(
   settings: RouteBearingSettings | undefined,
   provider: string | undefined,
   sessionId?: string,
 ): ProviderGroupConfig | undefined {
-  const pin = sessionId === undefined ? undefined : settings?.sessionGroupPins?.[sessionId]
-  // A caller may know the session but not its provider (the reviewer request carries
-  // only the session id). The pin itself names the provider, so it can supply the
-  // missing half instead of resolving to nothing.
-  const owner = present(provider) ? provider : (pin?.provider ?? '')
-  if (!present(owner)) return undefined
-  const groupId = pin !== undefined && pin.provider === owner ? pin.groupId : ''
-  return groupOfId(settings?.providerGroups, settings?.providerGroupExtras, owner, groupId)
+  const twinGroupId = groupIdOfTwinRoute(provider ?? '')
+  if (twinGroupId !== undefined) return configGroupOf(settings?.configGroups, twinGroupId)?.routes
+  const state = sessionId === undefined ? undefined : settings?.sessionGroupState?.[sessionId]
+  const group = state === undefined || state.groupId === '' ? undefined : configGroupOf(settings?.configGroups, state.groupId)
+  if (!present(provider)) return group?.routes
+  // A real provider outranks a stale state: the user moved the session by hand.
+  if (group !== undefined && group.main === undefined) return group.routes
+  return groupOfCanonical(settings?.providerGroups, provider)
 }
 
 /**

@@ -229,45 +229,50 @@ describe('sessionSubagentRouteOf', () => {
 
 
 /**
- * Session-level group switching (2026-12-09).
+ * Session-level group switching (2026-12-12).
  *
- * A switch is session-local: the default group keeps serving every new and
- * un-pinned session, and a pin only redirects the session that carries it.
+ * The provider decides the group: a group route names its global group, and
+ * any real provider names that provider's single default group. The stored
+ * state only fills what the provider cannot answer.
  */
 describe('sessionGroupOf', () => {
   const groups = { codex: { compactProvider: 'codex', compactModel: 'fast' } }
-  const extras = { codex: { deep: { group: { compactProvider: 'codex', compactModel: 'slow' }, label: 'Deep' } } }
+  const configGroups = [
+    { groupId: 'deep', label: 'Deep', main: { provider: 'codex', model: 'gpt' }, routes: { compactProvider: 'codex', compactModel: 'slow' } },
+    { groupId: 'routes-only', label: 'Routes only', main: undefined, routes: { compactProvider: 'codex', compactModel: 'sideways' } },
+  ]
 
-  it('resolves the provider default when the session has no pin', () => {
-    expect(sessionGroupOf({ providerGroups: groups, providerGroupExtras: extras }, 'codex')?.compactModel).toBe('fast')
-    expect(sessionGroupOf({ providerGroups: groups, providerGroupExtras: extras }, 'codex', 'other-session')?.compactModel).toBe('fast')
+  it('resolves the provider default for a session on a real provider', () => {
+    expect(sessionGroupOf({ providerGroups: groups, configGroups }, 'codex')?.compactModel).toBe('fast')
+    expect(sessionGroupOf({ providerGroups: groups, configGroups }, 'codex', 'other-session')?.compactModel).toBe('fast')
   })
 
-  it('resolves the pinned group for that session only', () => {
-    const settings = {
-      providerGroups: groups,
-      providerGroupExtras: extras,
-      sessionGroupPins: { 'session-a': { provider: 'codex', groupId: 'deep' } },
-    }
-    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('slow')
-    // A different session on the same provider stays on the default group.
+  it('resolves the global group of a group route, with or without a session id', () => {
+    expect(sessionGroupOf({ providerGroups: groups, configGroups }, 'ms-deep', 'session-a')?.compactModel).toBe('slow')
+    expect(sessionGroupOf({ providerGroups: groups, configGroups }, 'ms-deep')?.compactModel).toBe('slow')
+    expect(sessionGroupOf({ providerGroups: groups, configGroups }, 'ms-deep-vision')?.compactModel).toBe('slow')
+  })
+
+  it('lets a real provider outrank a stale state', () => {
+    const settings = { providerGroups: groups, configGroups, sessionGroupState: { 'session-a': { groupId: 'deep' } } }
+    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
+  })
+
+  it('applies a group that pins no main model from the stored state', () => {
+    const settings = { providerGroups: groups, configGroups, sessionGroupState: { 'session-a': { groupId: 'routes-only' } } }
+    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('sideways')
     expect(sessionGroupOf(settings, 'codex', 'session-b')?.compactModel).toBe('fast')
   })
 
-  it('ignores a pin recorded for a different provider', () => {
-    const settings = {
-      providerGroups: groups,
-      providerGroupExtras: extras,
-      sessionGroupPins: { 'session-a': { provider: 'grok', groupId: 'deep' } },
-    }
-    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
+  it('answers from the stored state when the provider is unknown', () => {
+    const settings = { providerGroups: groups, configGroups, sessionGroupState: { 'session-a': { groupId: 'deep' } } }
+    expect(sessionGroupOf(settings, undefined, 'session-a')?.compactModel).toBe('slow')
+    expect(sessionGroupOf(settings, '', 'session-b')).toBeUndefined()
   })
 
-  it('falls back to the default when the pinned group no longer exists', () => {
-    const settings = {
-      providerGroups: groups,
-      sessionGroupPins: { 'session-a': { provider: 'codex', groupId: 'deleted' } },
-    }
+  it('falls back to the default when the state names a group that no longer exists', () => {
+    const settings = { providerGroups: groups, sessionGroupState: { 'session-a': { groupId: 'deleted' } } }
     expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
+    expect(sessionGroupOf(settings, 'ms-deleted', 'session-a')).toBeUndefined()
   })
 })

@@ -13,6 +13,7 @@
  * one seam this feature relies on; if a future Host drops it, the capability
  * reports `unsupported` instead of guessing another path.
  */
+import type { PlanEventPointer } from '../plan-pointer.js';
 /** Compare-and-set identity of the current goal; carried by every live view. */
 export interface GoalRef {
     readonly id: string;
@@ -82,38 +83,51 @@ export interface PlanDocumentRef {
  */
 export declare function planDocumentAddress(sessionId: string, ref: PlanDocumentRef): string;
 /**
- * Cap on the plan body carried by a goal objective.
+ * Cap on the objective one reviewed plan produces.
  *
- * `dsh-goal` registers no prompt section, so an objective is returned by
- * `get_goal` rather than injected into every round: the body costs tokens only
- * when the model actually reads it. The cap still exists because a pathological
- * plan would otherwise bloat every `get_goal` reply; past it the objective keeps
- * the plan's opening plus an explicit note pointing at the logged call.
+ * The objective is re-injected into every goal round by the round driver, so it
+ * carries a title and a pointer, never the plan's body: a body would be re-billed
+ * on each round and would eventually hit a model-side length limit. The cap is
+ * a safety net for the pointer text itself, not a place to fit more prose.
  */
-export declare const GOAL_PLAN_BODY_LIMIT = 4000;
+export declare const GOAL_OBJECTIVE_LIMIT = 600;
+/** Longest plan title an objective carries. */
+export declare const PLAN_TITLE_LIMIT = 120;
+/**
+ * The plan's title: its first non-blank line with markdown decoration removed.
+ *
+ * The objective needs a handle a human recognises without carrying the body,
+ * which is the part the round driver would otherwise re-bill every round.
+ * @param plan - the reviewed plan markdown.
+ * @returns the title clipped to {@link PLAN_TITLE_LIMIT}; '' when no line has text.
+ */
+export declare function planTitleOf(plan: string): string;
 /**
  * Build the goal objective for a reviewed plan.
  *
- * The objective carries the plan's own text rather than only a resource address.
- * A `dsh-resource://plan/...` address is served by the *browser* resource provider
- * (`dsh-client-ui-plan`'s `planResourceProvider`, which pages the session log
- * client-side) and no host-side tool resolves it, so an objective built from the
- * address alone is unreadable by the model — the failure this function fixes.
- * The address stays in the text as a human-facing cross-reference.
+ * The objective names the plan and tells the model how to read it from this
+ * session's own log. Two earlier shapes are deliberately not used: a
+ * `dsh-resource://plan/...` address is resolved by the browser (ui-plan pages the
+ * session log client-side), so the model could not read it at all; and the whole
+ * plan body is re-injected into every goal round, so it was re-billed per round.
+ * A pointer into the log is durable, Host-readable and bounded.
  *
+ * The address stays only as a human-facing cross-reference, and it is the first
+ * thing dropped when the objective would exceed its cap.
  * @param sessionId - the session that owns the review.
  * @param ref - logged call identity plus the pending request key.
  * @param plan - the reviewed plan markdown (validated non-empty by the caller).
- * @returns A self-contained objective the model can act on without any tool.
+ * @param pointer - whether the logged plan can be read back, and at which seq.
+ * @returns A bounded objective naming the plan and how to read it.
  */
-export declare function goalObjectiveFor(sessionId: string, ref: PlanDocumentRef, plan: string): string;
+export declare function goalObjectiveFor(sessionId: string, ref: PlanDocumentRef, plan: string, pointer: PlanEventPointer): string;
 /**
  * Make this plan the session's armed goal, replacing any unfinished goal.
  *
- * The objective carries the plan's text (see {@link goalObjectiveFor}); it used
- * to carry only a `dsh-resource://plan/...` address on the assumption that the
- * round driver resolved it, but that protocol is browser-side and unreadable by
- * the model, so goals created that way could not see their plan at all.
+ * The objective names the plan and points at the logged call (see
+ * {@link goalObjectiveFor}), because both earlier shapes failed: a
+ * `dsh-resource://plan/...` address is browser-resolved and unreadable by the
+ * model, while the plan's whole body is re-injected into every goal round.
  *
  * Ordering mirrors the card's own commit-then-answer rule: a refusal here keeps
  * the Plan pending instead of approving work that no goal tracks. The replace
@@ -124,6 +138,7 @@ export declare function goalObjectiveFor(sessionId: string, ref: PlanDocumentRef
  * @param sessionId - the session that owns both the review and the goal.
  * @param plan - the plan markdown under review (validated non-empty).
  * @param ref - the plan document identity used for its address.
+ * @param pointer - whether the logged plan can be read back, and at which seq.
  * @returns Whether the goal now tracks this plan, or why it does not.
  */
-export declare function setPlanAsGoal(remote: GoalRemote | undefined, sessionId: string, plan: string, ref: PlanDocumentRef): Promise<GoalHandoff>;
+export declare function setPlanAsGoal(remote: GoalRemote | undefined, sessionId: string, plan: string, ref: PlanDocumentRef, pointer: PlanEventPointer): Promise<GoalHandoff>;

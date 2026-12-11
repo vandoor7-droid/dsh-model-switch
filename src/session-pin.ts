@@ -13,6 +13,9 @@
  * @module
  */
 
+/** How many session pins one settings file keeps. */
+export const SESSION_GROUP_PIN_LIMIT = 256
+
 /** Stored form of one session's pin. */
 export interface SessionGroupPinEntry {
   session: string
@@ -86,5 +89,8 @@ export function withSessionGroupPin(
   if (session.trim() !== '' && trimmedProvider !== '' && trimmedGroup !== '') {
     kept.push({ session: session.trim(), provider: trimmedProvider, groupId: trimmedGroup })
   }
-  return kept
+  // A pin outlives the session it names, so an unbounded list would grow with
+  // every deleted session. The newest entries are the ones a switch can still
+  // affect, so the oldest are the ones to drop.
+  return kept.length > SESSION_GROUP_PIN_LIMIT ? kept.slice(-SESSION_GROUP_PIN_LIMIT) : kept
 }

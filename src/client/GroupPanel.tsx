@@ -1,6 +1,6 @@
 /**
- * Sidebar panel backing the Model Switch entry: an overview of every provider's
- * configuration groups plus the window-narrowing switch.
+ * Sidebar panel backing the Model Switch entry: an overview of every global
+ * configuration group plus the window-narrowing switch for provider defaults.
  *
  * The panel is root-scoped, so it deliberately shows only deployment-wide state.
  * Per-session state — which group this conversation runs and whether a switch
@@ -15,16 +15,19 @@ import './group-locales.ts'
 
 /** One group row the panel renders. */
 export interface GroupPanelRow {
-  readonly provider: string
   readonly groupId: string
   readonly label: string
+  /** `provider · model` of the group's main model; blank when it pins none. */
+  readonly main: string
+  /** How many capability routes the group pins. */
+  readonly routes: number
 }
 
 /** What the panel reads and toggles. */
 export interface GroupPanelInjected {
-  /** Every group across every provider, default first per provider. */
+  /** Every configured global group, in stored order. */
   rows: () => readonly GroupPanelRow[]
-  /** Whether the effective window is narrowed to the group compaction model. */
+  /** Whether the effective window is narrowed to the provider default's compaction model. */
   syncEnabled: () => boolean
   /** Flip the narrowing switch. */
   toggleSync: () => Promise<void>
@@ -45,7 +48,7 @@ export function GroupPanelIcon({ size }: PropsRuntime<'sidebar.panellist'>) {
 
 export type GroupPanelProps = PropsRuntime<'main'> & InjectFace<GroupPanelInjected> & PropsLocale<'group-switch'>
 
-/** The panel body: every group, then the narrowing switch. */
+/** The panel body: every global group, then the narrowing switch. */
 export function GroupPanel({ rows, syncEnabled, toggleSync, t }: GroupPanelProps) {
   const list = rows()
   const on = syncEnabled()
@@ -58,12 +61,13 @@ export function GroupPanel({ rows, syncEnabled, toggleSync, t }: GroupPanelProps
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {list.map(row => (
               <div
-                key={`${row.provider}/${row.groupId}`}
+                key={row.groupId}
                 style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0' }}
               >
-                <span>{row.provider}</span>
-                <span style={{ opacity: 0.75 }}>
-                  {row.groupId === '' ? t('menu.title') : row.label === '' ? row.groupId : row.label}
+                <span>{row.label === '' ? row.groupId : row.label}</span>
+                <span style={{ opacity: 0.75, textAlign: 'right' }}>
+                  {row.main === '' ? '—' : row.main}
+                  {row.routes === 0 ? '' : ' · ' + row.routes}
                 </span>
               </div>
             ))}

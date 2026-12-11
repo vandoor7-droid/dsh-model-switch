@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import {
@@ -13,6 +13,7 @@ import {
   name,
   officialCompactionEntry,
   resolveSessionCompactionRoute,
+  sessionBoundEngine,
   type CompactionLlm,
 } from '../src/compaction.ts'
 
@@ -405,5 +406,176 @@ describe('compactionLlm & resolveSessionCompactionRoute', () => {
     expect(resolveSessionCompactionRoute(ctx, '')).toBeUndefined()
     expect(resolveSessionCompactionRoute(ctx, undefined)).toBeUndefined()
     expect(compactionScope(ctx)).toBe(ctx)
+  })
+})
+
+describe('compactionScope window narrowing policy', () => {
+  /** Warm the module capacity cache: the first pass misses and never narrows. */
+  async function warm() {
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+
+  /**
+   * The engine fiber's own `ctx.llm` — the shadowed proxy, which is what the
+   * real mount sees; the extending context still resolves the base service.
+   */
+  async function scopedLlm(entries: Record<string, { contextWindow: number; defaultMaxTokens?: number }>, config: Record<string, unknown>, settings: Record<string, unknown>, sessionHeader?: Record<string, unknown>) {
+    const { ctx } = bench({ settings })
+    if (sessionHeader !== undefined) {
+      ctx.provide('sessions', { get: (id: string) => id === 'session-hdr' ? { requestHeader: () => ({ config: sessionHeader }) } : undefined } as never)
+    }
+    const real: CompactionLlm = {
+      stream: (): AsyncIterable<StreamChunk> => { throw new Error('unused') },
+      resolveModelInfo: async (provider: string, model: string) => {
+        const shape = entries[`${provider}/${model}`]
+        if (shape === undefined) throw new Error('unknown route')
+        return { provider, id: model, name: model, context: { contextWindow: shape.contextWindow }, ...(shape.defaultMaxTokens === undefined ? {} : { defaultMaxTokens: shape.defaultMaxTokens }) }
+      },
+    }
+    ctx.provide('llm', real as never)
+    let engineCtx: Context | undefined
+    class CaptureEngine extends Service {
+      constructor(c: Context) {
+        super(c, 'compaction-narrow-capture')
+        engineCtx = c
+      }
+    }
+    await compactionScope(ctx, config).plugin(CaptureEngine as never)
+    return engineCtx!.llm as unknown as CompactionLlm
+  }
+
+  // Lab regression (0.6.3): main 500k reserving 128k of output + a pinned group
+  // whose compaction model is 128k. The old guard reserved the COMPACT model's
+  // 16k instead, narrowed to 128k, and resolveCompactSpec then left zero message
+  // budget: TargetPressureConfigError on every step, auto-compaction dead.
+  it('refuses a narrowing the engine cannot price at the main reservation', async () => {
+    const llm = await scopedLlm({
+      'reg/reg-main': { contextWindow: 500_000, defaultMaxTokens: 128_000 },
+      'reg-c/reg-small': { contextWindow: 128_000, defaultMaxTokens: 16_000 },
+    }, {}, {
+      providerGroups: { reg: { compactProvider: 'reg-c', compactModel: 'reg-small' } },
+    })
+    const first = await llm.resolveModelInfo('reg', 'reg-main', new AbortController().signal)
+    expect(first.context?.contextWindow).toBe(500_000) // first pass: capacity not cached yet
+    await warm()
+    const second = await llm.resolveModelInfo('reg', 'reg-main', new AbortController().signal)
+    expect(second.context?.contextWindow).toBe(500_000) // kept no-message-budget, not 128k
+    // Every other disclosure field survives the untouched pass-through.
+    expect(second.defaultMaxTokens).toBe(128_000)
+  })
+
+  it('narrows when the row config leaves the engine all budgets positive', async () => {
+    const llm = await scopedLlm({
+      'ok/ok-main': { contextWindow: 500_000, defaultMaxTokens: 32_000 },
+      'ok-c/ok-small': { contextWindow: 128_000, defaultMaxTokens: 16_000 },
+    }, { headroomTokens: 0 }, {
+      providerGroups: { ok: { compactProvider: 'ok-c', compactModel: 'ok-small' } },
+    })
+    await llm.resolveModelInfo('ok', 'ok-main')
+    await warm()
+    const second = await llm.resolveModelInfo('ok', 'ok-main')
+    // 128 000 candidate - 32 000 main reservation = 96 000 message budget;
+    // threshold min(102 400, 96 000) = 96 000; retain 15 360 < 96 000.
+    expect(second.context?.contextWindow).toBe(128_000)
+    // The narrowing is detached: the real service object keeps its capacity.
+    expect(second.defaultMaxTokens).toBe(32_000)
+  })
+
+  it('prices the row modelPolicies override for the exact route only', async () => {
+    const entries = {
+      'mp/mp-main': { contextWindow: 500_000, defaultMaxTokens: 32_000 },
+      'mp/mp-wide': { contextWindow: 200_000, defaultMaxTokens: 8_000 },
+      'mp/mp-other': { contextWindow: 500_000, defaultMaxTokens: 32_000 },
+    }
+    const llm = await scopedLlm(entries, {
+      headroomTokens: 400_000,
+      modelPolicies: [{ provider: 'mp', model: 'mp-main', headroomTokens: 0 }],
+    }, {
+      providerGroups: { mp: { compactProvider: 'mp', compactModel: 'mp-wide' } },
+    })
+    // Warm the compact capacity (same provider/model as the main route here).
+    await llm.resolveModelInfo('mp', 'mp-main')
+    await warm()
+    // Priced route matches the override: 200k candidate, 168k message budget,
+    // headroom 0, threshold min(160 000, 168 000) = 160 000, retain 26 880.
+    const narrowed = await llm.resolveModelInfo('mp', 'mp-main')
+    expect(narrowed.context?.contextWindow).toBe(200_000)
+    // Another model on the same provider keeps the row headroom (400k), which
+    // kills the pressure budget: no advertised narrowing.
+    const other = await llm.resolveModelInfo('mp', 'mp-other')
+    expect(other.context?.contextWindow).toBe(500_000)
+  })
+
+  it('stays disabled when settings are unreachable and honors contextWindowSync false', async () => {
+    const llmOff = await scopedLlm({
+      'off/off-main': { contextWindow: 500_000, defaultMaxTokens: 32_000 },
+      'off-c/off-small': { contextWindow: 128_000 },
+    }, { headroomTokens: 0 }, {
+      contextWindowSync: false,
+      providerGroups: { off: { compactProvider: 'off-c', compactModel: 'off-small' } },
+    })
+    await llmOff.resolveModelInfo('off', 'off-main')
+    await warm()
+    const second = await llmOff.resolveModelInfo('off', 'off-main')
+    expect(second.context?.contextWindow).toBe(500_000)
+  })
+
+  // The engine's reservation is `header.config.maxTokens ?? info.defaultMaxTokens`
+  // for the request it prices, so an explicit per-request cap must be visible to
+  // the guard exactly where the engine reads it: inside the bound compaction call.
+  it('reserves the bound session header maxTokens like the engine does', async () => {
+    const entries = {
+      'hdr/hdr-main': { contextWindow: 500_000, defaultMaxTokens: 32_000 },
+      'hdr-c/hdr-small': { contextWindow: 128_000 },
+    }
+    const config = { headroomTokens: 0 }
+    const settings = { providerGroups: { hdr: { compactProvider: 'hdr-c', compactModel: 'hdr-small' } } }
+    const llm = await scopedLlm(entries, config, settings, { provider: 'hdr', model: 'hdr-main', maxTokens: 400_000 })
+    // Warm the compact capacity cache without a bound session.
+    await llm.resolveModelInfo('hdr', 'hdr-main')
+    await warm()
+    // Unbound call: only the adapter default (32 000) is known, so it narrows.
+    expect((await llm.resolveModelInfo('hdr', 'hdr-main')).context?.contextWindow).toBe(128_000)
+
+    /** An engine stand-in whose pricing call runs inside the session binding. */
+    class ProbeEngine {
+      lm!: CompactionLlm
+      async compactIfNeeded(_agent: unknown): Promise<null> {
+        await this.lm.resolveModelInfo('hdr', 'hdr-main')
+        return null
+      }
+    }
+    const Bound = sessionBoundEngine(ProbeEngine as never) as unknown as typeof ProbeEngine
+    const probe = new Bound()
+    probe.lm = llm
+    // Bound call: the session header's 400 000 output cap leaves no message
+    // budget at 128 000, so the official window is kept.
+    await probe.compactIfNeeded({ session: { id: 'session-hdr' } })
+    expect((await llm.resolveModelInfo('hdr', 'hdr-main')).context?.contextWindow).toBe(128_000)
+  })
+
+  it('ignores a session header that names another route', async () => {
+    const entries = {
+      'hdr2/hdr2-main': { contextWindow: 500_000, defaultMaxTokens: 32_000 },
+      'hdr2-c/hdr2-small': { contextWindow: 128_000 },
+    }
+    const llm = await scopedLlm(entries, { headroomTokens: 0 }, {
+      providerGroups: { hdr2: { compactProvider: 'hdr2-c', compactModel: 'hdr2-small' } },
+    }, { provider: 'hdr2', model: 'hdr2-other', maxTokens: 400_000 })
+    await llm.resolveModelInfo('hdr2', 'hdr2-main')
+    await warm()
+    class ProbeEngine {
+      lm!: CompactionLlm
+      async compactIfNeeded(_agent: unknown): Promise<null> {
+        await this.lm.resolveModelInfo('hdr2', 'hdr2-main')
+        return null
+      }
+    }
+    const Bound = sessionBoundEngine(ProbeEngine as never) as unknown as typeof ProbeEngine
+    const probe = new Bound()
+    probe.lm = llm
+    await probe.compactIfNeeded({ session: { id: 'session-hdr' } })
+    // Mismatch: the header belongs to another model, so the adapter default rules.
+    expect((await llm.resolveModelInfo('hdr2', 'hdr2-main')).context?.contextWindow).toBe(128_000)
   })
 })

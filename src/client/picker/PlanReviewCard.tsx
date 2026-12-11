@@ -9,6 +9,7 @@ import {
 import { PlanDismissalUnsupportedError, dismissPendingQuestion } from '../../picker/pending-dismissal.ts'
 import { discussPlan, type CancelTurn } from '../../picker/discuss-plan.ts'
 import { setPlanAsGoal, type GoalRemote } from '../../picker/plan-goal.ts'
+import type { PlanEventPointer } from '../../plan-pointer.js'
 import { ComposerPicker } from './ComposerPicker.tsx'
 import type { PlanPreviewBinding } from './plan-preview.ts'
 import { pickerDirectoryViewOrdered, type PickerDirectoryFace, type PickerDirectoryView } from './PickerDirectory.ts'
@@ -40,6 +41,28 @@ function PickerGuard({ children, errorLabel, retryLabel }: PickerGuardProps) {
   )
 }
 
+/**
+ * Ask the Host where this plan was logged.
+ *
+ * A Host that answers nothing, throws, or exposes no endpoint only downgrades the
+ * pointer: the goal is still armed, and its objective falls back to a search-based
+ * read instruction instead of to the plan body.
+ * @param planEvent - the Host lookup, absent when the endpoint is unavailable.
+ * @param sessionId - the session that owns the review.
+ * @returns the pointer, unreadable when nothing can be resolved.
+ */
+async function resolvePlanPointer(
+  planEvent: ((sessionId: string) => Promise<PlanEventPointer>) | undefined,
+  sessionId: string,
+): Promise<PlanEventPointer> {
+  if (planEvent === undefined) return { readable: false }
+  try {
+    return await planEvent(sessionId)
+  } catch {
+    return { readable: false }
+  }
+}
+
 export interface PlanReviewFace extends PickerDirectoryFace {
   available: boolean
   resolveInteractionOperations?: () => PickerInteractionOperations | undefined
@@ -51,6 +74,8 @@ export interface PlanReviewFace extends PickerDirectoryFace {
   refreshProviderLock: () => void
   /** Released goal remote; absent when this deployment mounts no goal service. */
   goalRemote: () => GoalRemote | undefined
+  /** Host lookup of the logged plan pointer; absent on a Host that exposes none. */
+  planEvent?: (sessionId: string) => Promise<PlanEventPointer>
   /** Full-plan sidebar navigation (ui-plan's registered opener). */
   planPreview: PlanPreviewBinding
   /** Live catalog-group-id → card-key map from ProviderDirectory. */
@@ -126,6 +151,8 @@ interface PlanReviewStateProps {
   directory: PickerDirectoryView
   t: PlanReviewCardProps['t']
   goalRemote: () => GoalRemote | undefined
+  /** Host lookup of the logged plan pointer; absent on a Host that exposes none. */
+  planEvent?: (sessionId: string) => Promise<PlanEventPointer>
   planPreview: PlanPreviewBinding
   resolveInteractionOperations?: () => PickerInteractionOperations | undefined
   /** Resolve a provider key to its ProviderDirectory role for runtime icons. */
@@ -176,6 +203,7 @@ export function PlanReviewCard(props: PlanReviewCardProps) {
     directory={pickerDirectoryViewOrdered(snapshot, props, order, props.catalogRoutes?.() ?? {})}
     t={props.t}
     goalRemote={props.goalRemote}
+    {...props.planEvent === undefined ? {} : { planEvent: props.planEvent }}
     planPreview={props.planPreview}
     {...props.resolveInteractionOperations === undefined ? {} : { resolveInteractionOperations: props.resolveInteractionOperations }}
     {...props.roleOf === undefined ? {} : { roleOf: props.roleOf }}
@@ -184,7 +212,7 @@ export function PlanReviewCard(props: PlanReviewCardProps) {
 }
 
 function PlanReviewState({
-  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planPreview, resolveInteractionOperations, roleOf, cancelTurn,
+  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planEvent, planPreview, resolveInteractionOperations, roleOf, cancelTurn,
 }: PlanReviewStateProps) {
   const { snapshot, getDirectorySnapshot, load, select } = directory
   const [execution, setExecution] = useState<ModelSelection | undefined>(snapshot.current ?? undefined)
@@ -318,10 +346,13 @@ function PlanReviewState({
   const onRunAsGoal = (): void => {
     if (execution === undefined || !executionAllowed || !available || busy || blocked || goal === undefined) return
     settle(async () => {
+      // Where the Host logged this plan: the objective points there instead of
+      // carrying the body, and a failed lookup only downgrades the pointer.
+      const pointer = await resolvePlanPointer(planEvent, matched.sessionId)
       const handoff = await setPlanAsGoal(goal, matched.sessionId, review.plan, {
         ...(review.callId === undefined ? {} : { callId: review.callId }),
         requestKey: matched.key,
-      })
+      }, pointer)
       if (handoff.kind === 'unsupported') throw new Error(t('plan.goalUnsupported'))
       if (handoff.kind === 'failed') {
         const message = handoff.code === undefined ? handoff.message : `${handoff.code}: ${handoff.message}`

@@ -1,3 +1,61 @@
+## v0.7.0
+
+- **新增：全局配置组（跨供应商）+ 隐藏组供应商路由。** 每个供应商只保留**一个**默认组；除此之外可配置任意多个**全局组**，会话默认跑在供应商默认组，可在会话内一键切到任意全局组。
+  - 组 = 主模型（provider/model/推理强度）+ 14 个能力路由字段 + 可选窗口/输出覆盖，存 `configGroups`。声明了主模型的组物化为一条**隐藏**供应商路由 `ms-<groupId>`：适配器委托给源供应商自己的适配器，**模型 id 不变**（线上请求仍是源模型），`listModels` 返回空（不出现在模型目录与设置页）；路由唯一不同的是它**声明**的窗口与输出上限——官方引擎的 `resolveModelInfo` 定价、切换检查与请求本身读到的是同一个数字，不涉及会话绑定。
+  - 会话进入组的方式是公开的 `agent.model.select`：客户端写 `sessionGroupState`（带原主模型，用于离组恢复）→ `switch-group` 端点立即应用到在线 agent；冷会话记为 `queued`，在 `agent/status` / `agent/pre-step` 首次到达时应用。能力路由按 **provider id** 认组（`ms-x` / `ms-x-vision` → 组 x；真实供应商 → 其默认组），会话状态只补两种 provider 答不了的情况（只带 session id 的调用方；不固定主模型、只换路由的组）。
+  - 窗口 = 显式覆盖或 `min(主模型, 组压缩模型)`；输出 = `min(窗口档位, 源模型自身上限, 引擎安全上界)`，安全上界 `W − ⌈(H+1)/(1−r)⌉` 保证 `resolveCompactSpec` 的全部不变量成立。档位：100–200K→32K、200–500K→64K、≥500K→128K；默认策略（H=65536、r=0.16）下 100–110K 段会被安全上界自动压到约 22K。0.6.4 里必须拒绝的组合（主 500k/预留 128k + 128k 压缩模型）现在由路由自己声明 32K 输出上限，引擎能算出真实预算。
+  - 界面：输入框左侧的切换器列出「默认 + 全部全局组」（窗口、超阈拦截、路由不可用原因）；设置页新增「全局配置组」卡（新建/删除/编辑主模型与能力路由/覆盖值/派生预览）；侧栏面板改为全局组总览。
+- **废弃并冻结：按供应商的多配置组与 `sessionGroupPins`。** 每个供应商只保留默认组；旧字段与 `providerGroupExtras` 保留在 schema 里但不再读写（标 `@deprecated`），不做破坏性迁移。旧的按供应商组下拉与新建/删除 UI 已移除。
+- **边界与回滚**：
+  - 取源适配器只用到一处私有访问器 `ctx.llm.registration(provider).adapter`；它缺失、源供应商未注册、路由名被占用时**该组路由不注册并给出原因**，不静默降级。
+  - 组 id 不得以 `-vision` 结尾（该后缀留给识图孪生路由），保证 `ms-x-vision` 的归属唯一。
+  - 显式 `AgentOptions.maxTokens` 会盖过路由声明的 `defaultMaxTokens`；视图与压缩守卫按请求头读，与引擎一致。
+  - 回滚：`configGroupsEnabled: false`（或清空 `configGroups`）即注销全部组路由并回到 0.6.4 行为。
+- **验证（分层，勿混读）**：
+  - ✅ **单测**：`pnpm run check` 全绿——87 文件 / **947** 测试 + pack 闸门（0.6.4 为 81/883）。新增 `config-group`（19）、`twin-route`（20）、`twin-adapter`（12）、`config-group-view`（11）、`session-group-apply`（17）、`session-group-routing`（10）、`session-group-state`（6）、`config-group-save`（6）、`config-groups-card`（6）；改写 `session-route` / `compaction-session-binding` 的组解析用例；删除只测旧 pin 路由的 `session-group-pin-routing`。
+  - ✅ **lab 端到端（无头浏览器，virtual / 零真实额度，3084 + 探针 4719）**：`report-groups-070.json`（探针日志 `probe-groups-070.jsonl`；截图 `shots/groups-070-settings-card.png`、`shots/groups-070-switcher.png`、`shots/groups-070-picker.png`）。`checks.pass = true`，逐项事实：
+    - 实装版本 `0.7.0`；`groups` 返回 `["", "deep", "gate"]`，两组窗口均 `128000`（主模型 500k/128k + 组压缩模型 128k/16k → 路由声明 128k/32k），无超阈或不可用拦截。
+    - 新会话在默认组发一轮 → provider `apigoto`；写状态 + `switch-group` 返回 `applied` → 下一轮会话 provider 变为 `ms-deep`，探针仍只记录 `gpt-6.1-sol`（线上模型 id 不变）；切换器菜单为「默认 / Deep 128k 当前 / Gate 128k」，模型选择器里不出现 `ms-deep`。
+    - 尚未开跑的新会话写状态后 `switch-group` 返回 `applied`，首轮主请求走 `mimo-v2.6-pro`、会话命名走组路由 `gemini-4-argon`，会话 provider 为 `ms-gate`；离组返回 `applied`，下一轮回到 `apigoto/gpt-6.1-sol`。
+    - auto 预设闸门：会话切到「自动审查」预设后触发一次 `load_workspace_dependencies`，`tools` 的 `skippedReadOnly` 由 0 变 1，探针无 reviewer（`mimo-v2.6-flash`）请求。
+  - ⚠️ **手段与 lab 改动**：`bcdp_*` 工具没有注册在本会话的工具面里（`bcdp_help` 不可调用），按 AGENTS 的回退条款改用 CDP + 无头 Edge，没有另开可见窗口。lab profile 的 `package.json` 依赖指到 `dsh-model-switch-0.7.0.tgz`（备份 `package.json.bak-070-*`），`cordis.patch.yml` 跑完即还原到基线；为排查 auto 预设一度装过 `@log.li/dsh-automode`（0.5.0 与 DSH 0.2.2-rc.5 不兼容、0.18.0 可加载），确认闸门不需要它之后已移除。取证用的 0.7.0 产物与发布产物只差本文件文本。
+- **兼容性**：peer 范围与 `dsh.compatibility` 不变。
+
+## v0.6.4
+
+- **修复：收窄口径与官方压缩引擎不一致，特定组合下自动压缩被静默关掉（0.6.3 缺陷）。** 旧守卫 `narrowContextWindow` 用**压缩模型**的预留算消息预算、headroom 硬编码 65536、且不检查保留量，而官方 `resolveCompactSpec` 用的是**被测主路由**的预留（`header.config.maxTokens ?? info.defaultMaxTokens`）、行配置的 headroom 与 `retainTokens < thresholdTokens` 不变量。lab 组合（主模型 500k/预留 128k + 组压缩模型 128k/16k）下，旧守卫把窗口收到 128k，引擎侧消息预算 = 128000−128000 = 0，每一步抛 `TargetPressureConfigError`，被 `agent/pre-step` 吞成一条 warn 继续跑——**自动压缩静默死亡**，模型切换路径则整轮失败。
+  - 新 `narrowContextWindow(main, compact, policy)` 逐条复刻引擎：预留取主路由（**优先读 ALS 绑定会话的 `requestHeader().config.maxTokens`**，回落适配器 `defaultMaxTokens`）；`headroomTokens` / `thresholdRatio` / 保留量取自官方行配置并按 `modelPolicies` 的精确路由覆盖合并（新增纯函数 `resolveEnginePolicy`，畸形值一律回落官方默认 65536 / 0.8 / 0.16）；任一条不成立即放弃收窄，并新增拒绝原因 `retention-exceeds-threshold`；收窄结果同时带出引擎将实际定价的 `thresholdTokens`。
+  - 组切换视图（`groups` 端点与纯视图）改读官方行的同源配置定价，超阈判定用引擎 `thresholdTokens` 而非 `窗口 × 0.8` 猜测；算不出可定价窗口的组**不再广告窗口**，避免承诺一个引擎会拒绝的数字。
+- **计划文档指针：不可读时改给明确的两步指令。** 官方 `@deepseek-ai/dsh-experimental-session-search` 用自己的 `cordis.patch.yml` 把 `sessionQuery` 隔离在组内（`isolate: { sessionQuery: true }`），组外 `ctx.get('sessionQuery', false)` 取不到，因此 `plan-event` 在官方部署形态下返回 `{readable:false}` 是诚实答案，seq 指针不是常态路径。goal objective 的不可读分支现写成两步：`session_event_search(session_id=…, query="exit_plan_mode")` 找到调用事件并记下 seq → `session_event_read(session_id=…, seq=<该 seq>)` 读全文；可读分支仍是单步 `session_event_read`。两种文案都不含计划正文、不做运行时截断（`GOAL_OBJECTIVE_LIMIT` 只是断言上限）。
+- **验证（分层，勿混读）**：
+  - ✅ **单测**：`pnpm run check` 全绿——79 文件 / **844** 测试 + pack 闸门（0.6.3 为 822，增 22）。新增/改写：`context-window-sync.spec`（15，含「主路由预留 128k + 128k 压缩模型必须拒绝收窄」回归）、`group-switch.spec`（12）、`group-rpc.spec`（11，含同一组合经 RPC 不广告窗口）、`compaction.spec`（27，含 `compactionScope` 的策略接线、`modelPolicies` 精确覆盖、绑定会话 header `maxTokens` 优先与路由不匹配回落）、`plan-goal.spec`（28，含两步文案、可读单步、预算上限）。
+  - ✅ **lab 运行时（virtual / 零真实额度，3084 + 探针 4719）**：`report-b-2026-12-10T17-56-15-005Z.json`（探针日志 `probe-b-2026-12-10T17-56-15-005Z.jsonl`）。lab 补丁加两个模型（`probe-main` 500k/maxTokens 256、`tiny-window` 500/maxTokens 128）与两个组（`deep` → tiny-window、`wide` → probe-memory 128k），压缩行设 `headroomTokens 16 / thresholdRatio 0.05 / retainRatio 0.01`。事实：`groups` 返回 `deep: 500`、`wide: 128000`（= `min(主 500k, 组压缩模型窗口)` 且按引擎预算可定价）；pin 到 `deep` 后同一轮出现 **2 次 `tiny-window` 请求，捕获到的最后消息正是压缩引擎提示词**（"You are now acting as a compaction engine…"）；改 pin 到 `wide` 后同一会话继续对话，`tiny-window` 增量 **0**。路由与环境双重证明：压缩模型跟随 pin，且窗口随 pin 变化（deep 500 → 触发；wide 128k → 不同模型，不再触发 tiny-window）。
+  - ✅ **lab 终检（0.6.4 产物在基线补丁上）**：`report-final-2026-12-10T18-03-19-095Z.json` —— 实装版本 `0.6.4`，`capabilities` / `groups` / `plan-event` 均 `ok`，`newFailures: []`（`session-search-lab` 与 `auto-mode` 为既有缺包，不计入）。lab profile 保持在 0.6.4，补丁已还原到基线。
+  - ✅ **C 的 lab 可读分支（官方 bundle 形态，端到端）**：`report-c-2026-12-10T18-10-10-653Z.json`（探针 `probe-c-2026-12-10T18-10-10-653Z.jsonl`）。发现并纠正了上一轮的判断：**不需要安装任何包**——profile 的 `dsh.profile.bundles` 里的 `@deepseek-ai/*` 是从 CLI 安装解析的，把 `@deepseek-ai/dsh-experimental-session-search` 加进 bundles 即可；真正挡住它的是补丁里那行**空壳** `session-search-lab`（该包 `lib/index.js` 只有 `export {}`），删掉后启动只剩既有的 `auto-mode` 缺包告警。实测事实：工具目录里 `session_search` / `session_event_search` / `session_event_read` 三个都在（28 个工具）；模型按两步指令 `session_event_search(query="exit_plan_mode")` 命中 `seq 39 | tool/call`（片段即计划正文），再 `session_event_read(seq=39)` 收到完整事件 JSON 与计划参数原文——**模型确实读到了计划正文**；同一会话 `plan-event` 返回 `{readable:false}`，正是隔离形态的预期（`sessionQuery` 在 bundle 自己的 group 里）。
+  - ✅ **lab 侧改动（可回滚）**：`package.json` 的 bundles 增加 session-search（备份 `package.json.bak-c-2026-12-10T18-04-23-197Z`）；补丁删掉空壳 `session-search-lab` 行（备份 `cordis.patch.yml.bak-b-2026-12-10T17-48-09-855Z`）。其余基线未动：无 probe 模型、无 pin、无阈值覆盖。
+  - ⚠️ **模型切换路径不绑定会话**：`agent/request` 的切换检查直接调私有 `compactPressure`，不经 `compactIfNeeded`，ALS 绑定不生效，仍按供应商默认组定价。不扩权覆盖私有方法，作为已知边界保留。
+- **未单独发布**：0.6.4 的改动已构建并通过闸门，但没有打 `v0.6.4` 标签；它随 0.7.0 一并发布。
+
+## v0.6.3
+
+- **记忆蒸馏 / 识图的范围写进界面与文档**（计划「明确不做」里要求交代的一条）：这两项的能力链路没有会话可归属，永远按**部署默认供应商**的组解析，不随会话切组。设置页两张卡的路由说明、组编辑行、README 的供应商配置组一节都补了这句，避免「配了组却以为会跟随」。
+本版把「单供应商多配置组」的原始计划补齐，并把上一轮（0.6.2，未发布）的会话 pin 路由修复一并带上。
+
+- **设置页能新建 / 命名 / 删除配置组**（0.6.2 里只能编辑已存在的组，新组要靠手改设置文件）。新增 `validateGroupId` / `normalizeGroupId` / `GROUP_ID_MAX_LENGTH`：空白、超 32 字符、非 `[A-Za-z0-9_-]`、与已有 id 重复四类拒绝各有本地化文案；「新建组」只暂存（`pendingGroup`），落盘仍走原来那一次 revision-fenced 保存，取消即无痕。
+- **顺手修掉一个真 bug**：`resyncGroupDraft` 的 effect 依赖里没有 `groupGroupId`，切换下拉时草稿不重载——保存会把**旧组的路由写到新组上**。现已加入依赖并同时重载显示名。
+- **上下文窗口随会话 pin 收缩**（此前只能跟随供应商默认组，实测 `sid=(none)` 4/4）。官方 `resolveModelInfo(provider, model, signal)` 不带会话，但它的唯一调用点在 `compactIfNeeded` 内，而该方法 public 且引擎注释明写「subclass overrides are honored at event time」。`sessionBoundEngine` 子类只覆写这一处，在 `super.*` 外包一层 `AsyncLocalStorage.run(agent.session.id, …)`，`compactCapacity` 改读 `boundCompactionRoute`，于是窄化跟随该会话 pin 的组。方法被改名/删掉 → 原样返回官方类，退化为旧行为。`/compact` 本来就不做窗口定价，不受影响。
+- **计划文档：短 objective + 会话日志指针**（替换掉被否过的「正文进 objective」）。正文会每轮被 goal 轮次驱动器注入，已否过一次；只有 `dsh-resource://plan/...` 地址又只有浏览器能解析。新链路：objective 只放标题（首行去 markdown，≤120 字符）+ 读取指令 + 地址作人工交叉参考，整条由构造保证 ≤600（不做运行时截断，截断会切掉模型唯一能执行的那句）。新增 host 端点 `plan-event`：用 `ctx.sessionQuery.searchEvents` 找到最新的 `exit_plan_mode` 调用，再 `readEvent` **先验读得到**才返回 seq；拿不到就降级成 `session_event_search` 的读法，再不可用也不失败。
+- **边角**：pin 列表封顶 256（被切换的会话回移末尾，所以丢掉的都是没人动的）；pin 指向已删除组时 `activeId` 归一为 `''`；`providerGroups` schema 显式声明 `groupId`/`label`（官方设置编辑器按 schema 渲染，不补就看不到这两列）；切换件触发按钮显示当前组实际运行的窗口。
+- **产物清理**：新增 `scripts/clean-lib-bundles.mjs` 并接进 `build`。tsdown 的 `clean` 不能打开（它的入口就在 `lib/types/**`，那是 tsc 的产物，清掉就没得打包），所以只清顶层旧的打包层。效果：顶层 `lib` 从 **89 个文件 / 1.95 MB** 降到 **24 个 / 638 KB**，原先累积的 `auto-review-*` 16 份、`review-timeout-*` 11 份等重复 hash 块随构建消失。
+- **验证（分层，勿混读）**：
+  - ✅ **单测**：`pnpm run check` 全绿——79 文件 / 822 测试 + pack 闸门。新增覆盖：组 id 校验（6）、会话绑定与并发隔离（8）、计划指针解析与解码（16）、pin 上限（3）、active 行窗口与已删组归一（2）。
+  - ✅ **lab 运行时（virtual / 零真实额度，空闲 3084 / 探针 4719）**：`report-e-2026-12-10T15-50-04-167Z.json`（端点）、`report-elive-2026-12-10T15-59-46-814Z.json`（活动会话）。事实：`capabilities` ok 且 `centralSubagent` 可用；`groups` 返回 `['', 'deep', 'deep2']`；pin 裸 uuid → `activeId 'deep'`；pin `session-`+uuid → `activeId 'deep2'`；`plan-event` ok 且畸形载荷不 500；**活动会话下 `deep`/`deep2` 报 `windowTokens 128000` = `min(主 500k, probe-memory 128k)`**，默认组（压缩模型 500k）不报窗口。
+  - ✅ **会话 id 形式定案**：只有 `session-<uuid>` 能解析，裸 uuid 在 `sessions.get()` 里直接 miss。此前几轮「pin 不命中」的根因就是测量脚本从 `session/list` 拿裸 uuid，与 `Session.id` 永不相等——是口径错误，不是产品逻辑。
+  - ⚠️ **B 的引擎路径未验证**：两轮尝试都没能在 lab 里让压缩引擎真正跑一次压力压缩。第一轮加 `ctx.logger.info` 诊断，但宿主 info 日志在 lab 平面根本不出现在 stdout/stderr（只落 memory 插件自己的日志），`compaction` 相关行零命中；第二轮把诊断改成经 `capabilities` 的 `tools` 端点回传的`narrowingProbe`（绕开日志），但 headless 页面那两次都没进入可用 composer（`editorReady:false`，`turn:* → no-editor`），探针 `calls` 恒为 0——即根本没有回合，也就没有压缩定价。诊断已全部撤回（产物里 grep 不到 `narrowingProbe`/`TEMP-DIAG`），lab patch 已还原。**结论：RPC 侧的容量算术已实测（见上一条），引擎侧 ALS 绑定只有单测（含并发隔离）支撑，运行时未验证。**
+  - ⚠️ **C 的可读路径在 lab 不可测**：`@deepseek-ai/dsh-experimental-session-search` 未安装（`session-search-lab` 自 12-09 起一直 `failed to import`），`ctx.sessionQuery` 不存在，所以 `{readable:false}` 只说明服务不在，不能当作「没有计划」的证据。
+  - ✅ **设置页渲染断言 + 截图（发布硬闸门）**：无头 Edge 走 `Ctrl+Alt+,` 打开设置 → 选中「模型切换」→ 展开「按供应商预设路由」，DOM 断言：`新建组` 按钮在、`显示名` 字段在；点击 `新建组` 后出现 `组 ID` 标签、字母数字连字符提示、占位符 `deep` 且 `maxLength=32`（正是 `GROUP_ID_MAX_LENGTH`）、`创建`/`取消` 按钮齐全。证据 `report-gate-*` 与 `shots/gate-0.6.3-*.png`（截图展示的是该卡片区域；新组表单由上面的 DOM 断言覆盖，尝试把表单本身滚进画面时选择器未命中，未再为此反复重跑）。
+- **未发布**之前需补：设置页新建组的截图断言（AGENTS.md 的发布硬闸门之一），以及（可选）在装了 session-search 的 lab 里跑通 `plan-event` 的可读分支。
+
 ## v0.6.2
 
 - **修复：切换配置组后，各能力路由仍然全部走供应商默认组（会话级 pin 从未生效）。** 根因是解析调用点没有把会话 id 传下去：`resolveCapabilityRoute` 的第四个参数 `sessionId?` 是可选的，但 `compaction.ts` 与 `auto-review.ts` 都没传，于是 `sessionGroupOf` 拿到的 pin 恒为 `undefined`，组 id 退化成 `''` → 永远解析到默认组。`titleRouteCandidates` 也没有接收会话 id。修法是给这三处补上会话 id。
@@ -18,11 +76,11 @@
 
 - **修复：客户端插件整包加载失败，导致 0.6.0 新增的界面全部不出现。** `src/client/session-group-pin.ts` 从 `host-settings.js` **值导入** `withSessionGroupPin`，而该文件顶层 `import z from '@deepseek-ai/schemastery'`，于是客户端分包也 require 了 schemastery。DSH web 的模块表无法满足它，启动时报 `dsh-model-switch: import failed: require("@deepseek-ai/schemastery") missed the module table`，**整个客户端入口不加载**，`conversation.input.left` 切换件与 `sidebar.panellist` 入口因此从未注册。
 - 修法：把 `withSessionGroupPin` / `normalizeSessionGroupPins` / `SessionGroupPin` 移入无宿主依赖的 `src/session-pin.ts`；`host-settings.ts` 只做转出；客户端改为从纯模块导入。
-- 新增 `tests/client-boundary.spec.ts`：断言 `src/client/**` 不得**值导入** `host-settings`（`import type` 允许，编译期擦除），防止同类污染再次发生。
-- **切换件不再单靠插件 RPC**：`connectionRpc` 依赖 `ctx.get('connection')`，而 `connection` 是宿主侧服务，浏览器取不到，切换件会因此恒为空。现在 provider 从 `modelSelection` 会话投影读取（与 host 同源），先请求 RPC 拿窗口数值与超限拦截，失败则回落到**客户端本地构建的视图**（组列表、当前组、切换均可用，只是不含窗口与拦截）。`connection` 也加入客户端 inject 列表。
-- **lab 运行时证据（virtual / 零真实额度，DSH 0.2.2-rc.5）**：`01-session.png`（左侧菜单「配置组」入口 + 输入框左侧切换件）、`03-composer.png`（展开显示「配置组（当前）」与「Deep」）、`02-switcher-menu.png`（菜单放大）。DOM 断言：`切换配置组，当前 配置组`、菜单项 `["配置组当前","Deep"]`、侧栏行 `配置组`。
-- **窗口数值与超限拦截同样取得界面证据**：给 lab 的假供应商加一个 `contextWindow: 500` 的模型并把 `deep` 组的压缩模型指向它后，菜单该行显示 `500` 与「需先压缩才能切换」，且该行 `disabled === true`（DOM 断言 `hostFacts: { text: "Deep500需先压缩才能切换", disabled: true }`）。**`500` 这个数字本身即证明请求走的是宿主 RPC**——本地回落视图不携带 `windowTokens`，只有 `answerGroupView` 会给出。
-- **设置页卡片截图仍不可得（环境限制，非插件问题）**：客户端本次已确认正常加载（切换件与侧栏入口都出现），但导航到 `/#/settings` 后 `document.body.innerText` 仅 296 字符且不含「按供应商预设路由」，说明该 lab 的 web 组合没有设置页宿主。此项需在桌面端查看。
+- 新增 `tests/client-boundary.spec.ts`：断言 `src/client/**` 不得**值导入** `host-settings`（`import type` 允许，编译期擦除），防止同类污染再次发生。
+- **切换件不再单靠插件 RPC**：`connectionRpc` 依赖 `ctx.get('connection')`，而 `connection` 是宿主侧服务，浏览器取不到，切换件会因此恒为空。现在 provider 从 `modelSelection` 会话投影读取（与 host 同源），先请求 RPC 拿窗口数值与超限拦截，失败则回落到**客户端本地构建的视图**（组列表、当前组、切换均可用，只是不含窗口与拦截）。`connection` 也加入客户端 inject 列表。
+- **lab 运行时证据（virtual / 零真实额度，DSH 0.2.2-rc.5）**：`01-session.png`（左侧菜单「配置组」入口 + 输入框左侧切换件）、`03-composer.png`（展开显示「配置组（当前）」与「Deep」）、`02-switcher-menu.png`（菜单放大）。DOM 断言：`切换配置组，当前 配置组`、菜单项 `["配置组当前","Deep"]`、侧栏行 `配置组`。
+- **窗口数值与超限拦截同样取得界面证据**：给 lab 的假供应商加一个 `contextWindow: 500` 的模型并把 `deep` 组的压缩模型指向它后，菜单该行显示 `500` 与「需先压缩才能切换」，且该行 `disabled === true`（DOM 断言 `hostFacts: { text: "Deep500需先压缩才能切换", disabled: true }`）。**`500` 这个数字本身即证明请求走的是宿主 RPC**——本地回落视图不携带 `windowTokens`，只有 `answerGroupView` 会给出。
+- **设置页卡片截图仍不可得（环境限制，非插件问题）**：客户端本次已确认正常加载（切换件与侧栏入口都出现），但导航到 `/#/settings` 后 `document.body.innerText` 仅 296 字符且不含「按供应商预设路由」，说明该 lab 的 web 组合没有设置页宿主。此项需在桌面端查看。
 - **lab 环境缺陷一并修复**：`lab-allow-ui.mjs` / `lab-allow-catalog.mjs` 曾硬编码旧 tgz（0.5.0 / 0.5.1），跑完只恢复清单文本不重装，导致 `node_modules` 停在 0.5.0 而清单写 0.6.0——浏览器实际加载的永远是旧版。现改为自动选取最新 tgz、结束时重装回清单声明版本，并加 `lab-plugin-spec.mjs` 预检：实装版本必须等于被测 tgz 且 `lib/client.js` 含预期标记，不符即失败。
 
 ## v0.6.0

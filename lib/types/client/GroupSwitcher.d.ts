@@ -1,33 +1,40 @@
 /**
  * Composer group switcher: the current configuration group of this Session, and
- * a one-click switch to the provider's other groups.
+ * a one-click switch to any global group.
  *
  * Registered at `conversation.input.left`, the compact controls immediately
- * left of the model seat. The control stays invisible unless the provider has
- * more than one group, so a deployment that never created a second group sees
- * no new chrome at all.
+ * left of the model seat. The control stays invisible unless at least one
+ * global group is configured, so a deployment that never created one sees no
+ * new chrome at all.
  *
- * A switch is session-local: the write lands on this Session's pin only, so
- * another Session on the same provider keeps its own group and the provider's
- * default group still serves every new Session.
+ * A switch is session-local: the write lands on this Session's state only, so
+ * another Session keeps its own group and every new Session still starts on the
+ * provider default.
  */
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import type { GroupSwitchView } from '../group-switch.ts';
+import type { GroupSwitchView } from '../config-group-view.ts';
 import './group-locales.ts';
+/** The main model a session leaves behind when it enters a group. */
+interface HomeSelection {
+    readonly provider: string;
+    readonly model: string;
+    readonly reasoningEffort?: string;
+}
 /** What the host and the settings form offer this control. */
 export interface GroupSwitcherInjected {
-    /** Host answer: groups, their windows and the over-threshold block. */
+    /** Host answer: groups, their windows, the over-threshold block and route availability. */
     load: (sessionId: string, provider: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>;
     /**
      * Local answer built from the settings already on the client.
      *
      * Used when the host RPC is unreachable: it still lists the groups and which
-     * one this Session runs, so the switch itself keeps working. Windows and the
-     * over-threshold block are host-only facts and stay absent here.
+     * one this Session runs, so the switch itself keeps working. Windows, the
+     * over-threshold block and route availability are host-only facts and stay
+     * absent here.
      */
     loadLocal: (sessionId: string, provider: string) => GroupSwitchView | undefined;
-    /** Write this Session's pin; a blank id returns to the provider default. */
-    switchTo: (sessionId: string, provider: string, groupId: string) => Promise<void>;
+    /** Record this Session's group and apply it; a blank id returns to the default. */
+    switchTo: (sessionId: string, provider: string, groupId: string, home?: HomeSelection) => Promise<void>;
     /** Formatted window size for a token count. */
     formatWindow: (tokens: number) => string;
 }
@@ -41,3 +48,4 @@ export type GroupSwitcherProps = PropsRuntime<'conversation.input.left'> & Injec
  * cached at mount would be stale by the time the user clicks.
  */
 export declare function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, formatWindow, t }: GroupSwitcherProps): import("react").JSX.Element | null;
+export {};

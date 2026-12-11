@@ -1,6 +1,7 @@
 import type { ProviderGroupsStorage } from './provider-group.js'
 import type { SessionGroupPinEntry } from './host-settings.js'
-import type { GroupSwitchView } from './group-switch.js'
+import type { GroupSwitchView } from './config-group-view.js'
+import type { ConfigGroupEntry, SessionGroupStateEntry } from './config-group.js'
 import { DEFAULT_READ_ONLY_TOOLS, hasConditionalRelease, isAllowedByList } from './tool-allowlist.js'
 
 export const MODEL_SWITCH_CONFIG_ID = 'model-switch'
@@ -31,8 +32,17 @@ export interface ModelSwitchSettingsView {
    * value is an explicit `false`, matching the host's own `!== false` read.
    */
   contextWindowSync?: boolean
-  /** Session → pinned group; the switcher writes this and nothing else. */
+  /**
+   * Session → pinned group; the switcher writes this and nothing else.
+   * @deprecated Frozen with the per-provider multi-group feature; the switcher no longer writes it.
+   */
   sessionGroupPins?: readonly SessionGroupPinEntry[]
+  /** Global configuration groups, stored form; edited through the global-groups card. */
+  configGroups?: readonly ConfigGroupEntry[]
+  /** Session → desired group plus the main model to restore when it leaves; the switcher writes this. */
+  sessionGroupState?: readonly SessionGroupStateEntry[]
+  /** Whether global groups and their routes are active; absent/true keeps them on. */
+  configGroupsEnabled?: boolean
 }
 
 /**
@@ -269,12 +279,14 @@ export function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefin
     if (typeof row['id'] !== 'string' || typeof row['label'] !== 'string' || typeof row['active'] !== 'boolean') return undefined
     const windowTokens = row['windowTokens']
     const blocked = row['blocked']
+    const detail = row['detail']
     groups.push({
       id: row['id'],
       label: row['label'],
       active: row['active'],
       ...(typeof windowTokens === 'number' && Number.isFinite(windowTokens) ? { windowTokens } : {}),
-      ...(blocked === 'already-active' || blocked === 'no-window' || blocked === 'over-threshold' ? { blocked } : {}),
+      ...(blocked === 'already-active' || blocked === 'over-threshold' || blocked === 'unavailable' ? { blocked } : {}),
+      ...(typeof detail === 'string' && detail !== '' ? { detail } : {}),
     })
   }
   return { provider, activeId, groups }

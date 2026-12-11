@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader'
 import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
@@ -5,8 +6,8 @@ import type {} from '@deepseek-ai/dsh-compaction'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ModelSwitchSettings } from './host-settings.js'
-import { resolveCapabilityRoute, sessionGroupOf, sessionProviderOf } from './session-route.js'
-import { applyNarrowing, narrowContextWindow, type RouteCapacity } from './context-window-sync.js'
+import { resolveCapabilityRoute, sessionProviderOf, groupRoute, type RouteBearingSettings } from './session-route.js'
+import { applyNarrowing, narrowContextWindow, resolveEnginePolicy, type EnginePressurePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
 
 /** Official compaction row this module supersedes. */
 const OFFICIAL_COMPACTION_ROW = 'compaction-basic'
@@ -84,6 +85,89 @@ export function compactionRouteOf(settings: {
   const model = settings?.compactModel?.trim()
   if (provider === undefined || provider === '' || model === undefined || model === '') return undefined
   return { provider, model }
+}
+
+/**
+ * Session id bound to the compaction call in flight.
+ *
+ * The engine prices its pressure budget from
+ * `resolveModelInfo(target.provider, target.model, signal)`, and that signature
+ * carries no session — so without this binding the effective window can only
+ * follow the provider's DEFAULT group, never the group a session pinned. The
+ * engine's own `compactIfNeeded` is public and documented as dynamically
+ * dispatched ("subclass overrides are honored at event time"), so
+ * {@link sessionBoundEngine} binds `agent.session.id` around the super call and
+ * the narrowing reads it back here.
+ *
+ * Module-level on purpose: every `model-switch-compaction` row in one process
+ * (including the per-preset rows the Host bridges) shares it, and an
+ * AsyncLocalStorage run is scoped to its own async context, so two sessions
+ * compacting at once never see each other's id. A call that binds nothing
+ * (no session exposed by the Host) reads undefined and keeps the default group,
+ * which is the pre-binding behaviour.
+ */
+const compactionSession = new AsyncLocalStorage<string | undefined>()
+
+
+/** The agent slice the session binding reads; everything else is the engine's. */
+interface AgentLike {
+  readonly session?: { readonly id?: unknown } | undefined
+}
+
+/**
+ * The session id one engine call belongs to.
+ * @param agent - the agent the engine was handed.
+ * @returns the id, or undefined when the Host exposes no usable one.
+ */
+export function sessionIdOfAgent(agent: unknown): string | undefined {
+  if (agent === null || typeof agent !== 'object') return undefined
+  const session = (agent as AgentLike).session
+  if (session === null || typeof session !== 'object') return undefined
+  const id = session.id
+  return typeof id === 'string' && id.trim() !== '' ? id : undefined
+}
+
+/**
+ * The compaction pair one provider resolves to inside the bound session.
+ *
+ * This is the same group → flat default layering every capability route uses;
+ * what the binding adds is the `sessionId` that makes a pinned group win.
+ * @param settings - live Model Switch settings.
+ * @param provider - the route the engine is pricing.
+ * @returns the pair the group names, or undefined when it pins none.
+ */
+export function boundCompactionRoute(
+  settings: RouteBearingSettings | undefined,
+  provider: string,
+): CompactionRoute | undefined {
+  return groupRoute(settings, provider, 'compaction', compactionSession.getStore())
+}
+
+/**
+ * Wrap the official engine class so every `compactIfNeeded` call carries its session.
+ *
+ * A Host that renames or drops that entry leaves the official class untouched:
+ * the narrowing then falls back to the provider's default group instead of
+ * failing, which is exactly the pre-binding behaviour.
+ * @param base - the official engine class.
+ * @returns the wrapped class, or `base` when the entry is not overridable.
+ */
+export function sessionBoundEngine(base: EngineClass): EngineClass {
+  const proto = base.prototype as unknown as Record<string, unknown>
+  if (typeof proto['compactIfNeeded'] !== 'function') return base
+  /** The official signature, so the override stays interchangeable. */
+  type BoundCall = EngineClass['prototype']['compactIfNeeded']
+  type BoundAgent = Parameters<BoundCall>[0]
+  type BoundTrigger = Parameters<BoundCall>[1]
+  type BoundResult = ReturnType<BoundCall>
+  class SessionBoundEngine extends base {
+    override compactIfNeeded(agent: BoundAgent, trigger: BoundTrigger, signal: AbortSignal): BoundResult {
+      const session = sessionIdOfAgent(agent)
+      if (session === undefined) return super.compactIfNeeded(agent, trigger, signal)
+      return compactionSession.run(session, () => super.compactIfNeeded(agent, trigger, signal))
+    }
+  }
+  return SessionBoundEngine as unknown as EngineClass
 }
 
 /**
@@ -202,10 +286,16 @@ export function resolveSessionCompactionRoute(ctx: Context, sessionId: string | 
 export interface WindowNarrowing {
   /** Whether the user enabled the feature at all. */
   readonly enabled: boolean
-  /** The group's compaction-model capacity for one provider, when resolvable. */
+  /** The pinned group's compaction-model capacity for the priced provider, when resolvable. */
   readonly compactCapacity: (provider: string) => RouteCapacity | undefined
-  /** Headroom the engine will subtract from the message budget. */
-  readonly headroomTokens: number
+  /** The merged engine policy the engine will price this exact route with. */
+  readonly policyFor: (provider: string, model: string) => EnginePressurePolicy
+  /**
+   * The exact output reservation the engine will apply to this route: the
+   * bounded session's own `header.config.maxTokens`, falling back to the
+   * adapter default the caller already read.
+   */
+  readonly reservedFor: (provider: string, model: string) => number | undefined
 }
 
 export function compactionLlm<T extends CompactionLlm>(
@@ -251,10 +341,14 @@ export function compactionLlm<T extends CompactionLlm>(
               ? undefined
               : {
                 contextWindow: info.context.contextWindow,
-                ...(typeof info.defaultMaxTokens === 'number' ? { reservedCompletionTokens: info.defaultMaxTokens } : {}),
+                // The engine reserves `header.config.maxTokens ?? info.defaultMaxTokens`
+                // for the request it prices; a header the bound session exposes wins.
+                ...(narrowing.reservedFor(provider, model) === undefined && typeof info.defaultMaxTokens !== 'number'
+                  ? {}
+                  : { reservedCompletionTokens: narrowing.reservedFor(provider, model) ?? info.defaultMaxTokens }),
               },
             narrowing.compactCapacity(provider),
-            narrowing.headroomTokens,
+            narrowing.policyFor(provider, model),
           )
           // A kept decision is a normal outcome (missing capacity, equal windows),
           // not an error worth logging on every call.
@@ -276,7 +370,7 @@ export function compactionLlm<T extends CompactionLlm>(
  * @param ctx - this row's context.
  * @returns A context shadowing `llm` when available, else `ctx`.
  */
-export function compactionScope(ctx: Context): Context {
+export function compactionScope(ctx: Context, config?: PolicyBearingConfig): Context {
   let real: CompactionLlm | undefined
   try {
     real = ctx.get('llm', false) as CompactionLlm | undefined
@@ -292,7 +386,7 @@ export function compactionScope(ctx: Context): Context {
         ctx.logger.error('model-switch: failed to resolve per-session compaction route; keeping the engine route')
         ctx.logger.error(cause)
       },
-      windowNarrowingOf(ctx, real),
+      windowNarrowingOf(ctx, real, config),
     ),
   })
 }
@@ -311,7 +405,7 @@ export function compactionScope(ctx: Context): Context {
  * @param real - the host llm used for capacity lookups.
  * @returns the capability, disabled when settings are unreachable.
  */
-function windowNarrowingOf(ctx: Context, real: CompactionLlm): WindowNarrowing {
+function windowNarrowingOf(ctx: Context, real: CompactionLlm, config: PolicyBearingConfig | undefined): WindowNarrowing {
   const settings = (): ModelSwitchSettings | undefined => {
     try {
       return ctx.get('modelSwitch', false)?.currentSettings()
@@ -329,23 +423,22 @@ function windowNarrowingOf(ctx: Context, real: CompactionLlm): WindowNarrowing {
     compactCapacity(provider: string): RouteCapacity | undefined {
       const live = settings()
       if (live === undefined) return undefined
-      // `resolveModelInfo` carries no session, so the narrowing borrows the id that the
-      // same provider's most recent request recorded. Without it the pin is invisible
-      // here and the window would only ever follow the provider's default group.
-      // Window narrowing resolves per provider only. `resolveModelInfo` carries no
-      // session and ordinary chat requests do not set `options.sessionId`, so a
-      // per-session group pin cannot reach this seam (measured: the borrowed id was
-      // always absent). The narrowed window therefore follows the provider's default group.
-      const group = sessionGroupOf(live, provider)
-      const model = group?.compactModel
-      const owner = group?.compactProvider
-      if (typeof owner !== 'string' || owner === '' || typeof model !== 'string' || model === '') return undefined
-      const cached = capacityCache.get(`${owner}/${model}`)
+      // The binding in `sessionBoundEngine` puts the call's session id in reach, so this
+      // resolves the group the session pinned rather than the provider's default group.
+      // A call that bound no session (a Host exposing none) reads undefined and keeps the
+      // default group, which is why an unconfigured deployment stays byte-identical.
+      const route = boundCompactionRoute(live, provider)
+      if (route === undefined) return undefined
+      // The candidate is the PINNED group's own compaction model for this
+      // provider; the priced model only selects the policy, resolved separately.
+      const owner = route.provider
+      const candidate = route.model
+      const cached = capacityCache.get(`${owner}/${candidate}`)
       if (cached !== undefined) return cached
-      void real.resolveModelInfo(owner, model).then(
+      void real.resolveModelInfo(owner, candidate).then(
         info => {
           if (info.context !== undefined) {
-            capacityCache.set(`${owner}/${model}`, {
+            capacityCache.set(`${owner}/${candidate}`, {
               contextWindow: info.context.contextWindow,
               ...(typeof info.defaultMaxTokens === 'number' ? { reservedCompletionTokens: info.defaultMaxTokens } : {}),
             })
@@ -355,12 +448,43 @@ function windowNarrowingOf(ctx: Context, real: CompactionLlm): WindowNarrowing {
       )
       return undefined
     },
-    get headroomTokens(): number {
-      // compaction-basic's own default; the engine subtracts it from the message
-      // budget before a pressure budget exists at all.
-      return 65_536
+    // Same merge order as resolveTargetPolicy: exact modelPolicies entry, then
+    // row defaults, then the package constants. The engine prices the route it
+    // is asked about, which is exactly the (provider, model) of this call.
+    policyFor: (provider: string, model: string) => resolveEnginePolicy(config, provider, model),
+    // The engine's `reservedCompletionTokens(header, info.defaultMaxTokens)` reads
+    // the priced request envelope. The ALS binding carries the compacting
+    // session, so an explicit per-request cap is visible exactly where the
+    // engine would read it; a route mismatch (or no bound session) answers
+    // undefined and leaves the adapter default in charge.
+    reservedFor(provider: string, model: string): number | undefined {
+      const sessionId = compactionSession.getStore()
+      if (sessionId === undefined) return undefined
+      try {
+        const sessions = ctx.get('sessions', false) as SessionsFace | undefined
+        const header = sessions?.get?.(sessionId)?.requestHeader?.()?.config
+        if (header === undefined) return undefined
+        if (text(header.provider) !== provider || text(header.model) !== model) return undefined
+        return typeof header.maxTokens === 'number' && Number.isSafeInteger(header.maxTokens) && header.maxTokens >= 0
+          ? header.maxTokens
+          : undefined
+      } catch {
+        return undefined
+      }
     },
   }
+}
+
+/** A trimmed string from an untrusted header field, or ''. */
+function text(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/** The slice of `ctx.sessions` the reservation read needs. */
+interface SessionsFace {
+  get?(id: string): {
+    requestHeader?(): { readonly config?: { readonly provider?: unknown; readonly model?: unknown; readonly maxTokens?: unknown } } | undefined
+  } | undefined
 }
 
 /**
@@ -415,7 +539,9 @@ async function mountEngine(
   }
   let fiber: MountedEngine | undefined
   try {
-    fiber = compactionScope(ctx).plugin(loaded.default as EngineClass, config)
+    // The session binding wraps the official class so its pressure pricing can see which
+    // session is compacting; a line that drops `compactIfNeeded` gets the official class.
+    fiber = compactionScope(ctx, config).plugin(sessionBoundEngine(loaded.default as EngineClass), config)
     await fiber
   } catch (cause) {
     if (fiber) {

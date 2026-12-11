@@ -1,15 +1,15 @@
 /**
  * Composer group switcher: the current configuration group of this Session, and
- * a one-click switch to the provider's other groups.
+ * a one-click switch to any global group.
  *
  * Registered at `conversation.input.left`, the compact controls immediately
- * left of the model seat. The control stays invisible unless the provider has
- * more than one group, so a deployment that never created a second group sees
- * no new chrome at all.
+ * left of the model seat. The control stays invisible unless at least one
+ * global group is configured, so a deployment that never created one sees no
+ * new chrome at all.
  *
- * A switch is session-local: the write lands on this Session's pin only, so
- * another Session on the same provider keeps its own group and the provider's
- * default group still serves every new Session.
+ * A switch is session-local: the write lands on this Session's state only, so
+ * another Session keeps its own group and every new Session still starts on the
+ * provider default.
  */
 
 import { useEffect, useRef, useState } from 'react'
@@ -17,23 +17,32 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: pulls the ui-conversation SlotMap merge for the composer seats.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { GroupSwitchView } from '../group-switch.ts'
+import type { GroupSwitchView } from '../config-group-view.ts'
+import { isTwinRoute } from '../twin-route.ts'
 import './group-locales.ts'
+
+/** The main model a session leaves behind when it enters a group. */
+interface HomeSelection {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+}
 
 /** What the host and the settings form offer this control. */
 export interface GroupSwitcherInjected {
-  /** Host answer: groups, their windows and the over-threshold block. */
+  /** Host answer: groups, their windows, the over-threshold block and route availability. */
   load: (sessionId: string, provider: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>
   /**
    * Local answer built from the settings already on the client.
    *
    * Used when the host RPC is unreachable: it still lists the groups and which
-   * one this Session runs, so the switch itself keeps working. Windows and the
-   * over-threshold block are host-only facts and stay absent here.
+   * one this Session runs, so the switch itself keeps working. Windows, the
+   * over-threshold block and route availability are host-only facts and stay
+   * absent here.
    */
   loadLocal: (sessionId: string, provider: string) => GroupSwitchView | undefined
-  /** Write this Session's pin; a blank id returns to the provider default. */
-  switchTo: (sessionId: string, provider: string, groupId: string) => Promise<void>
+  /** Record this Session's group and apply it; a blank id returns to the default. */
+  switchTo: (sessionId: string, provider: string, groupId: string, home?: HomeSelection) => Promise<void>
   /** Formatted window size for a token count. */
   formatWindow: (tokens: number) => string
 }
@@ -41,6 +50,13 @@ export interface GroupSwitcherInjected {
 /** Full component props: runtime share, injected share and the locale seat. */
 export type GroupSwitcherProps =
   PropsRuntime<'conversation.input.left'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>
+
+/** What the model-selection projection reports for this Session. */
+interface ProjectedSelection {
+  readonly provider?: string
+  readonly model?: string
+  readonly reasoningEffort?: string
+}
 
 /**
  * Render the switcher.
@@ -51,10 +67,11 @@ export type GroupSwitcherProps =
  */
 export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, formatWindow, t }: GroupSwitcherProps) {
   const [view, setView] = useState<GroupSwitchView | undefined>(undefined)
-  // The Session's provider comes from the same projection the host reads, so the
+  // The Session's selection comes from the same projection the host reads, so the
   // switcher works even when the plugin RPC is unreachable.
-  const selection = useProjection('modelSelection') as { pending?: { provider?: string }, lastUsed?: { provider?: string } } | undefined
-  const provider = (selection?.pending?.provider ?? selection?.lastUsed?.provider ?? '').trim()
+  const projected = useProjection('modelSelection') as { pending?: ProjectedSelection; lastUsed?: ProjectedSelection } | undefined
+  const current = projected?.pending ?? projected?.lastUsed
+  const provider = (current?.provider ?? '').trim()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -74,16 +91,31 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     }
   }, [load, loadLocal, sessionId, provider])
 
-  // A provider with a single group needs no control at all.
+  // The default alone is not a menu.
   if (view === undefined || view.groups.length < 2) return null
   const active = view.groups.find(group => group.active)
-  const activeLabel = active?.label === undefined || active.label === '' ? (active?.id ?? '') : active.label
-  const shown = activeLabel === '' ? t('menu.title') : activeLabel
+  const activeLabel = active === undefined || active.label === ''
+    ? (active?.id === '' || active === undefined ? t('menu.default') : active.id)
+    : active.label
+
+  const describe = (reason: unknown): string => {
+    const message = reason instanceof Error ? reason.message : String(reason)
+    if (message === 'switch-blocked') return t('error.blocked')
+    if (message === 'switch-unavailable') return t('error.unavailable', { reason: t('menu.unavailable') })
+    return t('error.rejected')
+  }
 
   const choose = (groupId: string): void => {
     setBusy(true)
     setError(null)
-    void switchTo(sessionId, view.provider, groupId).then(() => {
+    // Entering a group records the model the Session leaves behind; leaving a
+    // group keeps the one already stored.
+    const model = (current?.model ?? '').trim()
+    const effort = (current?.reasoningEffort ?? '').trim()
+    const home: HomeSelection | undefined = provider !== '' && model !== '' && !isTwinRoute(provider)
+      ? (effort === '' ? { provider, model } : { provider, model, reasoningEffort: effort })
+      : undefined
+    void switchTo(sessionId, view.provider, groupId, home).then(() => {
       if (!aliveRef.current) return
       setBusy(false)
       setOpen(false)
@@ -91,13 +123,13 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     }, (reason: unknown) => {
       if (!aliveRef.current) return
       setBusy(false)
-      setError(reason instanceof Error ? reason.message : String(reason))
+      setError(describe(reason))
     })
   }
 
   const refresh = (): void => {
-    setOpen(current => {
-      const next = !current
+    setOpen(currentOpen => {
+      const next = !currentOpen
       if (next) void load(sessionId, view.provider).then(updated => { if (aliveRef.current && updated !== undefined) setView(updated) }, () => undefined)
       return next
     })
@@ -107,7 +139,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
       <button
         type="button"
-        aria-label={t('trigger.aria', { group: shown })}
+        aria-label={t('trigger.aria', { group: activeLabel })}
         title={t('trigger.title')}
         aria-expanded={open}
         disabled={busy}
@@ -118,7 +150,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
           color: 'inherit', font: 'inherit', lineHeight: 1.4, padding: '2px 6px',
         }}
       >
-        <span>{shown}</span>
+        <span>{activeLabel}</span>
         {active?.windowTokens !== undefined && (
           <span style={{ opacity: 0.7, fontSize: '0.85em' }}>
             {formatWindow(active.windowTokens)}
@@ -131,22 +163,23 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
           role="menu"
           style={{
             position: 'absolute', bottom: '100%', left: 0, zIndex: 30, marginBottom: 6,
-            minWidth: 200, padding: 4, display: 'flex', flexDirection: 'column', gap: 2,
+            minWidth: 220, padding: 4, display: 'flex', flexDirection: 'column', gap: 2,
             background: 'Canvas', color: 'CanvasText', border: '1px solid rgba(127,127,127,0.4)',
             borderRadius: 8, boxShadow: '0 6px 20px rgba(0,0,0,0.25)',
           }}
         >
           {view.groups.map(group => {
-            const label = group.label === '' ? (group.id === '' ? t('menu.title') : group.id) : group.label
-            const blocked = group.blocked === 'over-threshold'
+            const label = group.label === '' ? (group.id === '' ? t('menu.default') : group.id) : group.label
+            const blocked = group.blocked === 'over-threshold' || group.blocked === 'unavailable'
             const reason = group.blocked === 'over-threshold'
               ? t('menu.overThreshold')
-              : group.blocked === 'no-window' ? t('menu.noWindow') : undefined
+              : group.blocked === 'unavailable' ? (group.detail ?? t('menu.unavailable')) : undefined
             return (
               <button
                 key={group.id === '' ? '__default__' : group.id}
                 type="button"
                 role="menuitem"
+                title={reason}
                 disabled={group.active || blocked || busy}
                 onClick={() => choose(group.id)}
                 style={{
@@ -171,7 +204,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
       )}
       {error !== null && (
         <span role="status" title={error} style={{ marginLeft: 6, color: 'crimson', fontSize: '0.85em' }}>
-          {t('error.action', { message: t('error.rejected') })}
+          {t('error.action', { message: error })}
         </span>
       )}
     </span>

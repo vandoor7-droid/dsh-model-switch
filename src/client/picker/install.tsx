@@ -13,6 +13,8 @@ import { selectPlanReview, type PlanCommitOutcome } from '../../picker/plan-revi
 import type { CancelTurn } from '../../picker/discuss-plan.ts'
 import type { GoalRemote } from '../../picker/plan-goal.ts'
 import { createPlanPreviewBinding, type PlanPreviewBinding } from './plan-preview.ts'
+import { fetchPlanEvent } from '../plan-event.ts'
+import type { PlanEventPointer } from '../../plan-pointer.js'
 import type { ProviderOrderSettings } from 'dsh-llm-providers-ui/order'
 import type { PickerDirectoryFace } from './PickerDirectory.ts'
 import type { PickerInteractionOperations } from './popup-dismissal.ts'
@@ -110,6 +112,8 @@ interface DirectoryFace extends PickerDirectoryFace {
   refreshProviderLock: () => void
   /** Released goal remote; absent when this deployment mounts no goal service. */
   goalRemote: () => GoalRemote | undefined
+  /** Host lookup of the logged plan pointer; absent when the endpoint is unavailable. */
+  planEvent?: (sessionId: string) => Promise<PlanEventPointer>
   /** Full-plan sidebar navigation (ui-plan's registered opener). */
   planPreview: PlanPreviewBinding
   /** Resolve a provider key to its ProviderDirectory role for runtime icons. */
@@ -205,6 +209,9 @@ export function installComposerPicker(ctx: ClientContext): void {
           void providerLockStore.refresh()
         },
         goalRemote: () => goalRemoteFrom(scope),
+        // The pointer lookup rides the same plugin RPC endpoint the group switcher
+        // uses; an unreachable Host simply yields the unreadable pointer.
+        planEvent: (sessionId: string) => fetchPlanEvent(rpcOf() as never, sessionId),
         planPreview,
         cancelTurn,
         hooks: { directory: directory.store, providerOrder: orderStore },

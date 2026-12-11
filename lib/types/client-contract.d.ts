@@ -1,6 +1,7 @@
 import type { ProviderGroupsStorage } from './provider-group.js';
 import type { SessionGroupPinEntry } from './host-settings.js';
-import type { GroupSwitchView } from './group-switch.js';
+import type { GroupSwitchView } from './config-group-view.js';
+import type { ConfigGroupEntry, SessionGroupStateEntry } from './config-group.js';
 export declare const MODEL_SWITCH_CONFIG_ID = "model-switch";
 export declare const PROVIDERS_CONFIG_ID = "llm-providers-ui";
 export interface ModelSwitchSettingsView {
@@ -35,8 +36,17 @@ export interface ModelSwitchSettingsView {
      * value is an explicit `false`, matching the host's own `!== false` read.
      */
     contextWindowSync?: boolean;
-    /** Session → pinned group; the switcher writes this and nothing else. */
+    /**
+     * Session → pinned group; the switcher writes this and nothing else.
+     * @deprecated Frozen with the per-provider multi-group feature; the switcher no longer writes it.
+     */
     sessionGroupPins?: readonly SessionGroupPinEntry[];
+    /** Global configuration groups, stored form; edited through the global-groups card. */
+    configGroups?: readonly ConfigGroupEntry[];
+    /** Session → desired group plus the main model to restore when it leaves; the switcher writes this. */
+    sessionGroupState?: readonly SessionGroupStateEntry[];
+    /** Whether global groups and their routes are active; absent/true keeps them on. */
+    configGroupsEnabled?: boolean;
 }
 /**
  * One extra (non-default) group as the settings card edits it.

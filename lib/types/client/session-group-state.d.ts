@@ -1,0 +1,29 @@
+import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client';
+import { type SessionGroupHome, type SessionGroupStateEntry } from '../config-group.js';
+/** The revision-fenced settings form one session-state write goes through. */
+export interface SessionGroupStateForm {
+    getSnapshot(): {
+        readonly revision: number | undefined;
+        readonly value: {
+            readonly sessionGroupState?: readonly SessionGroupStateEntry[];
+        } | undefined;
+    };
+    mutate(ops: readonly SettingsPathOpView[], expectedRevision?: number): Promise<boolean>;
+}
+/** How many times one write re-reads and retries after a refused write. */
+export declare const SESSION_GROUP_STATE_ATTEMPTS = 3;
+/**
+ * Record the group one session should run, or clear it with a blank group id.
+ *
+ * The write is session-local by construction: only this session's entry
+ * changes, so two sessions keep independent groups and no deployment-wide
+ * default is touched. Every attempt re-reads the snapshot, because another
+ * window or the runtime's own capture can move the revision fence between the
+ * read and the write; a refused write costs one retry instead of a lost switch.
+ * @param form - the settings form the states live in.
+ * @param session - the session id being switched.
+ * @param groupId - the group to enter; blank leaves the group.
+ * @param home - the main model to restore when leaving; omit to keep the stored one.
+ * @returns nothing; rejects with `settings-rejected` after every attempt is refused.
+ */
+export declare function saveSessionGroupStateFenced(form: SessionGroupStateForm, session: string, groupId: string, home?: SessionGroupHome): Promise<void>;

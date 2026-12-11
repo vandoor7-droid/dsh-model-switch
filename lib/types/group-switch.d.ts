@@ -12,7 +12,7 @@
  * @module
  */
 import { type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
-import { type RouteCapacity } from './context-window-sync.js';
+import { type EnginePressurePolicy, type RouteCapacity } from './context-window-sync.js';
 /** Why one target group cannot be selected right now. */
 export type GroupSwitchBlock = 'already-active' | 'no-window' | 'over-threshold';
 /** One selectable group. */
@@ -44,7 +44,7 @@ export interface GroupSwitchSettings {
     }>>;
 }
 /** Pressure fraction the official compaction engine uses by default. */
-export declare const GROUP_SWITCH_THRESHOLD_RATIO = 0.8;
+export declare const GROUP_SWITCH_THRESHOLD_RATIO: number;
 /**
  * Build the switcher view for one session.
  *
@@ -54,9 +54,11 @@ export declare const GROUP_SWITCH_THRESHOLD_RATIO = 0.8;
  * @param mainCapacity - the session route's own adapter capacity, when known.
  * @param compactCapacity - resolves a group's compaction-model capacity, when known.
  * @param usedTokens - the session's measured context, when known.
+ * @param policy - the merged engine policy for the priced route; the official
+ * defaults stand in when the caller cannot read the compaction row's config.
  * @returns the groups to list, with a block reason on any unsafe target.
  */
-export declare function groupSwitchView(settings: GroupSwitchSettings | undefined, provider: string, sessionId: string | undefined, mainCapacity: RouteCapacity | undefined, compactCapacity: (groupId: string) => RouteCapacity | undefined, usedTokens: number | undefined): GroupSwitchView;
+export declare function groupSwitchView(settings: GroupSwitchSettings | undefined, provider: string, sessionId: string | undefined, mainCapacity: RouteCapacity | undefined, compactCapacity: (groupId: string) => RouteCapacity | undefined, usedTokens: number | undefined, policy?: EnginePressurePolicy): GroupSwitchView;
 /**
  * Whether a switch to one group must be refused.
  *
