@@ -37,6 +37,14 @@ export interface GroupSwitcherInjected {
     switchTo: (sessionId: string, provider: string, groupId: string, home?: HomeSelection) => Promise<void>;
     /** Formatted window size for a token count. */
     formatWindow: (tokens: number) => string;
+    /**
+     * Drop a stored group the Session no longer runs.
+     *
+     * The official model seat cannot resolve a hidden route, so a Session that
+     * left its group through the seat keeps the stored state until the client
+     * removes it. Fire-and-forget: the caller has nothing to show on failure.
+     */
+    releaseStale?: (sessionId: string, provider: string) => void;
 }
 /** Full component props: runtime share, injected share and the locale seat. */
 export type GroupSwitcherProps = PropsRuntime<'conversation.input.left'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>;
@@ -47,5 +55,5 @@ export type GroupSwitcherProps = PropsRuntime<'conversation.input.left'> & Injec
  * blocking decision depends on the Session's live context size, and a number
  * cached at mount would be stale by the time the user clicks.
  */
-export declare function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, formatWindow, t }: GroupSwitcherProps): import("react").JSX.Element | null;
+export declare function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, releaseStale, formatWindow, t }: GroupSwitcherProps): import("react").JSX.Element | null;
 export {};

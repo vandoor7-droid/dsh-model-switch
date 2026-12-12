@@ -3,6 +3,7 @@
 export const zh = {
   'trigger.aria': '切换配置组，当前 {group}',
   'trigger.title': '配置组',
+  'trigger.titleModel': '配置组 {group} · {model}',
   'menu.title': '配置组',
   'menu.default': '默认（供应商默认组）',
   'menu.empty': '还没有可切换的全局配置组。',
@@ -19,6 +20,7 @@ export const zh = {
 export const en = {
   'trigger.aria': 'Switch configuration group, current {group}',
   'trigger.title': 'Group',
+  'trigger.titleModel': 'Group {group} · {model}',
   'menu.title': 'Configuration group',
   'menu.default': 'Default (provider group)',
   'menu.empty': 'No switchable global group yet.',

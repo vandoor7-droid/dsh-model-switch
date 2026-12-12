@@ -45,17 +45,38 @@ export interface GroupSwitcherInjected {
   switchTo: (sessionId: string, provider: string, groupId: string, home?: HomeSelection) => Promise<void>
   /** Formatted window size for a token count. */
   formatWindow: (tokens: number) => string
+  /**
+   * Drop a stored group the Session no longer runs.
+   *
+   * The official model seat cannot resolve a hidden route, so a Session that
+   * left its group through the seat keeps the stored state until the client
+   * removes it. Fire-and-forget: the caller has nothing to show on failure.
+   */
+  releaseStale?: (sessionId: string, provider: string) => void
 }
 
 /** Full component props: runtime share, injected share and the locale seat. */
 export type GroupSwitcherProps =
   PropsRuntime<'conversation.input.left'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>
 
-/** What the model-selection projection reports for this Session. */
+/** One recorded model selection. */
 interface ProjectedSelection {
   readonly provider?: string
   readonly model?: string
   readonly reasoningEffort?: string
+}
+
+/**
+ * What the model-selection projection reports for this Session.
+ *
+ * The wire view names the selection the next step uses (`next`, the recorded
+ * pick while it is unconsumed) and the one the latest request used
+ * (`lastUsed`). A pick that is still unconsumed is the only reliable sign
+ * that the user just chose a model in the official seat.
+ */
+interface ModelSelectionProjection {
+  readonly next?: ProjectedSelection | null
+  readonly lastUsed?: ProjectedSelection | null
 }
 
 /**
@@ -65,13 +86,19 @@ interface ProjectedSelection {
  * blocking decision depends on the Session's live context size, and a number
  * cached at mount would be stale by the time the user clicks.
  */
-export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, formatWindow, t }: GroupSwitcherProps) {
+export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, releaseStale, formatWindow, t }: GroupSwitcherProps) {
   const [view, setView] = useState<GroupSwitchView | undefined>(undefined)
   // The Session's selection comes from the same projection the host reads, so the
   // switcher works even when the plugin RPC is unreachable.
-  const projected = useProjection('modelSelection') as { pending?: ProjectedSelection; lastUsed?: ProjectedSelection } | undefined
-  const current = projected?.pending ?? projected?.lastUsed
+  const projected = useProjection('modelSelection') as ModelSelectionProjection | undefined
+  const current = projected?.next ?? undefined
   const provider = (current?.provider ?? '').trim()
+  const nextModel = (current?.model ?? '').trim()
+  const lastUsed = projected?.lastUsed ?? undefined
+  const lastProvider = (lastUsed?.provider ?? '').trim()
+  const lastModel = (lastUsed?.model ?? '').trim()
+  // A selection the next step uses that the latest request did not: the user just picked a model.
+  const freshPick = provider !== '' && nextModel !== '' && (lastProvider !== provider || lastModel !== nextModel)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -89,7 +116,18 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
       aliveRef.current = false
       controller.abort()
     }
-  }, [load, loadLocal, sessionId, provider])
+    // The latest request settles the Host's own view of the session's route, so
+    // its selection re-prices the menu too: the pick alone can outrun it.
+  }, [load, loadLocal, sessionId, provider, lastProvider, lastModel])
+
+  // The official model seat cannot resolve a hidden route, so a Session that
+  // left its group through the seat still carries the stored state. A fresh
+  // pick on an ordinary provider means the user chose a model: drop the state.
+  useEffect(() => {
+    if (releaseStale === undefined) return
+    if (!freshPick || isTwinRoute(provider)) return
+    releaseStale(sessionId, provider)
+  }, [releaseStale, sessionId, freshPick, provider])
 
   // The default alone is not a menu.
   if (view === undefined || view.groups.length < 2) return null
@@ -140,7 +178,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
       <button
         type="button"
         aria-label={t('trigger.aria', { group: activeLabel })}
-        title={t('trigger.title')}
+        title={active?.mainModel === undefined ? t('trigger.title') : t('trigger.titleModel', { group: activeLabel, model: active.mainModel })}
         aria-expanded={open}
         disabled={busy}
         onClick={refresh}
@@ -154,6 +192,11 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
         {active?.windowTokens !== undefined && (
           <span style={{ opacity: 0.7, fontSize: '0.85em' }}>
             {formatWindow(active.windowTokens)}
+          </span>
+        )}
+        {active?.mainModel !== undefined && (
+          <span style={{ opacity: 0.7, fontSize: '0.85em' }}>
+            · {active.mainModel}
           </span>
         )}
         <IconChevronDownOutlineRegular size={12} />
@@ -193,6 +236,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
               >
                 <span>{label}</span>
                 <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: '0.85em', opacity: 0.75 }}>
+                  {group.mainModel !== undefined && <span>{group.mainModel}</span>}
                   {group.windowTokens !== undefined && <span>{formatWindow(group.windowTokens)}</span>}
                   {group.active && <span>{t('menu.active')}</span>}
                   {reason !== undefined && <span>{reason}</span>}

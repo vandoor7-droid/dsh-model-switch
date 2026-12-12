@@ -25,6 +25,24 @@ it('delivers registration changes through the Host RPC and closes subscriptions 
   expect(await rpc('search', {}, request.signal)).toMatchObject({ ok: false, error: { code: 'unknown-endpoint' } })
 })
 
+it('routes group reads, applies and releases to their handlers', async () => {
+  const registry = new ModelSwitchAdapterRegistry()
+  const lifetime = new AbortController()
+  const signal = new AbortController().signal
+  const groups = vi.fn(async () => ({ provider: 'apigoto', activeId: '', groups: [] }))
+  const switchGroup = vi.fn(async () => ({ status: 'applied' as const }))
+  const releaseGroup = vi.fn(async () => ({ status: 'released' as const }))
+  const rpc = capabilitiesRpc(registry, () => RUNTIME_CAPABILITIES, lifetime.signal, undefined, undefined, groups, switchGroup, releaseGroup)
+  expect(await rpc('groups', { sessionId: 's1' }, signal)).toMatchObject({ ok: true, value: { activeId: '' } })
+  expect(await rpc('switch-group', { sessionId: 's1', groupId: 'deep' }, signal)).toMatchObject({ ok: true, value: { status: 'applied' } })
+  expect(await rpc('release-group', { sessionId: 's1' }, signal)).toMatchObject({ ok: true, value: { status: 'released' } })
+  expect(groups).toHaveBeenCalledWith({ sessionId: 's1' })
+  expect(switchGroup).toHaveBeenCalledWith({ sessionId: 's1', groupId: 'deep' })
+  expect(releaseGroup).toHaveBeenCalledWith({ sessionId: 's1' })
+  const bare = capabilitiesRpc(registry, () => RUNTIME_CAPABILITIES, lifetime.signal)
+  expect(await bare('release-group', { sessionId: 's1' }, signal)).toMatchObject({ ok: false, error: { code: 'unsupported' } })
+})
+
 it('advances the wire revision when the registry changes', async () => {
   vi.useFakeTimers()
   const registry = new ModelSwitchAdapterRegistry()

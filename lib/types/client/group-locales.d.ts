@@ -2,6 +2,7 @@
 export declare const zh: {
     readonly 'trigger.aria': "切换配置组，当前 {group}";
     readonly 'trigger.title': "配置组";
+    readonly 'trigger.titleModel': "配置组 {group} · {model}";
     readonly 'menu.title': "配置组";
     readonly 'menu.default': "默认（供应商默认组）";
     readonly 'menu.empty': "还没有可切换的全局配置组。";
@@ -17,6 +18,7 @@ export declare const zh: {
 export declare const en: {
     readonly 'trigger.aria': "Switch configuration group, current {group}";
     readonly 'trigger.title': "Group";
+    readonly 'trigger.titleModel': "Group {group} · {model}";
     readonly 'menu.title': "Configuration group";
     readonly 'menu.default': "Default (provider group)";
     readonly 'menu.empty': "No switchable global group yet.";
@@ -40,6 +42,7 @@ export declare const groupSwitchLocale: {
     zh: {
         readonly 'trigger.aria': "切换配置组，当前 {group}";
         readonly 'trigger.title': "配置组";
+        readonly 'trigger.titleModel': "配置组 {group} · {model}";
         readonly 'menu.title': "配置组";
         readonly 'menu.default': "默认（供应商默认组）";
         readonly 'menu.empty': "还没有可切换的全局配置组。";
@@ -55,6 +58,7 @@ export declare const groupSwitchLocale: {
     en: {
         readonly 'trigger.aria': "Switch configuration group, current {group}";
         readonly 'trigger.title': "Group";
+        readonly 'trigger.titleModel': "Group {group} · {model}";
         readonly 'menu.title': "Configuration group";
         readonly 'menu.default': "Default (provider group)";
         readonly 'menu.empty': "No switchable global group yet.";

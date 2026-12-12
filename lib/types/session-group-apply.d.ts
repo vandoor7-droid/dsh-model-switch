@@ -77,6 +77,35 @@ export declare function applyAgentGroup(ctx: Context, settings: ModelSwitchSetti
  * @returns what happened.
  */
 export declare function answerSwitchGroup(ctx: Context, settings: ModelSwitchSettings | undefined, runtime: GroupProviderRuntime, request: unknown): Promise<GroupApplyResult>;
+/** What one release attempt did. */
+export type GroupReleaseStatus = 
+/** The session's stored group was removed. */
+'released'
+/** The session had no stored group to remove. */
+ | 'absent'
+/** The state could not be read or written; `reason` says what. */
+ | 'unavailable';
+/** One release attempt's outcome. */
+export interface GroupReleaseResult {
+    readonly status: GroupReleaseStatus;
+    readonly reason?: string;
+}
+/**
+ * Forget one session's stored group.
+ *
+ * The official model seat cannot resolve a hidden route, so a user who picks a
+ * model there has left the group without the switcher knowing. The client asks
+ * for this write instead of making it: its own settings snapshot can be older
+ * than the state (another window, a script or a TUI wrote it), while here the
+ * read and the write are both against the live settings. Other sessions keep
+ * their state; the session is also marked as having left, so a state that
+ * reappears cannot be applied before the user enters a group again.
+ * @param ctx - the Host context.
+ * @param settings - live Model Switch settings.
+ * @param request - the untrusted request body: `{ sessionId }`.
+ * @returns what happened.
+ */
+export declare function releaseStoredGroup(ctx: Context, settings: ModelSwitchSettings | undefined, request: unknown): Promise<GroupReleaseResult>;
 /**
  * Apply stored groups as agents come and go.
  *

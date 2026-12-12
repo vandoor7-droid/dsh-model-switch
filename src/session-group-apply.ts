@@ -12,7 +12,8 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { configGroupOf, type ConfigGroup, type SessionGroupHome } from './config-group.js'
+import { configGroupOf, withSessionGroupState, type ConfigGroup, type SessionGroupHome, type SessionGroupStateEntry } from './config-group.js'
+import { MODEL_SWITCH_CONFIG_ID } from './client-contract.js'
 import { groupIdOfTwinRoute, twinRouteOf } from './twin-route.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import { answerConfigGroupView } from './config-group-view.js'
@@ -58,6 +59,41 @@ interface AgentFace {
 /** A trimmed string from an untrusted field, or ''. */
 function textOf(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
+}
+
+/**
+ * Per-process markers, keyed by the Session object.
+ *
+ * `selecting` is set while this module itself selects, so its own
+ * `model/selection` events are never read as a user's pick. `applied` remembers
+ * the sessions this process moved onto a group route. `left` remembers the
+ * sessions a user took out of their group through the official model seat:
+ * their stored state is not applied again until they enter a group on purpose.
+ */
+const selecting = new WeakSet<object>()
+const applied = new WeakSet<object>()
+const left = new WeakSet<object>()
+
+/** The Session object behind one id, when the Host still has it. */
+function sessionObjectOf(ctx: Context, sessionId: string): object | undefined {
+  if (sessionId === '') return undefined
+  try {
+    const session = serviceOf<{ get?(id: string): unknown }>(ctx, 'sessions')?.get?.(sessionId)
+    return session !== null && typeof session === 'object' ? (session as object) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** The provider of the selection the session's last request consumed. */
+function lastUsedProviderOf(ctx: Context, session: object): string {
+  try {
+    const registry = serviceOf<{ stateOf?(session: unknown, key: string): unknown }>(ctx, 'sessionProjections')
+    const state = registry?.stateOf?.(session, 'modelSelection') as { lastUsed?: { provider?: unknown } } | undefined
+    return textOf(state?.lastUsed?.provider)
+  } catch {
+    return ''
+  }
 }
 
 /** The live agent behind one session id, when one is mounted. */
@@ -165,6 +201,10 @@ export function applyAgentGroup(
   if (sessionId === '') return { status: 'unchanged' }
   const select = face.model?.select
   if (typeof select !== 'function') return { status: 'unchanged' }
+  const session = face.session !== null && typeof face.session === 'object' ? (face.session as object) : undefined
+  // The user picked a model through the official seat: that choice wins over a
+  // stored group until the session enters one again.
+  if (session !== undefined && left.has(session)) return { status: 'unchanged' }
   let currentProvider = ''
   let currentModel = ''
   let currentEffort = ''
@@ -181,9 +221,16 @@ export function applyAgentGroup(
   if (desired.kind === 'unavailable') return desired.reason === 'unknown-group' ? { status: 'unknown-group', reason: desired.reason } : { status: 'unavailable', reason: desired.reason }
   if (sameSelection({ provider: currentProvider, model: currentModel, effort: currentEffort }, desired.selection)) return { status: 'unchanged' }
   try {
+    if (session !== undefined) selecting.add(session)
     select.call(face.model, desired.selection)
+    if (session !== undefined) {
+      if (groupIdOfTwinRoute(desired.selection.provider) !== undefined) applied.add(session)
+      else applied.delete(session)
+    }
   } catch (cause) {
     return { status: 'unavailable', reason: cause instanceof Error ? cause.message : String(cause) }
+  } finally {
+    if (session !== undefined) selecting.delete(session)
   }
   return { status: 'applied' }
 }
@@ -214,9 +261,77 @@ export async function answerSwitchGroup(
   const option = view.groups.find(row => row.id === groupId)
   if (option === undefined) return { status: 'unknown-group', reason: 'unknown-group' }
   if (option.blocked !== undefined && option.blocked !== 'already-active') return { status: 'blocked', reason: option.detail ?? option.blocked }
+  // Entering a group on purpose clears a previous "the user picked a model" mark.
+  const session = sessionObjectOf(ctx, sessionId)
+  if (session !== undefined) left.delete(session)
   const agent = agentOf(ctx, sessionId)
   if (agent === undefined) return { status: 'queued' }
   return applyAgentGroup(ctx, settings, runtime, agent)
+}
+
+/** What one release attempt did. */
+export type GroupReleaseStatus =
+  /** The session's stored group was removed. */
+  | 'released'
+  /** The session had no stored group to remove. */
+  | 'absent'
+  /** The state could not be read or written; `reason` says what. */
+  | 'unavailable'
+
+/** One release attempt's outcome. */
+export interface GroupReleaseResult {
+  readonly status: GroupReleaseStatus
+  readonly reason?: string
+}
+
+/** The settings seam one release writes through. */
+interface SettingsFormsFace {
+  update?(name: string, patch: unknown, expectedRevision?: number): Promise<void>
+}
+
+/**
+ * Forget one session's stored group.
+ *
+ * The official model seat cannot resolve a hidden route, so a user who picks a
+ * model there has left the group without the switcher knowing. The client asks
+ * for this write instead of making it: its own settings snapshot can be older
+ * than the state (another window, a script or a TUI wrote it), while here the
+ * read and the write are both against the live settings. Other sessions keep
+ * their state; the session is also marked as having left, so a state that
+ * reappears cannot be applied before the user enters a group again.
+ * @param ctx - the Host context.
+ * @param settings - live Model Switch settings.
+ * @param request - the untrusted request body: `{ sessionId }`.
+ * @returns what happened.
+ */
+export async function releaseStoredGroup(
+  ctx: Context,
+  settings: ModelSwitchSettings | undefined,
+  request: unknown,
+): Promise<GroupReleaseResult> {
+  const body = (request !== null && typeof request === 'object' ? request : {}) as { sessionId?: unknown }
+  const sessionId = textOf(body.sessionId)
+  if (sessionId === '') return { status: 'unavailable', reason: 'no-session' }
+  const stored = settings?.sessionGroupState?.[sessionId]
+  if (stored === undefined || stored.groupId === '') return { status: 'absent' }
+  const entries: SessionGroupStateEntry[] = Object.entries(settings?.sessionGroupState ?? {}).map(([session, row]) => ({
+    session,
+    groupId: row.groupId,
+    homeProvider: row.home?.provider ?? '',
+    homeModel: row.home?.model ?? '',
+    homeReasoningEffort: row.home?.reasoningEffort ?? '',
+  }))
+  const next = withSessionGroupState(entries, sessionId, '')
+  const forms = serviceOf<SettingsFormsFace>(ctx, 'settings')
+  if (typeof forms?.update !== 'function') return { status: 'unavailable', reason: 'settings-seam-missing' }
+  try {
+    await forms.update(MODEL_SWITCH_CONFIG_ID, { sessionGroupState: next })
+  } catch (cause) {
+    return { status: 'unavailable', reason: cause instanceof Error ? cause.message : String(cause) }
+  }
+  const session = sessionObjectOf(ctx, sessionId)
+  if (session !== undefined) left.add(session)
+  return { status: 'released' }
 }
 
 /**
@@ -247,5 +362,32 @@ export function installSessionGroupApply(
   on('agent/pre-step', (payload, next) => {
     apply(payload?.agent)
     return typeof next === 'function' ? next() : undefined
+  })
+  const onSession = ctx.on.bind(ctx) as unknown as (
+    event: string,
+    handler: (session: unknown, event: unknown) => void,
+  ) => unknown
+  onSession('session/event', (session, event) => {
+    if (session === null || typeof session !== 'object') return
+    if (selecting.has(session)) return
+    const record = event !== null && typeof event === 'object' ? (event as { type?: unknown; data?: unknown }) : undefined
+    if (record?.type !== 'model/selection') return
+    const data = record.data !== null && typeof record.data === 'object' ? (record.data as { provider?: unknown; model?: unknown }) : undefined
+    const provider = textOf(data?.provider)
+    const model = textOf(data?.model)
+    if (provider === '' || model === '') return
+    const sessionId = textOf((session as { id?: unknown }).id)
+    if (sessionId === '') return
+    const settings = readSettings()
+    const state = settings?.sessionGroupState?.[sessionId]
+    if (state === undefined || state.groupId === '') return
+    const group = configGroupOf(settings?.configGroups, state.groupId)
+    if (group?.main === undefined) return
+    // Still the group's own route (or its vision twin): nothing left the group.
+    if (groupIdOfTwinRoute(provider) === group.groupId) return
+    // Only a session that actually ran on the group's route can leave it; a
+    // queued cold session must still get its group on the first step.
+    if (!applied.has(session) && groupIdOfTwinRoute(lastUsedProviderOf(ctx, session)) !== group.groupId) return
+    left.add(session)
   })
 }

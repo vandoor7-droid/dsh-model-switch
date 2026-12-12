@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ConfigGroup } from '../src/config-group.js'
 import type { ModelSwitchSettings } from '../src/host-settings.js'
@@ -7,6 +7,7 @@ import {
   applyAgentGroup,
   desiredSelection,
   installSessionGroupApply,
+  releaseStoredGroup,
   type GroupApplyResult,
   type GroupSelection,
 } from '../src/session-group-apply.js'
@@ -50,14 +51,27 @@ function fakeAgent(current: { provider: string; model: string; reasoningEffort?:
 }
 
 /** A Host whose registry knows the deep route and whose meter reports `used`. */
-function host(options: { agents?: Record<string, unknown>; defaultSelection?: GroupSelection; used?: number; registered?: boolean } = {}) {
+function host(options: {
+  agents?: Record<string, unknown>
+  defaultSelection?: GroupSelection
+  used?: number
+  registered?: boolean
+  /** Session objects the Host returns for an id; the agent's own object by default in tests that need identity. */
+  sessionObjects?: Record<string, unknown>
+  /** What the model-selection projection reports for any session. */
+  projections?: unknown
+  /** The settings seam the Host writes through. */
+  settingsForm?: { update(name: string, patch: unknown): Promise<void> }
+} = {}) {
   const handlers = new Map<string, (payload: { agent?: unknown }, next?: () => unknown) => unknown>()
   const session = { requestHeader: () => ({ config: { provider: 'apigoto', model: 'gpt-6.1-sol' } }) }
   const services: Record<string, unknown> = {
-    sessions: { get: (id: string) => (id === 'session-1' ? session : undefined) },
+    sessions: { get: (id: string) => options.sessionObjects?.[id] ?? (id === 'session-1' ? session : undefined) },
     tokenMeter: { measure: () => ({ totalTokens: options.used ?? 1_000 }) },
     agents: { get: (id: string) => options.agents?.[id] },
     ...(options.defaultSelection === undefined ? {} : { agentDefaultModel: { currentSelection: () => options.defaultSelection } }),
+    ...(options.projections === undefined ? {} : { sessionProjections: { stateOf: () => options.projections } }),
+    ...(options.settingsForm === undefined ? {} : { settings: options.settingsForm }),
   }
   const ctx = {
     get: (name: string) => services[name],
@@ -189,6 +203,44 @@ describe('answerSwitchGroup', () => {
   })
 })
 
+describe('releaseStoredGroup', () => {
+  it('does nothing when the session has no stored group', async () => {
+    const update = vi.fn(async () => undefined)
+    const h = host({ settingsForm: { update } })
+    expect(await releaseStoredGroup(h.ctx, settings(), { sessionId: 'session-1' })).toEqual({ status: 'absent' })
+    expect(await releaseStoredGroup(h.ctx, settings({ groupId: '' }), { sessionId: 'session-1' })).toEqual({ status: 'absent' })
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('removes one session and keeps the others', async () => {
+    const update = vi.fn(async () => undefined)
+    const { agent } = fakeAgent({ provider: 'apigoto', model: 'home-model' })
+    const session = (agent as { session: object }).session
+    const h = host({ settingsForm: { update }, sessionObjects: { 'session-1': session } })
+    const stored = {
+      configGroups: [DEEP, ROUTES_ONLY],
+      sessionGroupState: {
+        'session-1': { groupId: 'deep', home: { provider: 'apigoto', model: 'home-model' } },
+        'session-2': { groupId: 'routes' },
+      },
+    } as ModelSwitchSettings
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-1' })).toEqual({ status: 'released' })
+    expect(update).toHaveBeenCalledWith('model-switch', {
+      sessionGroupState: [{ session: 'session-2', groupId: 'routes', homeProvider: '', homeModel: '', homeReasoningEffort: '' }],
+    })
+    // The session stays out of its group until the user enters one again.
+    expect(applyAgentGroup(h.ctx, stored, h.runtime, agent)).toEqual({ status: 'unchanged' })
+  })
+
+  it('reports what it could not do', async () => {
+    const h = host()
+    expect(await releaseStoredGroup(h.ctx, settings({ groupId: 'deep' }), {})).toEqual({ status: 'unavailable', reason: 'no-session' })
+    expect(await releaseStoredGroup(h.ctx, settings({ groupId: 'deep' }), { sessionId: 'session-1' })).toEqual({ status: 'unavailable', reason: 'settings-seam-missing' })
+    const failing = host({ settingsForm: { update: async () => { throw new Error('write refused') } } })
+    expect(await releaseStoredGroup(failing.ctx, settings({ groupId: 'deep' }), { sessionId: 'session-1' })).toEqual({ status: 'unavailable', reason: 'write refused' })
+  })
+})
+
 describe('installSessionGroupApply', () => {
   it('applies on agent status and before every step', () => {
     const { agent, selections } = fakeAgent({ provider: 'apigoto', model: 'home-model' })
@@ -208,5 +260,77 @@ describe('installSessionGroupApply', () => {
     installSessionGroupApply(h.ctx, () => { throw new Error('settings unreadable') }, h.runtime)
     const result: unknown = h.handlers.get('agent/status')?.({ agent: fakeAgent({ provider: 'apigoto', model: 'x' }).agent })
     expect(result).toBeUndefined()
+  })
+
+  it('stops applying after the user picks a model in the official seat', () => {
+    const { agent, selections } = fakeAgent({ provider: 'apigoto', model: 'home-model' })
+    const h = host()
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'deep' }), h.runtime)
+    const status = h.handlers.get('agent/status')!
+    const emit = (session: unknown, event: unknown): void => {
+      (h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, event)
+    }
+    status({ agent })
+    expect(selections).toHaveLength(1)
+    const session = (agent as { session: object }).session
+    emit(session, { type: 'model/selection', data: { provider: 'ark', model: 'ark-code-latest' } })
+    status({ agent })
+    expect(selections).toHaveLength(1)
+  })
+
+  it('ignores its own selections, unreadable picks and sessions that never ran on the route', () => {
+    const { agent, selections } = fakeAgent({ provider: 'apigoto', model: 'home-model' })
+    const h = host()
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'deep' }), h.runtime)
+    const status = h.handlers.get('agent/status')!
+    const emit = (session: unknown, event: unknown): void => {
+      (h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, event)
+    }
+    const session = (agent as { session: object }).session
+    // The Host selects the default model before the group was ever applied.
+    emit(session, { type: 'model/selection', data: { provider: 'apigoto', model: 'home-model' } })
+    status({ agent })
+    expect(selections).toHaveLength(1)
+    // Our own selections, the group's vision twin, and picks that carry no route.
+    emit(session, { type: 'model/selection', data: { provider: 'ms-deep', model: 'gpt-6.1-sol' } })
+    emit(session, { type: 'model/selection', data: { provider: 'ms-deep-vision', model: 'gpt-6.1-sol' } })
+    emit(session, { type: 'model/selection', data: { provider: 'ark' } })
+    emit(session, { type: 'turn/start', data: {} })
+    // A later ordinary pick still leaves the group.
+    emit(session, { type: 'model/selection', data: { provider: 'ark', model: 'ark-code-latest' } })
+    status({ agent })
+    expect(selections).toHaveLength(1)
+  })
+
+  it('reads the consumed route from the session projection', () => {
+    const { agent, selections } = fakeAgent({ provider: 'ms-deep', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
+    const h = host({ projections: { lastUsed: { provider: 'ms-deep', model: 'gpt-6.1-sol' }, pending: null } })
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'deep' }), h.runtime)
+    const session = (agent as { session: object }).session
+    ;(h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, {
+      type: 'model/selection',
+      data: { provider: 'apigoto', model: 'home-model' },
+    })
+    h.handlers.get('agent/status')!({ agent })
+    expect(selections).toEqual([])
+  })
+
+  it('entering a group again clears a previous pick', async () => {
+    const { agent, selections } = fakeAgent({ provider: 'apigoto', model: 'home-model' })
+    const face = agent as { session: { id: string }; model: { select: (selection: GroupSelection) => void } }
+    const h = host({ agents: { 'session-1': agent }, sessionObjects: { 'session-1': face.session } })
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'deep' }), h.runtime)
+    const status = h.handlers.get('agent/status')!
+    status({ agent })
+    // The official seat moves the session to an ordinary provider.
+    face.model.select({ provider: 'ark', model: 'ark-code-latest' })
+    ;(h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(face.session, {
+      type: 'model/selection',
+      data: { provider: 'ark', model: 'ark-code-latest' },
+    })
+    status({ agent })
+    expect(selections).toHaveLength(2)
+    expect(await answerSwitchGroup(h.ctx, settings({ groupId: 'deep' }), h.runtime, { sessionId: 'session-1', groupId: 'deep' })).toEqual({ status: 'applied' })
+    expect(selections[2]).toEqual({ provider: 'ms-deep', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
   })
 })

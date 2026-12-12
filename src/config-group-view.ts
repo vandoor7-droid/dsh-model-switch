@@ -35,6 +35,10 @@ export interface GroupOption {
   readonly blocked?: GroupSwitchBlock
   /** Human-readable detail for a block, e.g. why a route is unavailable. */
   readonly detail?: string
+  /** The source provider the group's main model belongs to, when it pins one. */
+  readonly mainProvider?: string
+  /** The source model id the group runs, when it pins one. */
+  readonly mainModel?: string
 }
 
 /** The whole menu for one session. */
@@ -83,6 +87,17 @@ export function activeGroupId(settings: ConfigGroupSwitchSettings | undefined, p
   return group !== undefined && group.main === undefined ? group.groupId : ''
 }
 
+/**
+ * The source model a group runs.
+ *
+ * The group route keeps the source model id, so this is also what the wire
+ * sees. The switcher shows it next to the group name: the official model seat
+ * cannot resolve a hidden route and falls back to its placeholder.
+ */
+function mainOf(group: ConfigGroup): { readonly mainProvider?: string; readonly mainModel?: string } {
+  return group.main === undefined ? {} : { mainProvider: group.main.provider, mainModel: group.main.model }
+}
+
 /** Build one session's menu. */
 export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | undefined, input: ConfigGroupSwitchInput): GroupSwitchView {
   const activeId = activeGroupId(settings, input.provider, input.sessionId)
@@ -96,13 +111,14 @@ export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | unde
         label,
         active: true,
         blocked: 'already-active',
+        ...mainOf(group),
         ...(window === undefined ? {} : { windowTokens: window.contextWindow }),
       })
       continue
     }
     const unavailable = input.unavailableOf?.(group.groupId)
     if (unavailable !== undefined) {
-      groups.push({ id: group.groupId, label, active: false, blocked: 'unavailable', detail: unavailable })
+      groups.push({ id: group.groupId, label, active: false, blocked: 'unavailable', detail: unavailable, ...mainOf(group) })
       continue
     }
     const window = input.windowOf?.(group.groupId)
@@ -111,6 +127,7 @@ export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | unde
       id: group.groupId,
       label,
       active: false,
+      ...mainOf(group),
       ...(window === undefined ? {} : { windowTokens: window.contextWindow }),
       ...(over ? { blocked: 'over-threshold' as const } : {}),
     })

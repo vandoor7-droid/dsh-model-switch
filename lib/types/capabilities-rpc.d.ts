@@ -3,7 +3,7 @@ import { type ConnectionRpcHandler } from '@deepseek-ai/dsh-client-connection';
 import type { ModelSwitchAdapterRegistry } from './adapter-registry.js';
 import type { RuntimeCapabilities } from './runtime-capabilities.js';
 import { type ToolCatalogSnapshot } from './tool-catalog.js';
-import { type GroupApplyResult } from './session-group-apply.js';
+import { type GroupApplyResult, type GroupReleaseResult } from './session-group-apply.js';
 import type { GroupProviderRuntime } from './twin-adapter.js';
 import type { PlanEventPointer } from './plan-pointer.js';
 import type { GroupSwitchView } from './config-group-view.js';
@@ -60,6 +60,8 @@ status?: () => ReviewStatus,
 groups?: (payload: unknown) => Promise<GroupSwitchView>, 
 /** Applies a session's stored group to its live agent; absent leaves the endpoint unavailable. */
 switchGroup?: (payload: unknown) => Promise<GroupApplyResult>, 
+/** Forgets a session's stored group; absent leaves the endpoint unavailable. */
+releaseGroup?: (payload: unknown) => Promise<GroupReleaseResult>, 
 /** Plan-document pointer lookups; absent leaves the endpoint unavailable. */
 planEvent?: (payload: unknown) => Promise<PlanEventPointer>): ConnectionRpcHandler;
 export declare function installCapabilitiesRpc(ctx: Context, registry: ModelSwitchAdapterRegistry, snapshot: () => RuntimeCapabilities, groupProviders: GroupProviderRuntime): void;

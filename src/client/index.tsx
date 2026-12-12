@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
 import type { ProviderGroupConfig } from '../provider-group.js'
 import { normalizeConfigGroups, normalizeSessionGroupState, type ConfigGroup } from '../config-group.js'
+import { isTwinRoute } from '../twin-route.js'
 import { configGroupSwitchView } from '../config-group-view.js'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { deriveConfigForm } from './derived-config-form.js'
@@ -137,6 +138,11 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
   // It renders nothing unless at least one global group is configured.
   const groupNs = 'group-switch'
   ctx.effect(() => ctx.locale.register(groupNs, { zh: groupZh, en: groupEn }), 'dsh-model-switch: group switcher dictionaries')
+  // Sessions this client is switching right now: the projection still shows the
+  // old selection until the Host applies the group. Sessions whose stale state
+  // is being dropped: one write at a time.
+  const switching = new Set<string>()
+  const releasing = new Set<string>()
   ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
     name: 'conversation.input.left',
     id: 'model-switch-group',
@@ -160,15 +166,42 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
         )
       },
       switchTo: async (sessionId: string, _provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => {
-        // Session-local write: only this Session's state moves, so another
-        // Session keeps its own group. The Host then applies it to the live agent.
-        await saveSessionGroupStateFenced(owned, sessionId, groupId, home)
-        if (connectionRpc === undefined) return
-        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'switch-group', { sessionId, groupId })
-        if (!response.ok) throw new Error('switch-rejected')
-        const result = response.value as { status?: unknown; reason?: unknown } | undefined
-        if (result?.status === 'blocked') throw new Error('switch-blocked')
-        if (result?.status === 'unavailable' || result?.status === 'unknown-group') throw new Error('switch-unavailable')
+        switching.add(sessionId)
+        try {
+          // Session-local write: only this Session's state moves, so another
+          // Session keeps its own group. The Host then applies it to the live agent.
+          await saveSessionGroupStateFenced(owned, sessionId, groupId, home)
+          if (connectionRpc === undefined) return
+          const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'switch-group', { sessionId, groupId })
+          if (!response.ok) throw new Error('switch-rejected')
+          const result = response.value as { status?: unknown; reason?: unknown } | undefined
+          if (result?.status === 'blocked') throw new Error('switch-blocked')
+          if (result?.status === 'unavailable' || result?.status === 'unknown-group') throw new Error('switch-unavailable')
+        } finally {
+          // The projection lags the Host by a moment; do not read the old
+          // selection as "the user left the group" in that window.
+          setTimeout(() => { switching.delete(sessionId) }, 3000)
+        }
+      },
+      // The Session runs an ordinary provider while its stored state still names
+      // a group: the user picked a model in the official seat. Drop the state so
+      // the next cold start does not put the Session back into the group.
+      releaseStale: (sessionId: string, provider: string) => {
+        if (provider === '' || isTwinRoute(provider)) return
+        if (switching.has(sessionId) || releasing.has(sessionId)) return
+        releasing.add(sessionId)
+        const done = (): void => { releasing.delete(sessionId) }
+        // Fallback for a Host without the endpoint: drop the entry this client knows about.
+        const local = (): void => {
+          const stored = normalizeSessionGroupState(owned.getSnapshot().value?.sessionGroupState)[sessionId]
+          if (stored === undefined || stored.groupId === '') { done(); return }
+          void saveSessionGroupStateFenced(owned, sessionId, '').catch(() => undefined).finally(done)
+        }
+        if (connectionRpc === undefined) { local(); return }
+        // The Host reads and writes the live settings: this client's snapshot can be older than the state.
+        void callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'release-group', { sessionId }).then(response => {
+          if (response.ok) done(); else local()
+        }, () => local())
       },
     }),
   }, GroupSwitcher))

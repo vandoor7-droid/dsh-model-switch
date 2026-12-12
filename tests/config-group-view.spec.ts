@@ -41,6 +41,17 @@ describe('configGroupSwitchView', () => {
     expect(view.groups.every(row => row.blocked === undefined)).toBe(true)
   })
 
+  it('names the source model each group runs', () => {
+    const view = configGroupSwitchView(SETTINGS, { provider: 'ms-deep' })
+    expect(view.groups[0]?.mainProvider).toBeUndefined()
+    expect(view.groups[0]?.mainModel).toBeUndefined()
+    expect(view.groups[1]).toMatchObject({ id: 'deep', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
+    expect(view.groups[2]).toMatchObject({ id: 'wide', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
+    // A group that pins no main model names no source model.
+    expect(view.groups[3]?.mainProvider).toBeUndefined()
+    expect(view.groups[3]?.mainModel).toBeUndefined()
+  })
+
   it('marks the active group and shows its declared window', () => {
     const view = configGroupSwitchView(SETTINGS, {
       provider: 'ms-deep',
@@ -48,7 +59,7 @@ describe('configGroupSwitchView', () => {
     })
     expect(view.activeId).toBe('deep')
     expect(view.groups[0]?.active).toBe(false)
-    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: true, blocked: 'already-active', windowTokens: 256_000 })
+    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: true, blocked: 'already-active', windowTokens: 256_000, mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
   })
 
   it('blocks a group whose window the session already exceeds', () => {
@@ -71,7 +82,7 @@ describe('configGroupSwitchView', () => {
       provider: 'apigoto',
       unavailableOf: groupId => (groupId === 'deep' ? '主模型所属供应商未注册' : undefined),
     })
-    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: false, blocked: 'unavailable', detail: '主模型所属供应商未注册' })
+    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: false, blocked: 'unavailable', detail: '主模型所属供应商未注册', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
   })
 
   it('offers the default alone when no group is configured', () => {

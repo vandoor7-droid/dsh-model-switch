@@ -280,6 +280,8 @@ export function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefin
     const windowTokens = row['windowTokens']
     const blocked = row['blocked']
     const detail = row['detail']
+    const mainProvider = row['mainProvider']
+    const mainModel = row['mainModel']
     groups.push({
       id: row['id'],
       label: row['label'],
@@ -287,6 +289,8 @@ export function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefin
       ...(typeof windowTokens === 'number' && Number.isFinite(windowTokens) ? { windowTokens } : {}),
       ...(blocked === 'already-active' || blocked === 'over-threshold' || blocked === 'unavailable' ? { blocked } : {}),
       ...(typeof detail === 'string' && detail !== '' ? { detail } : {}),
+      ...(typeof mainProvider === 'string' && mainProvider !== '' ? { mainProvider } : {}),
+      ...(typeof mainModel === 'string' && mainModel !== '' ? { mainModel } : {}),
     })
   }
   return { provider, activeId, groups }

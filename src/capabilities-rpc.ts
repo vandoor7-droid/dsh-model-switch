@@ -11,7 +11,7 @@ import { reviewTimeoutStatus } from './review-timeout.js'
 import { primeMemoryCompatStatus } from './prime-memory-compat.js'
 import { visionRouterCompatStatus } from './vision-router-compat.js'
 import { answerConfigGroupView } from './config-group-view.js'
-import { answerSwitchGroup, type GroupApplyResult } from './session-group-apply.js'
+import { answerSwitchGroup, releaseStoredGroup, type GroupApplyResult, type GroupReleaseResult } from './session-group-apply.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import { resolvePlanEvent } from './plan-doc.js'
 import type { PlanEventPointer } from './plan-pointer.js'
@@ -122,6 +122,8 @@ export function capabilitiesRpc(
   groups?: (payload: unknown) => Promise<GroupSwitchView>,
   /** Applies a session's stored group to its live agent; absent leaves the endpoint unavailable. */
   switchGroup?: (payload: unknown) => Promise<GroupApplyResult>,
+  /** Forgets a session's stored group; absent leaves the endpoint unavailable. */
+  releaseGroup?: (payload: unknown) => Promise<GroupReleaseResult>,
   /** Plan-document pointer lookups; absent leaves the endpoint unavailable. */
   planEvent?: (payload: unknown) => Promise<PlanEventPointer>,
 ): ConnectionRpcHandler {
@@ -151,6 +153,10 @@ export function capabilitiesRpc(
     if (endpoint === 'switch-group') {
       if (switchGroup === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Group switching is unavailable in this Host' } }
       return { ok: true, value: await switchGroup(payload) }
+    }
+    if (endpoint === 'release-group') {
+      if (releaseGroup === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Group switching is unavailable in this Host' } }
+      return { ok: true, value: await releaseGroup(payload) }
     }
     if (endpoint === 'plan-event') {
       if (planEvent === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Plan documents are unavailable in this Host' } }
@@ -220,6 +226,9 @@ export function installCapabilitiesRpc(
       payload => answerConfigGroupView(ctx, currentSettings(ctx), groupProviders, payload),
       // Applies that stored state to the live agent; settings stay client-owned.
       payload => answerSwitchGroup(ctx, currentSettings(ctx), groupProviders, payload),
+      // The one settings write this side makes: a session that left its group
+      // through the official model seat, where the client's snapshot can be older.
+      payload => releaseStoredGroup(ctx, currentSettings(ctx), payload),
       // Also read-only: it asks the session log where the reviewed plan was
       // logged, so the goal objective can point at a read the model can perform.
       payload => resolvePlanEvent(ctx, payload),

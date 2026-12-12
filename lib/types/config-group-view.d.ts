@@ -31,6 +31,10 @@ export interface GroupOption {
     readonly blocked?: GroupSwitchBlock;
     /** Human-readable detail for a block, e.g. why a route is unavailable. */
     readonly detail?: string;
+    /** The source provider the group's main model belongs to, when it pins one. */
+    readonly mainProvider?: string;
+    /** The source model id the group runs, when it pins one. */
+    readonly mainModel?: string;
 }
 /** The whole menu for one session. */
 export interface GroupSwitchView {
