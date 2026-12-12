@@ -12,7 +12,7 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { configGroupOf, withSessionGroupState, type ConfigGroup, type SessionGroupHome, type SessionGroupStateEntry } from './config-group.js'
+import { configGroupOf, dropSessionGroupState, type ConfigGroup, type SessionGroupHome, type SessionGroupStateEntry } from './config-group.js'
 import { MODEL_SWITCH_CONFIG_ID } from './client-contract.js'
 import { groupIdOfTwinRoute, twinRouteOf } from './twin-route.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
@@ -321,7 +321,7 @@ export async function releaseStoredGroup(
     homeModel: row.home?.model ?? '',
     homeReasoningEffort: row.home?.reasoningEffort ?? '',
   }))
-  const next = withSessionGroupState(entries, sessionId, '')
+  const next = dropSessionGroupState(entries, sessionId)
   const forms = serviceOf<SettingsFormsFace>(ctx, 'settings')
   if (typeof forms?.update !== 'function') return { status: 'unavailable', reason: 'settings-seam-missing' }
   try {

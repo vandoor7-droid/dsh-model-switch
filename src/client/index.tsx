@@ -23,6 +23,7 @@ import { saveConfigGroupFenced, saveConfigGroupsEnabledFenced } from './config-g
 import { saveSessionGroupStateFenced } from './session-group-state.js'
 import { decodeGroupSwitchView } from '../client-contract.js'
 import { GroupSwitcher } from './GroupSwitcher.tsx'
+import { installModelDirectoryProjection } from './model-directory-projection.ts'
 import { GroupPanel, GroupPanelIcon, type GroupPanelRow } from './GroupPanel.tsx'
 import { en as groupEn, zh as groupZh, type GroupSwitchKey } from './group-locales.ts'
 import type { ProviderOrderSettings } from 'dsh-llm-providers-ui/order'
@@ -58,6 +59,10 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(localeNamespace) as ModelSwitchSettingsFace['t']
   const remote = ctx.remote
   const owned = ctx.configForms.get<ModelSwitchSettingsView>(MODEL_SWITCH_CONFIG_ID)
+  // A group route advertises its main model so the official model seat can
+  // resolve a session that runs on it; this keeps the route out of the picker
+  // and shows the source model instead.
+  installModelDirectoryProjection(ctx, () => owned.getSnapshot().value?.configGroups)
   const subagent = deriveConfigForm(owned, deriveSubagentSettings, SUBAGENT_SETTINGS_FIELDS)
   const autoReview = deriveConfigForm(owned, deriveAutoReviewSettings, AUTO_REVIEW_SETTINGS_FIELDS)
   const compaction = deriveConfigForm(owned, deriveCompactionSettings, COMPACTION_SETTINGS_FIELDS)
@@ -195,7 +200,7 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
         const local = (): void => {
           const stored = normalizeSessionGroupState(owned.getSnapshot().value?.sessionGroupState)[sessionId]
           if (stored === undefined || stored.groupId === '') { done(); return }
-          void saveSessionGroupStateFenced(owned, sessionId, '').catch(() => undefined).finally(done)
+          void saveSessionGroupStateFenced(owned, sessionId, '', undefined, { drop: true }).catch(() => undefined).finally(done)
         }
         if (connectionRpc === undefined) { local(); return }
         // The Host reads and writes the live settings: this client's snapshot can be older than the state.

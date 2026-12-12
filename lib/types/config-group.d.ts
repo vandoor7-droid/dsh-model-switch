@@ -127,5 +127,15 @@ export declare function normalizeSessionGroupState(raw: unknown): Readonly<Recor
  * One session's state list with that session replaced, or removed when it
  * would say nothing. Unrelated sessions keep their order; the input is never
  * mutated, and the oldest entries are dropped past the limit.
+ *
+ * An omitted `home` keeps the one already stored: a session that leaves its
+ * group restores the model it had before it entered, and a session that moves
+ * to another group keeps that same model. A given home replaces it.
  */
 export declare function withSessionGroupState(raw: unknown, session: string, groupId: string, home?: SessionGroupHome): readonly SessionGroupStateEntry[];
+/**
+ * One session's state list without that session, home included: what releasing
+ * a session's stored group does. Every other session keeps its order, and the
+ * input is never mutated.
+ */
+export declare function dropSessionGroupState(raw: unknown, session: string): readonly SessionGroupStateEntry[];

@@ -302,10 +302,25 @@ export function normalizeSessionGroupState(raw: unknown): Readonly<Record<string
   return states
 }
 
+/** One well-formed stored entry. */
+function storedEntryOf(view: { session: string; state: SessionGroupState }): SessionGroupStateEntry {
+  return {
+    session: view.session,
+    groupId: view.state.groupId,
+    homeProvider: view.state.home?.provider ?? '',
+    homeModel: view.state.home?.model ?? '',
+    homeReasoningEffort: view.state.home?.reasoningEffort ?? '',
+  }
+}
+
 /**
  * One session's state list with that session replaced, or removed when it
  * would say nothing. Unrelated sessions keep their order; the input is never
  * mutated, and the oldest entries are dropped past the limit.
+ *
+ * An omitted `home` keeps the one already stored: a session that leaves its
+ * group restores the model it had before it entered, and a session that moves
+ * to another group keeps that same model. A given home replaces it.
  */
 export function withSessionGroupState(
   raw: unknown,
@@ -315,34 +330,39 @@ export function withSessionGroupState(
 ): readonly SessionGroupStateEntry[] {
   const id = typeof session === 'string' ? session.trim() : ''
   const kept: SessionGroupStateEntry[] = []
+  let stored: SessionGroupHome | undefined
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      const view = normalizeStateEntry(entry)
+      if (view === undefined) continue
+      if (view.session === id) {
+        stored = view.state.home
+        continue
+      }
+      kept.push(storedEntryOf(view))
+    }
+  }
+  const next = normalizeStateEntry(home === undefined
+    ? { session: id, groupId, homeProvider: stored?.provider ?? '', homeModel: stored?.model ?? '', homeReasoningEffort: stored?.reasoningEffort ?? '' }
+    : { session: id, groupId, homeProvider: home.provider, homeModel: home.model, homeReasoningEffort: home.reasoningEffort ?? '' })
+  if (next !== undefined) kept.push(storedEntryOf(next))
+  return kept.length > SESSION_GROUP_STATE_LIMIT ? kept.slice(-SESSION_GROUP_STATE_LIMIT) : kept
+}
+
+/**
+ * One session's state list without that session, home included: what releasing
+ * a session's stored group does. Every other session keeps its order, and the
+ * input is never mutated.
+ */
+export function dropSessionGroupState(raw: unknown, session: string): readonly SessionGroupStateEntry[] {
+  const id = typeof session === 'string' ? session.trim() : ''
+  const kept: SessionGroupStateEntry[] = []
   if (Array.isArray(raw)) {
     for (const entry of raw) {
       const view = normalizeStateEntry(entry)
       if (view === undefined || view.session === id) continue
-      kept.push({
-        session: view.session,
-        groupId: view.state.groupId,
-        homeProvider: view.state.home?.provider ?? '',
-        homeModel: view.state.home?.model ?? '',
-        homeReasoningEffort: view.state.home?.reasoningEffort ?? '',
-      })
+      kept.push(storedEntryOf(view))
     }
-  }
-  const next = normalizeStateEntry({
-    session: id,
-    groupId,
-    homeProvider: home?.provider ?? '',
-    homeModel: home?.model ?? '',
-    homeReasoningEffort: home?.reasoningEffort ?? '',
-  })
-  if (next !== undefined) {
-    kept.push({
-      session: next.session,
-      groupId: next.state.groupId,
-      homeProvider: next.state.home?.provider ?? '',
-      homeModel: next.state.home?.model ?? '',
-      homeReasoningEffort: next.state.home?.reasoningEffort ?? '',
-    })
   }
   return kept.length > SESSION_GROUP_STATE_LIMIT ? kept.slice(-SESSION_GROUP_STATE_LIMIT) : kept
 }

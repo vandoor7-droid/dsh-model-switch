@@ -6,9 +6,14 @@
  * with the model id untouched, so the wire request is the source model's; the
  * only difference is what the route declares — the effective context window
  * and the output cap the official engine prices from `resolveModelInfo`.
- * `listModels` answers empty, so the route never appears in the model catalog
- * or in Settings; a session enters the group through `agent.model.select`
- * (see `session-group-apply.ts`).
+ *
+ * `listModels` advertises the group's main model under the source model's own
+ * id, so the official model seat can resolve a session that runs on the route
+ * (it looks the current selection up in the catalog). The client projection
+ * (`client/model-directory-projection.ts`) keeps the route out of the picker
+ * and shows the source model instead; pickers that read the catalog directly
+ * (Settings › 子代理, the liveshare viewer) still list it. A session enters the group
+ * through `agent.model.select` (see `session-group-apply.ts`).
  *
  * Reaching the source adapter needs `ctx.llm.registration(provider).adapter`,
  * which the official type declarations mark private. That one seam is the
@@ -193,6 +198,15 @@ function declaredInfo(native: NativeModelInfo, route: string, model: string, gro
   return { ...info, context: { contextWindow: capacity.capacity.contextWindow }, defaultMaxTokens: capacity.capacity.maxOutput }
 }
 
+/** Whether one source model entry can be advertised under the group route. */
+function isAdvertisable(entry: unknown, model: string): entry is NativeModelInfo {
+  if (entry === null || typeof entry !== 'object') return false
+  const candidate = entry as { id?: unknown; name?: unknown; description?: unknown }
+  if (candidate.id !== model) return false
+  if (typeof candidate.name !== 'string' || candidate.name.length === 0) return false
+  return candidate.description === undefined || typeof candidate.description === 'string'
+}
+
 /** The adapter one group route registers. */
 function createTwinAdapter(input: {
   readonly route: string
@@ -211,9 +225,21 @@ function createTwinAdapter(input: {
     providerRetryPolicy: () => native.providerRetryPolicy?.(sourceProvider),
     imageRequestPricing: (_provider, model) => native.imageRequestPricing?.(sourceProvider, model),
     imageRequestTarget: (_provider, model, image) => native.imageRequestTarget?.(sourceProvider, model, image),
-    // Hidden on purpose: the route is entered through the group switcher, never
-    // through the model catalog or the Settings model list.
-    listModels: async () => [],
+    // The route's main model, mirrored from the source catalog: same id, name
+    // and badge, declared under the route. Anything the Host would reject is
+    // answered empty instead, because one invalid entry fails the whole catalog.
+    listModels: async () => {
+      const main = group.main
+      if (main === undefined) return []
+      let models: readonly unknown[]
+      try {
+        models = await native.listModels(sourceProvider)
+      } catch {
+        return []
+      }
+      const entry = models.find(model => isAdvertisable(model, main.model))
+      return entry === undefined ? [] : [declaredInfo(entry, route, main.model, group, await capacityOf())]
+    },
     resolveModel: (_provider, model, signal) => resolve(model, signal),
     prepareCall: async (_provider, model, signal) => {
       const prepared: NativePreparedCall = native.prepareCall === undefined

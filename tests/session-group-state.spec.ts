@@ -38,6 +38,24 @@ describe('saveSessionGroupStateFenced', () => {
     expect(one.mutate).toHaveBeenCalledExactlyOnceWith([{ op: 'unset', path: ['sessionGroupState'] }], 7)
   })
 
+  it('keeps the stored home when the session leaves without one', async () => {
+    const b = form([{ session: 's1', groupId: 'deep', homeProvider: 'ark', homeModel: 'ark-code-latest', homeReasoningEffort: 'low' }])
+    await saveSessionGroupStateFenced(b.form, 's1', '')
+    expect(b.read()).toEqual([{ session: 's1', groupId: '', homeProvider: 'ark', homeModel: 'ark-code-latest', homeReasoningEffort: 'low' }])
+  })
+
+  it('removes the entry, home included, when the write releases the session', async () => {
+    const two = form([
+      { session: 's1', groupId: 'deep', homeProvider: 'ark', homeModel: 'ark-code-latest', homeReasoningEffort: '' },
+      { session: 's2', groupId: 'wide' },
+    ])
+    await saveSessionGroupStateFenced(two.form, 's1', '', undefined, { drop: true })
+    expect(two.read()).toEqual([{ session: 's2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' }])
+    const one = form([{ session: 's1', groupId: 'deep', homeProvider: 'ark', homeModel: 'ark-code-latest', homeReasoningEffort: '' }])
+    await saveSessionGroupStateFenced(one.form, 's1', '', undefined, { drop: true })
+    expect(one.mutate).toHaveBeenCalledExactlyOnceWith([{ op: 'unset', path: ['sessionGroupState'] }], 7)
+  })
+
   it('writes nothing for a pristine form', async () => {
     const b = form()
     await saveSessionGroupStateFenced(b.form, 's1', '')

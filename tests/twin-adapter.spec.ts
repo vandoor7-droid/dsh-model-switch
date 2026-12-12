@@ -15,6 +15,12 @@ const DEEP: ConfigGroup = {
   routes: { compactProvider: 'apigoto', compactModel: 'probe-memory' },
 }
 
+/** What the source provider advertises in its catalog. */
+const SOURCE_MODELS: readonly unknown[] = [
+  { provider: 'apigoto', id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol', badge: { text: 'new', tone: 'info' } },
+  { provider: 'apigoto', id: 'probe-memory', name: 'Probe Memory' },
+]
+
 function settings(groups: readonly ConfigGroup[], enabled = true): ModelSwitchSettings {
   return { configGroups: groups, configGroupsEnabled: enabled } as ModelSwitchSettings
 }
@@ -31,12 +37,18 @@ interface Harness {
   readonly setSettings: (next: ModelSwitchSettings) => void
 }
 
-function harness(options: { seam?: boolean; duplicate?: boolean; llm?: boolean } = {}): Harness {
+function harness(options: {
+  seam?: boolean
+  duplicate?: boolean
+  llm?: boolean
+  /** The source catalog, or a function that answers it. */
+  models?: readonly unknown[] | (() => Promise<readonly unknown[]>)
+} = {}): Harness {
   const calls: NativeStreamOptions[] = []
   const native: NativeAdapterFace = {
     providerInfo: provider => ({ id: provider, name: 'Apigoto' }),
     providerRetryPolicy: () => ({ maxAttempts: 3 }),
-    listModels: async () => [{ id: 'gpt-6.1-sol' }],
+    listModels: async () => (typeof options.models === 'function' ? options.models() : (options.models ?? SOURCE_MODELS)),
     resolveModel: async (provider, model) => ({
       provider,
       id: model,
@@ -125,11 +137,43 @@ describe('installGroupProviders', () => {
     expect(h.runtime.statusOf('deep')).toEqual({ groupId: 'deep', route: 'ms-deep', registered: true })
     const adapter = h.registered('ms-deep')
     expect(adapter).toBeDefined()
-    expect(await adapter!.listModels('ms-deep')).toEqual([])
+    // Catalog-visible: the route's main model under the source model's own id.
+    expect(await adapter!.listModels('ms-deep')).toEqual([{
+      provider: 'ms-deep',
+      id: 'gpt-6.1-sol',
+      name: 'GPT 6.1 Sol',
+      badge: { text: 'new', tone: 'info' },
+      context: { contextWindow: 256_000 },
+      defaultMaxTokens: 65_536,
+    }])
     expect(adapter!.providerInfo('ms-deep')).toEqual({ id: 'ms-deep', name: '配置组 · Deep' })
     const info = await adapter!.resolveModel('ms-deep', 'gpt-6.1-sol')
     expect(info).toMatchObject({ provider: 'ms-deep', id: 'gpt-6.1-sol', context: { contextWindow: 256_000 }, defaultMaxTokens: 65_536 })
     expect(await h.runtime.capacityOf('deep')).toEqual({ kind: 'narrowed', capacity: { contextWindow: 256_000, maxOutput: 65_536, thresholdTokens: 124_928 } })
+  })
+
+  it('advertises the main model only when the source entry is usable', async () => {
+    const missing = harness({ models: [{ provider: 'apigoto', id: 'other', name: 'Other' }] })
+    await missing.runtime.sync()
+    expect(await missing.registered('ms-deep')!.listModels('ms-deep')).toEqual([])
+
+    // One entry the Host would reject fails the whole catalog, so none is advertised.
+    const unusable: readonly unknown[] = [
+      { id: 'gpt-6.1-sol' },
+      { id: 'gpt-6.1-sol', name: '' },
+      { id: 'gpt-6.1-sol', name: 'X', description: 7 },
+      null,
+      'gpt-6.1-sol',
+    ]
+    for (const entry of unusable) {
+      const h = harness({ models: [entry] })
+      await h.runtime.sync()
+      expect(await h.registered('ms-deep')!.listModels('ms-deep')).toEqual([])
+    }
+
+    const failing = harness({ models: async () => { throw new Error('catalog down') } })
+    await failing.runtime.sync()
+    expect(await failing.registered('ms-deep')!.listModels('ms-deep')).toEqual([])
   })
 
   it('declares nothing for a model the group does not pin', async () => {

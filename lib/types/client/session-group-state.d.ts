@@ -10,6 +10,11 @@ export interface SessionGroupStateForm {
     };
     mutate(ops: readonly SettingsPathOpView[], expectedRevision?: number): Promise<boolean>;
 }
+/** How one write treats the session's stored home. */
+export interface SessionGroupStateWrite {
+    /** Remove the session's entry, home included, instead of replacing it. */
+    readonly drop?: boolean;
+}
 /** How many times one write re-reads and retries after a refused write. */
 export declare const SESSION_GROUP_STATE_ATTEMPTS = 3;
 /**
@@ -24,6 +29,7 @@ export declare const SESSION_GROUP_STATE_ATTEMPTS = 3;
  * @param session - the session id being switched.
  * @param groupId - the group to enter; blank leaves the group.
  * @param home - the main model to restore when leaving; omit to keep the stored one.
+ * @param write - `drop` removes the session's entry instead of replacing it.
  * @returns nothing; rejects with `settings-rejected` after every attempt is refused.
  */
-export declare function saveSessionGroupStateFenced(form: SessionGroupStateForm, session: string, groupId: string, home?: SessionGroupHome): Promise<void>;
+export declare function saveSessionGroupStateFenced(form: SessionGroupStateForm, session: string, groupId: string, home?: SessionGroupHome, write?: SessionGroupStateWrite): Promise<void>;

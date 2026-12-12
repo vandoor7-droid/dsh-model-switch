@@ -4,6 +4,7 @@ import {
   configGroupEntryOf,
   configGroupIds,
   configGroupOf,
+  dropSessionGroupState,
   normalizeConfigGroups,
   normalizeSessionGroupState,
   SESSION_GROUP_STATE_LIMIT,
@@ -245,6 +246,35 @@ describe('session group state', () => {
         { session: 'session-2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' },
         { session: 'session-1', groupId: '', homeProvider: 'apigoto', homeModel: 'gpt-6.1-sol', homeReasoningEffort: '' },
       ])
+  })
+
+  it('keeps the stored home when the caller omits one, and drops it only on request', () => {
+    const storage = [
+      { session: 'session-1', groupId: 'deep', homeProvider: 'ark', homeModel: 'ark-code-latest', homeReasoningEffort: 'low' },
+      { session: 'session-2', groupId: 'wide' },
+    ]
+    const home = { session: 'session-1', homeProvider: 'ark', homeModel: 'ark-code-latest', homeReasoningEffort: 'low' }
+    // Leaving keeps the model the session had before it entered.
+    expect(withSessionGroupState(storage, 'session-1', '')).toEqual([
+      { session: 'session-2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' },
+      { ...home, groupId: '' },
+    ])
+    // Moving to another group keeps it too.
+    expect(withSessionGroupState(storage, 'session-1', 'gate')).toEqual([
+      { session: 'session-2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' },
+      { ...home, groupId: 'gate' },
+    ])
+    // A given home replaces it, effort included.
+    expect(withSessionGroupState(storage, 'session-1', 'deep', { provider: 'apigoto', model: 'gpt-6.1-sol' })).toEqual([
+      { session: 'session-2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' },
+      { session: 'session-1', groupId: 'deep', homeProvider: 'apigoto', homeModel: 'gpt-6.1-sol', homeReasoningEffort: '' },
+    ])
+    // Releasing removes the entry, home included; every other session stays.
+    expect(dropSessionGroupState(storage, 'session-1')).toEqual([{ session: 'session-2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' }])
+    expect(dropSessionGroupState(storage, 'session-3')).toEqual([
+      { ...home, groupId: 'deep' },
+      { session: 'session-2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' },
+    ])
   })
 
   it('drops the oldest states past the limit', () => {

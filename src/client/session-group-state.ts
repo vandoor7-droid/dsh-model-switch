@@ -1,7 +1,7 @@
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 // Imported from the schemastery-free module on purpose: a value import of
 // host-settings here would put `@deepseek-ai/schemastery` into the client bundle.
-import { withSessionGroupState, type SessionGroupHome, type SessionGroupStateEntry } from '../config-group.js'
+import { dropSessionGroupState, withSessionGroupState, type SessionGroupHome, type SessionGroupStateEntry } from '../config-group.js'
 
 /** The revision-fenced settings form one session-state write goes through. */
 export interface SessionGroupStateForm {
@@ -24,6 +24,12 @@ async function mutateFenced(form: { mutate(ops: readonly SettingsPathOpView[], e
   }
 }
 
+/** How one write treats the session's stored home. */
+export interface SessionGroupStateWrite {
+  /** Remove the session's entry, home included, instead of replacing it. */
+  readonly drop?: boolean
+}
+
 /** How many times one write re-reads and retries after a refused write. */
 export const SESSION_GROUP_STATE_ATTEMPTS = 3
 
@@ -39,6 +45,7 @@ export const SESSION_GROUP_STATE_ATTEMPTS = 3
  * @param session - the session id being switched.
  * @param groupId - the group to enter; blank leaves the group.
  * @param home - the main model to restore when leaving; omit to keep the stored one.
+ * @param write - `drop` removes the session's entry instead of replacing it.
  * @returns nothing; rejects with `settings-rejected` after every attempt is refused.
  */
 export async function saveSessionGroupStateFenced(
@@ -46,11 +53,12 @@ export async function saveSessionGroupStateFenced(
   session: string,
   groupId: string,
   home?: SessionGroupHome,
+  write?: SessionGroupStateWrite,
 ): Promise<void> {
   for (let attempt = 0; attempt < SESSION_GROUP_STATE_ATTEMPTS; attempt += 1) {
     const snapshot = form.getSnapshot()
     const current = snapshot.value?.sessionGroupState
-    const next = withSessionGroupState(current, session, groupId, home)
+    const next = write?.drop === true ? dropSessionGroupState(current, session) : withSessionGroupState(current, session, groupId, home)
     if (next.length === 0) {
       if (current === undefined) return
       if (await mutateFenced(form, [{ op: 'unset', path: ['sessionGroupState'] }], snapshot.revision)) return

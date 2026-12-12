@@ -6,9 +6,14 @@
  * with the model id untouched, so the wire request is the source model's; the
  * only difference is what the route declares — the effective context window
  * and the output cap the official engine prices from `resolveModelInfo`.
- * `listModels` answers empty, so the route never appears in the model catalog
- * or in Settings; a session enters the group through `agent.model.select`
- * (see `session-group-apply.ts`).
+ *
+ * `listModels` advertises the group's main model under the source model's own
+ * id, so the official model seat can resolve a session that runs on the route
+ * (it looks the current selection up in the catalog). The client projection
+ * (`client/model-directory-projection.ts`) keeps the route out of the picker
+ * and shows the source model instead; pickers that read the catalog directly
+ * (Settings › 子代理, the liveshare viewer) still list it. A session enters the group
+ * through `agent.model.select` (see `session-group-apply.ts`).
  *
  * Reaching the source adapter needs `ctx.llm.registration(provider).adapter`,
  * which the official type declarations mark private. That one seam is the
