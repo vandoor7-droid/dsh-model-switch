@@ -43,6 +43,8 @@ function harness(options: {
   llm?: boolean
   /** The source catalog, or a function that answers it. */
   models?: readonly unknown[] | (() => Promise<readonly unknown[]>)
+  /** The official compaction row's stored config. */
+  policy?: Record<string, unknown>
 } = {}): Harness {
   const calls: NativeStreamOptions[] = []
   const native: NativeAdapterFace = {
@@ -76,6 +78,9 @@ function harness(options: {
     ...(options.seam === false ? {} : { registration: (provider: string) => (provider === 'apigoto' ? { adapter: native } : undefined) }),
   }
   const services: Record<string, unknown> = options.llm === false ? {} : { llm }
+  if (options.policy !== undefined) {
+    services.loader = { entries: () => [{ id: 'compaction-basic', options: { config: options.policy } }] }
+  }
   const handlers = new Map<string, (payload: unknown) => unknown>()
   const effects: Array<() => void> = []
   const ctx = {
@@ -287,5 +292,29 @@ describe('installGroupProviders', () => {
     // Same source, same model, same label: the live registration is kept.
     expect(h.rows).toHaveLength(1)
     expect(h.rows[0]?.disposed).toBe(false)
+  })
+
+  it('declares the 100k-160k tier for a 128k group window', async () => {
+    const h = harness()
+    h.setSettings(settings([
+      DEEP,
+      { ...DEEP, groupId: 'small', label: 'Small', routes: { compactProvider: 'apigoto', compactModel: 'probe-small' } },
+    ]))
+    await h.runtime.sync()
+    expect(await h.runtime.capacityOf('small')).toEqual({ kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 16_384, thresholdTokens: 46_080 } })
+    const info = await h.registered('ms-small')!.resolveModel('ms-small', 'gpt-6.1-sol')
+    expect(info).toMatchObject({ provider: 'ms-small', context: { contextWindow: 128_000 }, defaultMaxTokens: 16_384 })
+  })
+
+  it('prices the route with the policy the engine prices it with', async () => {
+    // The engine resolves modelPolicies by the session's route, which is the
+    // group route; an override on the source route never reaches it.
+    const onSource = harness({ policy: { modelPolicies: [{ provider: 'apigoto', model: 'gpt-6.1-sol', headroomTokens: 0 }] } })
+    await onSource.runtime.sync()
+    expect(await onSource.runtime.capacityOf('deep')).toEqual({ kind: 'narrowed', capacity: { contextWindow: 256_000, maxOutput: 65_536, thresholdTokens: 124_928 } })
+
+    const onRoute = harness({ policy: { modelPolicies: [{ provider: 'ms-deep', model: 'gpt-6.1-sol', headroomTokens: 0 }] } })
+    await onRoute.runtime.sync()
+    expect(await onRoute.runtime.capacityOf('deep')).toEqual({ kind: 'narrowed', capacity: { contextWindow: 256_000, maxOutput: 65_536, thresholdTokens: 190_464 } })
   })
 })

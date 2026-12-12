@@ -38,13 +38,15 @@ describe('twin routes', () => {
 
 describe('outputTierFor', () => {
   it('follows the window bands', () => {
-    expect(OUTPUT_TIERS.map(tier => tier.minWindow)).toEqual([500_000, 200_000, 100_000])
+    expect(OUTPUT_TIERS.map(tier => tier.minWindow)).toEqual([500_000, 256_000, 160_000, 100_000])
     expect(outputTierFor(1_048_576)).toBe(131_072)
     expect(outputTierFor(500_000)).toBe(131_072)
     expect(outputTierFor(499_999)).toBe(65_536)
-    expect(outputTierFor(200_000)).toBe(65_536)
-    expect(outputTierFor(199_999)).toBe(32_768)
-    expect(outputTierFor(100_000)).toBe(32_768)
+    expect(outputTierFor(256_000)).toBe(65_536)
+    expect(outputTierFor(255_999)).toBe(32_768)
+    expect(outputTierFor(160_000)).toBe(32_768)
+    expect(outputTierFor(159_999)).toBe(16_384)
+    expect(outputTierFor(100_000)).toBe(16_384)
   })
 
   it('has no tier below the smallest band or for a non-capacity', () => {
@@ -111,18 +113,18 @@ describe('deriveTwinCapacity', () => {
       main: { contextWindow: 1_000_000, reservedCompletionTokens: 131_072 },
       compact: { contextWindow: 128_000 },
       policy: DEFAULT_ENGINE_POLICY,
-    })).toEqual({ kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 32_768, thresholdTokens: 29_696 } })
+    })).toEqual({ kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 16_384, thresholdTokens: 46_080 } })
   })
 
   it('makes the combination the 0.6.4 guard had to refuse workable', () => {
     // 500k main reserving 128k + a 128k compaction model: the engine's message
-    // budget is zero at the source reservation, but the route declares a 32k
+    // budget is zero at the source reservation, but the route declares a 16k
     // output cap, so the engine prices a real budget instead of throwing.
     expect(deriveTwinCapacity({
       main: { contextWindow: 500_000, reservedCompletionTokens: 128_000 },
       compact: { contextWindow: 128_000 },
       policy: DEFAULT_ENGINE_POLICY,
-    })).toEqual({ kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 32_768, thresholdTokens: 29_696 } })
+    })).toEqual({ kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 16_384, thresholdTokens: 46_080 } })
   })
 
   it('never claims more output than the source model has', () => {

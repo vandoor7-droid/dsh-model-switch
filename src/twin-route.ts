@@ -65,8 +65,9 @@ export interface OutputTier {
  */
 export const OUTPUT_TIERS: readonly OutputTier[] = Object.freeze([
   Object.freeze({ minWindow: 500_000, maxOutput: 131_072 }),
-  Object.freeze({ minWindow: 200_000, maxOutput: 65_536 }),
-  Object.freeze({ minWindow: 100_000, maxOutput: 32_768 }),
+  Object.freeze({ minWindow: 256_000, maxOutput: 65_536 }),
+  Object.freeze({ minWindow: 160_000, maxOutput: 32_768 }),
+  Object.freeze({ minWindow: 100_000, maxOutput: 16_384 }),
 ])
 
 /** The tiered output cap for one window; undefined below the smallest tier. */

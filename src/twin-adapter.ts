@@ -294,7 +294,8 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
         compact,
         ...(group.contextWindow === undefined ? {} : { contextWindow: group.contextWindow }),
         ...(group.maxOutputTokens === undefined ? {} : { maxOutputTokens: group.maxOutputTokens }),
-        policy: resolveEnginePolicy(officialConfig(ctx), group.main.provider, group.main.model),
+        // The engine resolves modelPolicies by the session's route, which is the group route.
+        policy: resolveEnginePolicy(officialConfig(ctx), twinRouteOf(group.groupId), group.main.model),
       })
     })()
     capacities.set(groupId, { version, value })

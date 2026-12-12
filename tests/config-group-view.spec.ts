@@ -103,7 +103,7 @@ function host(options: { headerProvider?: string; used?: number; registered?: bo
       ? { groupId, route: 'ms-deep', registered: options.registered !== false, ...(options.registered === false ? { reason: 'source-provider-missing' } : {}) }
       : { groupId, route: 'ms-' + groupId, registered: true }),
     capacityOf: async (groupId: string) => (groupId === 'deep'
-      ? { kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 32_768, thresholdTokens: 29_696 } } as const
+      ? { kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 16_384, thresholdTokens: 46_080 } } as const
       : { kind: 'kept', reason: 'not-smaller' } as const),
   } as unknown as GroupProviderRuntime
   return { ctx, runtime }
@@ -119,7 +119,7 @@ describe('answerConfigGroupView', () => {
   })
 
   it('blocks a group the measured context no longer fits', async () => {
-    const h = host({ used: 30_000 })
+    const h = host({ used: 50_000 })
     const view = await answerConfigGroupView(h.ctx, SETTINGS, h.runtime, { sessionId: 'session-1' })
     expect(view.groups[1]).toMatchObject({ blocked: 'over-threshold', windowTokens: 128_000 })
   })

@@ -83,7 +83,7 @@ function host(options: {
       ? { groupId, route: 'ms-deep', registered: options.registered !== false, ...(options.registered === false ? { reason: 'source-provider-missing' } : {}) }
       : { groupId, route: 'ms-' + groupId, registered: true }),
     capacityOf: async (groupId: string) => (groupId === 'deep'
-      ? { kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 32_768, thresholdTokens: 29_696 } } as const
+      ? { kind: 'narrowed', capacity: { contextWindow: 128_000, maxOutput: 16_384, thresholdTokens: 46_080 } } as const
       : { kind: 'kept', reason: 'not-smaller' } as const),
   } as unknown as GroupProviderRuntime
   return { ctx, runtime, handlers }
@@ -182,7 +182,7 @@ describe('answerSwitchGroup', () => {
 
   it('re-prices the block against the session context', async () => {
     const { agent, selections } = fakeAgent({ provider: 'apigoto', model: 'home-model' })
-    const h = host({ agents: { 'session-1': agent }, used: 30_000 })
+    const h = host({ agents: { 'session-1': agent }, used: 50_000 })
     expect(await answerSwitchGroup(h.ctx, settings({ groupId: 'deep' }), h.runtime, { sessionId: 'session-1', groupId: 'deep' })).toEqual({ status: 'blocked', reason: 'over-threshold' })
     expect(selections).toEqual([])
   })

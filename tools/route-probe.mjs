@@ -138,10 +138,14 @@ const server = createServer(async (request, response) => {
     let model = ''
     let stream = false
     let lastMessage = ''
+    /** The request's own output cap, when the caller set one (`max_tokens` or `max_completion_tokens`). */
+    let maxTokens
     try {
       const parsed = JSON.parse(body)
       model = typeof parsed.model === 'string' ? parsed.model : ''
       stream = parsed.stream === true
+      const cap = parsed.max_tokens ?? parsed.max_completion_tokens
+      if (typeof cap === 'number' && Number.isFinite(cap)) maxTokens = cap
       if (captureLast) {
         const last = Array.isArray(parsed.messages) ? parsed.messages.at(-1) : undefined
         const content = last?.content
@@ -167,7 +171,7 @@ const server = createServer(async (request, response) => {
     const replyAnswer = pinned?.answer !== undefined
       ? String(pinned.answer)
       : (pinned?.preset !== undefined ? PRESETS[pinned.preset] : answer)
-    record({ path: url.pathname, model, stream, tool: replyTool, preset: replyPreset, authPresent: request.headers.authorization !== undefined, port, ...(captureLast ? { lastMessage } : {}) })
+    record({ path: url.pathname, model, stream, tool: replyTool, preset: replyPreset, authPresent: request.headers.authorization !== undefined, port, bodyChars: body.length, ...(maxTokens === undefined ? {} : { maxTokens }), ...(captureLast ? { lastMessage } : {}) })
     // `--hang <ms>` opens nothing for that long: a provider profile with a short
     // `streamIdleTimeoutMs` must abort here, which is how the review-timeout write
     // is verified end to end. A map entry may override it per model, so the main
