@@ -583,7 +583,9 @@ describe('PlanReviewCard', () => {
     expect(objective).toContain('本次已批准计划的正文')
     expect(objective).not.toContain('session_event_search')
     // The address survives only as a human-facing cross-reference.
-    expect(objective).toContain('dsh-resource://plan-review/session-1/plan-1')
+    // The objective carries no resource address: a dsh-resource plan address is
+    // browser-resolved, so the model could never open it.
+    expect(objective).not.toContain('dsh-resource://')
     expect(objective).toContain('# Plan')
     // The card says so before the click: the body shape re-sends every round.
     expect(card.container.querySelector('[data-plan-goal-body-fallback]')?.textContent).toBe(zh['plan.goalBodyFallback'])

@@ -126,10 +126,11 @@ export interface PlanDocumentRef {
 /**
  * Address the plan document exactly as the official opener does.
  *
- * A logged plan (`callId` present) resolves from `dsh-resource://plan/...`
- * for as long as the session log holds the call; before that the pending
- * review's own `dsh-resource://plan-review/...` address is the one that
- * opens its preview.
+ * @deprecated Since 0.13.2 the goal objective no longer carries this address: a
+ * `dsh-resource://` plan address is resolved by the browser (ui-plan pages the
+ * session log client-side), so the model could never read it, and the objective
+ * already names a project file it can open. Kept for one release for callers that
+ * build the address themselves; removed next minor.
  *
  * @param sessionId - the session that owns the review.
  * @param ref - logged call identity plus the pending request key.
@@ -225,15 +226,13 @@ export function planTitleOf(plan: string): string {
 /**
  * Build the goal objective for a reviewed plan.
  *
- * The objective names the plan and tells the model how to read it from this
- * session's own log. Two earlier shapes are deliberately not used: a
- * `dsh-resource://plan/...` address is resolved by the browser (ui-plan pages the
- * session log client-side), so the model could not read it at all; and the whole
- * plan body is re-injected into every goal round, so it was re-billed per round.
- * A pointer into the log is durable, Host-readable and bounded.
- *
- * The address stays only as a human-facing cross-reference, and it is the first
- * thing dropped when the objective would exceed its cap.
+ * The objective names the plan and tells the model how to read it. Three shapes,
+ * in order of preference: the project document written at arming time, the logged
+ * plan call as a `session_event_read` fallback, and only when neither can be
+ * proved the plan body itself (bounded). Two earlier shapes are deliberately not
+ * used: a `dsh-resource://plan/...` address is resolved by the browser (ui-plan
+ * pages the session log client-side), so the model could not read it at all; and
+ * an unbounded body is re-injected into every goal round and re-billed per round.
  * @param sessionId - the session that owns the review.
  * @param ref - logged call identity plus the pending request key.
  * @param plan - the reviewed plan markdown (validated non-empty by the caller).
@@ -242,11 +241,12 @@ export function planTitleOf(plan: string): string {
  */
 export function goalObjectiveFor(
   sessionId: string,
-  ref: PlanDocumentRef,
+  // Retained for call-site compatibility; the objective no longer carries a
+  // resource address, so nothing here reads it. Dropped next minor.
+  _ref: PlanDocumentRef,
   plan: string,
   pointer: PlanEventPointer,
 ): string {
-  const address = planDocumentAddress(sessionId, ref)
   const title = planTitleOf(plan)
   // The readable shape is one call. The fallback is NOT a search instruction:
   // `session_event_search` sits behind a service this plugin cannot see and
@@ -279,13 +279,15 @@ export function goalObjectiveFor(
     ...(title === '' ? [] : [`计划标题：${title}`]),
     ...read,
   ]
-  // The pointer shape is bounded by construction (the title by PLAN_TITLE_LIMIT,
-  // the read line by its own literal shape), so GOAL_OBJECTIVE_LIMIT is an
-  // asserted ceiling there, not a runtime truncation: clipping the read
-  // instruction would break the one thing the model has to act on. The body
-  // shape is bounded by PLAN_BODY_FALLBACK_LIMIT instead, because it is the
-  // round driver that re-sends it.
-  return [...head, `（文档地址，仅供人工交叉参考：${address}）`].join('\n')
+  // Bounded by construction (the title by PLAN_TITLE_LIMIT, the read line by its
+  // own literal shape), so GOAL_OBJECTIVE_LIMIT is an asserted ceiling, not a
+  // runtime truncation: clipping the read instruction would break the one thing
+  // the model has to act on. The body shape is bounded by
+  // PLAN_BODY_FALLBACK_LIMIT instead, because it is the round driver that re-sends
+  // it. No resource address: a `dsh-resource://plan/...` address is resolved by
+  // the browser, so the model could not read it, and the objective already names a
+  // file the model can open.
+  return head.join('\n')
 }
 
 /**

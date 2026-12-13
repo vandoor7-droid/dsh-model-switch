@@ -32,20 +32,20 @@ const NO_POINTER: PlanEventPointer = { readable: false }
 const TITLE = 'Ship it'
 
 /**
- * New contract: a bounded objective that names the plan and points at its logged
- * call. The body never rides on the objective, because the round driver injects it
- * into every round.
+ * The contract: a bounded objective that names the plan and points at something the
+ * model can actually read. No body (the round driver re-injects it every round) and
+ * no resource address (a `dsh-resource://` plan address is browser-resolved, so the
+ * model could never open it).
  */
-function objectiveFor(address: string, seq: number): string {
+function objectiveFor(seq: number): string {
   return [
     '持续推进本次会话里已批准的计划直到完成。',
     '',
     `计划标题：${TITLE}`,
     `读取完整计划：session_event_read(session_id="${SESSION}", seq=${seq})`,
-    `（文档地址，仅供人工交叉参考：${address}）`,
   ].join('\n')
 }
-const OBJECTIVE = objectiveFor('dsh-resource://plan-review/session-1/plan-1', POINTER.seq!)
+const OBJECTIVE = objectiveFor(POINTER.seq!)
 
 const ok = <T,>(value: T): GoalRemoteResult<T> => ({ ok: true, value })
 const refuse = (code: string, message = `${code} detail`): GoalRemoteResult<never> => ({ ok: false, error: { code, message } })
@@ -90,14 +90,14 @@ describe('setPlanAsGoal', () => {
     expect(clear).not.toHaveBeenCalled()
   })
 
-  it('points at the durable plan address when the review carries a logged call id', async () => {
+  it('omits the resource address even when the review carries a logged call id', async () => {
     const { remote, create } = bench()
 
     await expect(setPlanAsGoal(remote, SESSION, PLAN, { callId: 'call/ 1', requestKey: 'plan-1' }, POINTER)).resolves.toEqual({ kind: 'created' })
 
-    expect(create).toHaveBeenCalledExactlyOnceWith(SESSION, {
-      objective: objectiveFor('dsh-resource://plan/session-1/call%2F%201', POINTER.seq!),
-    })
+    expect(create).toHaveBeenCalledExactlyOnceWith(SESSION, { objective: objectiveFor(POINTER.seq!) })
+    const objective = (create.mock.calls[0]![1] as { objective: string }).objective
+    expect(objective).not.toContain('dsh-resource://')
   })
 
   it('replaces an unfinished goal with a fresh one before returning', async () => {
@@ -280,8 +280,23 @@ describe('setPlanAsGoal', () => {
     expect(objective).not.toContain('# Ship it')
     expect(objective).not.toContain('1. build')
     expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
-    // The address survives only as a human-facing cross-reference.
-    expect(objective).toContain(planDocumentAddress(SESSION, DOC_REF))
+    // No address line: the model cannot resolve it, and the objective already
+    // names a file it can open.
+    expect(objective).not.toContain('dsh-resource://')
+  })
+
+  it('keeps a pointer objective well under the cap', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, {
+      readable: true, seq: 42, path: '.dsh/plan/plan_20261213-220000_10f08570.md',
+    })
+    // Three lines of instruction, no cross-reference tail.
+    expect(objective.length).toBeLessThanOrEqual(400)
+  })
+
+  it('still builds the deprecated address for callers that want it', () => {
+    expect(planDocumentAddress(SESSION, DOC_REF)).toBe('dsh-resource://plan-review/session-1/plan-1')
+    expect(planDocumentAddress(SESSION, { callId: 'call/ 1', requestKey: 'plan-1' }))
+      .toBe('dsh-resource://plan/session-1/call%2F%201')
   })
 
   it('names the exact read the model should perform when the Host resolved a seq', () => {

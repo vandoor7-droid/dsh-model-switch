@@ -1,3 +1,9 @@
+## v0.13.2
+
+- **goal objective 不再携带 `dsh-resource://` 计划地址行。** 0.13.0 起 objective 已经有可执行的 `read(file_path=".dsh/plan/…")`，而该地址由浏览器端 ui-plan 解析、模型读不到（这正是 0.4.21 那版缺陷的根因），留着只是每轮被 `dsh-goal-round-driver` 重复注入。实测主路径形态从 326 字符降到约 250。objective 现在恰好三段：固定首行、计划标题、读取指令（文件指针 → 有 seq 时附一行 `session_event_read` 备选 → 都没有才内嵌正文）。
+- `planDocumentAddress` 标 `@deprecated` 保留一个版本（供自行拼地址的调用方），下个 minor 删除；`setPlanAsGoal` 与 `goalObjectiveFor` 的签名不变。
+- **验证**：`pnpm run check` 全绿——90 文件 / **1093** 测试（0.13.1 为 1091）。`tests/picker/plan-goal.spec.ts` 改为断言三种形态都不含 `dsh-resource://`、指针形态 ≤400 字符，并新增一条覆盖仍保留的 `planDocumentAddress`；`tests/picker/plan-review-card.spec.tsx` 的地址断言同改。lab 沿用 0.13.1 的 quick/full 断言集。
+- **回滚**：把 `goalObjectiveFor` 的返回改回 `[...head, 地址行]` 即可，单点改动。
 ## v0.13.1
 
 - **计划定位加固（0.13.0 遗留项）。** `plan-event` 的冷路径补三处：① 按卡片给出的 `callId` 定向匹配，一个会话跑过两次计划模式时不再「谁最新算谁」；② `readEvents` 抛错时回落到同步的 `snapshotEvents` 再放弃；③ 尾部窗口（`TAIL_WINDOW` 4000 → 8000）仍找不到时，整段回读一次日志——计划调用早于窗口的会话因此还能给出指针。写盘本身自 0.13.0 起已不依赖定位，这三处只影响 objective 里那行备选 `session_event_read` 是否出现。
