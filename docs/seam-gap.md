@@ -10,6 +10,49 @@ Official DSH is a read-only dependency. This plugin degrades on a clean tag when
 - **Handling:** retry as above, and shield the call: a prepended `tools/pre-execute` listener on this row's own context returns `{ kind: 'allow' }` for **seam** failures only, and only while this row knows it does not hold the route. Reviewer transport/quota errors stay fail-closed.
 - **Upstream:** a public "supersede this bundled row" declaration (or a `registerAuto` that reports and waits for its predecessor's release) would remove the window entirely; a loader API that can address rows nested in a preset's `config.plugins` would let a plugin displace a nested official row instead of only reporting it. Until then the shield plus the actionable restart log is the documented behavior.
 
+## Pinning the Timeline report model
+
+- **Needed for:** routing `@deepseek-ai/dsh-timeline` interval reports onto a cheap
+  model instead of the conversation model. A level-0 report re-sends the conversation
+  message prefix, so on a long session each report is expensive; 44 of them were
+  recorded in one desktop session while the conversation itself ran a large model.
+- **What exists:** `dsh-timeline/src/summary.ts:85` calls
+  `llm.prepareCall({ provider, model }, signal, configure)` — **two config keys, no
+  `purpose`, no `sessionId`** — and only the later `prepared.stream(resolved)` carries
+  `purpose: 'timeline-report'` and `sessionId`. `dsh-llm/src/index.ts:955-999` binds
+  the adapter inside `prepareCall` (`this.registration(provider)`) and its one-shot
+  handle re-validates the request, so a rewrite applied at stream time cannot change
+  which adapter runs. The route must therefore be rewritten at `prepareCall`.
+- **Why this plugin cannot do it today:** `dsh-timeline` has no report-model setting
+  (`config.ts:9-50` exposes only `reportMaxTokens` and `reportReasoningEffort`), so the
+  released-ConfigEditor route this plugin already uses for `dsh-prime-memory` and
+  `dsh-vision-router` has nothing to write. The only remaining option is to displace
+  the official `timeline-experimental` row and re-apply the official host under a scope
+  that provides a wrapped `llm` — the auto-review / compaction pattern, but over a much
+  larger plugin that also owns the sidebar tab, the projection, and the planning tools.
+- **Runtime evidence (2026-12-13, desktop 0.3.0-rc.1, this workspace session):**
+  decompressing `session.v4.jsonl.zstd` shows 474 timeline events including
+  `plugin:timeline/request` and `plugin:timeline/report`; every request carries
+  `purpose: "timeline-report"` and a `sessionId`, and the provider/model pairs are
+  exactly the routes the conversation was on (`magpie/group/free-1m` 37,
+  `magpie/group/minimax-m4` 7). Reports therefore follow the session route today, and
+  entering a configuration group already retargets them as a side effect.
+- **Discriminator available without any upstream change:** of the four
+  `llm.prepareCall` callers in the shipped host, only the Timeline one passes a
+  two-key config plus a `configure` callback — `dsh-agent-loop/src/agent.ts:626`
+  passes no callback, `dsh-session-title-llm/src/index.ts:258` passes
+  `{ ...route, maxTokens }`, and `dsh-experimental-translator/src/deepseek.ts:166`
+  passes more than two keys. The shape is therefore identifiable, though only
+  incidentally: it is not a contract and a future caller could collide with it.
+- **Handling:** the takeover is gated on a lab probe that must show (a) the sidebar
+  tab still renders, (b) `sidebarRightTabs.get('timeline').id` still equals
+  `@deepseek-ai/dsh-timeline` — the value `dsh-better-sidebar:48556` matches before it
+  installs its Timeline cover — and (c) reports still fire. Any red stops the work.
+- **Upstream (either one makes the takeover unnecessary):** pass `purpose` (and
+  `sessionId`) into `prepareCall` at `summary.ts:85`, where both are already on the
+  `route` object; or add `reportProvider` / `reportModel` to the Timeline config so a
+  plugin can pin the route through the settings document the way this plugin already
+  does for the memory and vision plugins.
 ## Goal creation from a client slot
 
 - **Needed for:** arming a reviewed Plan as the session's goal before its review is answered, so `dsh-goal-round-driver` carries the Plan after plan mode exits.
