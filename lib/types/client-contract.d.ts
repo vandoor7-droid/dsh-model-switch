@@ -27,6 +27,11 @@ export interface ModelSwitchSettingsView {
     /** Vision backend route for dsh-vision-router; both unset means it keeps its own chain. */
     visionProvider?: string;
     visionModel?: string;
+    /** Report route for the official Timeline plugin; both unset means it follows the conversation model. */
+    timelineReportProvider?: string;
+    timelineReportModel?: string;
+    /** Report reasoning effort; unset means the pinned model's own default. */
+    timelineReportReasoningEffort?: string;
     /** Raw saved per-provider groups; edited whole through the provider-groups card. */
     providerGroups?: ProviderGroupsStorage;
     /**
@@ -148,12 +153,19 @@ export declare const VISION_SETTINGS_FIELDS: Readonly<{
     readonly provider: "visionProvider";
     readonly model: "visionModel";
 }>;
+/** Report route handed to the official Timeline plugin when it follows its own default. */
+export declare const TIMELINE_REPORT_SETTINGS_FIELDS: Readonly<{
+    readonly provider: "timelineReportProvider";
+    readonly model: "timelineReportModel";
+    readonly reasoningEffort: "timelineReportReasoningEffort";
+}>;
 export declare function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView;
 export declare function deriveAutoReviewSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveCompactionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveMemorySettings(settings: ModelSwitchSettingsView): MemoryRouteView;
 export declare function deriveVisionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
+export declare function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): MemoryRouteView;
 /** Whether both fields of a model route form a complete pair; an incomplete pair stays off. */
 export declare function routePairConfigured(route: CapabilityRouteView | undefined): boolean;
 /** Live reviewer counters shown beside the allowlist editor. */

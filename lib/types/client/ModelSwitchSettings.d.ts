@@ -17,6 +17,7 @@ export interface ModelSwitchSettingsFace {
         titleSettings: ConfigViewForm<CapabilityRouteView>;
         memorySettings: ConfigViewForm<MemoryRouteView>;
         visionSettings: ConfigViewForm<CapabilityRouteView>;
+        timelineReportSettings: ConfigViewForm<MemoryRouteView>;
         switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'>;
     };
     capabilities: RuntimeCapabilities;
@@ -25,9 +26,11 @@ export interface ModelSwitchSettingsFace {
      * write can never leave a half-written provider/model pair behind.
      */
     saveSubagent: (ops: readonly ConfigViewOp<SubagentSettingsView>[]) => Promise<void>;
-    saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>;
+    saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision' | 'timelineReport', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>;
     /** The memory row save; its ops carry the reasoning-effort field alongside the pair. */
     saveMemory: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>;
+    /** The Timeline report row save; its ops carry the reasoning-effort field alongside the pair. */
+    saveTimelineReport: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>;
     /** Persist the read-only skip switch and its allowlist as one atomic write. */
     saveReviewAllowlist: (value: {
         enabled: boolean;

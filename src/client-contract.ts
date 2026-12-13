@@ -23,6 +23,10 @@ export interface ModelSwitchSettingsView {
   memoryReasoningEffort?: string
   /** Vision backend route for dsh-vision-router; both unset means it keeps its own chain. */
   visionProvider?: string; visionModel?: string
+  /** Report route for the official Timeline plugin; both unset means it follows the conversation model. */
+  timelineReportProvider?: string; timelineReportModel?: string
+  /** Report reasoning effort; unset means the pinned model's own default. */
+  timelineReportReasoningEffort?: string
   /** Raw saved per-provider groups; edited whole through the provider-groups card. */
   providerGroups?: ProviderGroupsStorage
   /**
@@ -131,6 +135,8 @@ export const TITLE_SETTINGS_FIELDS = Object.freeze({ provider: 'titleProvider', 
 export const MEMORY_SETTINGS_FIELDS = Object.freeze({ provider: 'memoryProvider', model: 'memoryModel', reasoningEffort: 'memoryReasoningEffort' } as const)
 /** Vision backend route handed to dsh-vision-router when it follows its own chain. */
 export const VISION_SETTINGS_FIELDS = Object.freeze({ provider: 'visionProvider', model: 'visionModel' } as const)
+/** Report route handed to the official Timeline plugin when it follows its own default. */
+export const TIMELINE_REPORT_SETTINGS_FIELDS = Object.freeze({ provider: 'timelineReportProvider', model: 'timelineReportModel', reasoningEffort: 'timelineReportReasoningEffort' } as const)
 
 export function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView {
   return { mode: settings.subagentMode, ...(settings.subagentProvider === undefined ? {} : { provider: settings.subagentProvider }), ...(settings.subagentModel === undefined ? {} : { model: settings.subagentModel }), ...(settings.subagentReasoningEffort === undefined ? {} : { reasoningEffort: settings.subagentReasoningEffort }) }
@@ -140,6 +146,7 @@ export function deriveCompactionSettings(settings: ModelSwitchSettingsView): Cap
 export function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.titleProvider === undefined ? {} : { provider: settings.titleProvider }), ...(settings.titleModel === undefined ? {} : { model: settings.titleModel }) } }
 export function deriveMemorySettings(settings: ModelSwitchSettingsView): MemoryRouteView { return { ...(settings.memoryProvider === undefined ? {} : { provider: settings.memoryProvider }), ...(settings.memoryModel === undefined ? {} : { model: settings.memoryModel }), ...(settings.memoryReasoningEffort === undefined ? {} : { reasoningEffort: settings.memoryReasoningEffort }) } }
 export function deriveVisionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.visionProvider === undefined ? {} : { provider: settings.visionProvider }), ...(settings.visionModel === undefined ? {} : { model: settings.visionModel }) } }
+export function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): MemoryRouteView { return { ...(settings.timelineReportProvider === undefined ? {} : { provider: settings.timelineReportProvider }), ...(settings.timelineReportModel === undefined ? {} : { model: settings.timelineReportModel }), ...(settings.timelineReportReasoningEffort === undefined ? {} : { reasoningEffort: settings.timelineReportReasoningEffort }) } }
 /** Whether both fields of a model route form a complete pair; an incomplete pair stays off. */
 export function routePairConfigured(route: CapabilityRouteView | undefined): boolean {
   return route !== undefined && (route.provider ?? '').trim() !== '' && (route.model ?? '').trim() !== ''

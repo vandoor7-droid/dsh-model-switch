@@ -31,7 +31,7 @@ import { configGroupOf, type ConfigGroup } from './config-group.js'
 import { deriveTwinCapacity, twinRouteOf, type TwinCapacityResult } from './twin-route.js'
 import { resolveEnginePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
 import { forwardedConfig, officialCompactionEntry } from './compaction.js'
-import { redirectTimelineReport, type ReportAdapterFace, type TimelineReportRoute } from './timeline-report.js'
+import { redirectTimelineReport, type ReportLlmFace, type ReportModelInfo, type TimelineReportRoute } from './timeline-report.js'
 import { resolveCapabilityRoute } from './session-route.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 
@@ -77,6 +77,20 @@ interface LlmRegistryFace {
   registerAdapter(providers: string[], adapter: unknown): (() => void) | { (): void; replace?(providers: string[]): void }
   resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<NativeModelInfo>
   registration?(provider: string): { adapter?: unknown } | undefined
+  /**
+   * Prepare one call against the named provider.
+   *
+   * A redirected Timeline report is prepared here rather than on the pinned
+   * adapter directly: the service validates the controls against the pinned
+   * model's capabilities and owns the one-shot handle's own check that the
+   * dispatched request still matches. A Host without this method simply cannot
+   * * redirect a report, and the report stays on its ordinary route.
+   */
+  prepareCall?(
+    config: { provider: string; model: string; maxTokens?: number; reasoningEffort?: string },
+    signal?: AbortSignal,
+    configure?: (controls: { maxTokens?: number; reasoningEffort?: string }, model: ReportModelInfo) => { maxTokens?: number; reasoningEffort?: string },
+  ): Promise<{ config: Record<string, unknown>; stream(options: Record<string, unknown>): AsyncIterable<unknown> }>
 }
 
 /** Why one group has no route of its own. */
@@ -218,10 +232,10 @@ function createTwinAdapter(input: {
   readonly capacityOf: () => Promise<TwinCapacityResult>
   /** Pinned Timeline report route for one session; undefined keeps the conversation route. */
   readonly reportRoute: (sessionId: string | undefined) => TimelineReportRoute | undefined
-  /** Adapter owning one provider, used to dispatch a redirected report. */
-  readonly adapterFor: (provider: string) => ReportAdapterFace | undefined
+  /** The llm service, used to prepare a redirected report with the pinned model's own controls. */
+  readonly llm: ReportLlmFace
 }): NativeAdapterFace {
-  const { route, sourceProvider, group, native, capacityOf, reportRoute, adapterFor } = input
+  const { route, sourceProvider, group, native, capacityOf, reportRoute, llm } = input
   // A Timeline report is background work on the conversation route; when the group
   // pins another model, the report goes there and nothing else moves. The request
   // carries the session id, so the pin is read per call and a settings change lands
@@ -230,11 +244,12 @@ function createTwinAdapter(input: {
   const reportOr = (options: NativeStreamOptions, fallback: () => AsyncIterable<unknown>): AsyncIterable<unknown> => {
     const sessionId = typeof options['sessionId'] === 'string' ? options['sessionId'] : undefined
     const pinned = reportRoute(sessionId)
+    if (llm.prepareCall === undefined) return fallback()
     return redirectTimelineReport({
       options,
       ...(pinned === undefined ? {} : { route: pinned }),
       fallback,
-      adapterFor,
+      llm,
     })
   }
   const resolve = async (model: string, signal?: AbortSignal): Promise<NativeModelInfo> => {
@@ -377,15 +392,11 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
           const effort = settings?.configGroups === undefined ? undefined : configGroupOf(settings.configGroups, group.groupId)?.routes.timelineReportReasoningEffort
           return { provider: pinned.provider, model: pinned.model, ...(effort === undefined || effort === '' ? {} : { reasoningEffort: effort }) }
         },
-        adapterFor: provider => {
-          try {
-            // Narrowing from the guard above does not survive into this closure, so
-            // the optional call stays in the expression.
-            return llm.registration?.(provider)?.adapter as ReportAdapterFace | undefined
-          } catch {
-            return undefined
-          }
-        },
+        // The service, not the adapter: the service validates controls against the
+        // pinned model's capabilities and owns the one-shot handle's own check.
+        llm: llm as unknown as ReportLlmFace,
+        // A Host whose llm service cannot prepare a call cannot redirect a report;
+        // the report then stays on the conversation route, unchanged.
       }))
       registrations.set(route, { handle: () => { handle() }, groupId: group.groupId, sourceProvider: group.main!.provider, model: group.main!.model, label: group.label })
       skipped.delete(route)

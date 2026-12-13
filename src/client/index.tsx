@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
+import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTimelineReportSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TIMELINE_REPORT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
 import type { ProviderGroupConfig } from '../provider-group.js'
 import { normalizeConfigGroups, normalizeSessionGroupState, type ConfigGroup } from '../config-group.js'
 import { isTwinRoute } from '../twin-route.js'
@@ -79,6 +79,9 @@ export function apply(ctx: ClientContext): void {
   const sessionTitle = deriveConfigForm(owned, deriveTitleSettings, TITLE_SETTINGS_FIELDS)
   const memory = deriveConfigForm(owned, deriveMemorySettings, MEMORY_SETTINGS_FIELDS)
   const vision = deriveConfigForm(owned, deriveVisionSettings, VISION_SETTINGS_FIELDS)
+// The Timeline report route: the deployment-wide pair a report falls back to when
+// no group pins one.
+const timelineReport = deriveConfigForm(owned, deriveTimelineReportSettings, TIMELINE_REPORT_SETTINGS_FIELDS)
   const connectionRpc = ((): PluginRpcClient | undefined => {
     try {
       const connection = ctx.get('connection', false) as ConnectionHandle | undefined
@@ -105,7 +108,7 @@ export function apply(ctx: ClientContext): void {
   const subscribeProviderOrder = orderStore.subscribe
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section', id: 'model-switch', order: 9, label: () => t('nav'), locale: localeNamespace,
-    inject: (): ModelSwitchSettingsFace => ({ t, hooks: { subagentSettings: subagent, autoReviewSettings: autoReview, compactionSettings: compaction, titleSettings: sessionTitle, memorySettings: memory, visionSettings: vision, switchSettings: owned }, capabilities: RUNTIME_CAPABILITIES, saveSubagent: ops => subagent.mutate(ops), saveCapability: (route, ops) => { const scope = route === 'compaction' ? compaction : route === 'title' ? sessionTitle : route === 'memory' ? memory : route === 'vision' ? vision : autoReview; return scope.mutate(ops) }, saveMemory: ops => memory.mutate(ops),
+    inject: (): ModelSwitchSettingsFace => ({ t, hooks: { subagentSettings: subagent, autoReviewSettings: autoReview, compactionSettings: compaction, titleSettings: sessionTitle, memorySettings: memory, visionSettings: vision, timelineReportSettings: timelineReport, switchSettings: owned }, capabilities: RUNTIME_CAPABILITIES, saveSubagent: ops => subagent.mutate(ops), saveCapability: (route, ops) => { const scope = route === 'compaction' ? compaction : route === 'title' ? sessionTitle : route === 'memory' ? memory : route === 'vision' ? vision : route === 'timelineReport' ? timelineReport : autoReview; return scope.mutate(ops) }, saveMemory: ops => memory.mutate(ops), saveTimelineReport: ops => timelineReport.mutate(ops),
             saveReviewAllowlist: async ({ enabled, tools }: { enabled: boolean; tools: readonly string[] }) => {
         // One atomic write: the switch and the list are one setting unit, so a
         // refused write can never leave "enabled" pointing at a stale list.

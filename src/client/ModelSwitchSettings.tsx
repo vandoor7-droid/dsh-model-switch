@@ -17,16 +17,18 @@ import type { ConfigViewForm, ConfigViewOp } from './derived-config-form.js'
 
 export interface ModelSwitchSettingsFace {
   t: (key: ModelSwitchLocaleKey) => string
-  hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
+  hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; timelineReportSettings: ConfigViewForm<MemoryRouteView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
   capabilities: RuntimeCapabilities
   /**
    * Apply one row's changes as a SINGLE revision-fenced write, so a refused
    * write can never leave a half-written provider/model pair behind.
    */
   saveSubagent: (ops: readonly ConfigViewOp<SubagentSettingsView>[]) => Promise<void>
-  saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>
+  saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision' | 'timelineReport', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>
   /** The memory row save; its ops carry the reasoning-effort field alongside the pair. */
   saveMemory: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>
+  /** The Timeline report row save; its ops carry the reasoning-effort field alongside the pair. */
+  saveTimelineReport: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>
   /** Persist the read-only skip switch and its allowlist as one atomic write. */
   saveReviewAllowlist: (value: { enabled: boolean; tools: readonly string[] }) => Promise<void>
   /** The Host's live tool catalog; absent on a Host without the `tools` RPC endpoint. */
@@ -45,7 +47,7 @@ export interface ModelSwitchSettingsFace {
 }
 
 export type ModelSwitchSettingsProps = PropsRuntime<'settings.section'> & InjectFace<ModelSwitchSettingsFace>
-type RouteId = 'subagent' | 'autoReview' | 'compaction' | 'sessionTitle' | 'memory' | 'vision' | 'providerGroups' | 'allowlist'
+type RouteId = 'subagent' | 'autoReview' | 'compaction' | 'sessionTitle' | 'memory' | 'vision' | 'timelineReport' | 'providerGroups' | 'allowlist'
 type RouteIconKind = RouteId
 
 function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
@@ -225,6 +227,8 @@ const MEMORY_CAPABILITY_UI: boolean = true
  * cannot drop the card's code when it is on).
  */
 const VISION_CAPABILITY_UI: boolean = true
+/** The Timeline report route: the deployment-wide pair a report falls back to. */
+const TIMELINE_REPORT_CAPABILITY_UI: boolean = true
 
 export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode {
   // The catalog state machine keeps the last good groups across a transient load
@@ -238,6 +242,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const sessionTitle = props.useTitleSettings(value => value)
   const memory = props.useMemorySettings(value => value)
   const vision = props.useVisionSettings(value => value)
+  const timelineReport = props.useTimelineReportSettings(value => value)
   const switchSettings = props.useSwitchSettings(value => value)
   const [open, setOpen] = useState<RouteId | undefined>()
   const [subagentDraft, setSubagentDraft, resetSubagent] = useDraft(subagent)
@@ -246,6 +251,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const [titleDraft, setTitleDraft, resetTitle] = useDraft(sessionTitle)
   const [memoryDraft, setMemoryDraft, resetMemory] = useDraft(memory)
   const [visionDraft, setVisionDraft, resetVision] = useDraft(vision)
+  const [timelineReportDraft, setTimelineReportDraft, resetTimelineReport] = useDraft(timelineReport)
   const [busy, setBusy] = useState<RouteId | undefined>()
   const [message, setMessage] = useState<{ route: RouteId; text: string } | undefined>()
   /** The provider whose single (default) group the card below edits. */
@@ -363,6 +369,14 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const titleChoices = deriveRouteChoices(groups, titleDraft)
   const memoryChoices = deriveRouteChoices(groups, memoryDraft)
   const visionChoices = deriveRouteChoices(groups, visionDraft)
+  const timelineReportChoices = deriveRouteChoices(groups, timelineReportDraft)
+  const timelineReportCatalogModel = matchCatalogModel(groups.find(group => group.id === timelineReportDraft?.provider)?.models ?? [], timelineReportDraft?.model)
+  const timelineReportEfforts = ((): Choice[] => {
+    const efforts = (timelineReportCatalogModel?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
+    const current = timelineReportDraft?.reasoningEffort
+    if (current !== undefined && current !== '' && !efforts.some(option => option.id === current)) efforts.push({ id: current, name: current })
+    return efforts
+  })()
   const memoryCatalogModel = matchCatalogModel(groups.find(group => group.id === memoryDraft?.provider)?.models ?? [], memoryDraft?.model)
   const memoryEfforts = ((): Choice[] => {
     const efforts = (memoryCatalogModel?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
@@ -758,6 +772,15 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
           <Field label={props.t('provider')} value={visionDraft.provider ?? ''} disabled={busy !== undefined || !vision.writable} choices={visionChoices.providers} onChange={provider => { const first = groups.find(group => group.id === provider)?.models[0]; setVisionDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />
           <Field label={props.t('model')} value={visionDraft.model ?? ''} disabled={busy !== undefined || !vision.writable} choices={visionChoices.models} onChange={model => { setVisionDraft({ ...visionDraft, model }) }} />
         </div><Actions t={props.t} busy={busy === 'vision'} disabled={busy !== undefined || !vision.writable} {...(message?.route === 'vision' ? { message: message.text } : {})} onCancel={() => { resetVision(); setMessage(undefined) }} onSave={() => { void run('vision', () => props.saveCapability('vision', pairOps(visionDraft))) }} /></>}
+      </RouteCard> : null}
+
+      {TIMELINE_REPORT_CAPABILITY_UI ? <RouteCard title={props.t('timelineReport')} summary={timelineReportDraft === undefined ? props.t('loading') : routePairConfigured(timelineReportDraft) ? routeName(groups, timelineReportDraft) : props.t('timelineReportFollow')} hint={props.t('timelineReportHelp')} icon="timelineReport" open={open === 'timelineReport'} onToggle={() => { toggle('timelineReport') }}>
+        {timelineReportDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('timelineReportRouteHelp')}</p>
+          <div className={css.formGrid}>
+          <Field label={props.t('provider')} value={timelineReportDraft.provider ?? ''} disabled={busy !== undefined || !timelineReport.writable} choices={timelineReportChoices.providers} onChange={provider => { const first = groups.find(group => group.id === provider)?.models[0]; setTimelineReportDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />
+          <Field label={props.t('model')} value={timelineReportDraft.model ?? ''} disabled={busy !== undefined || !timelineReport.writable} choices={timelineReportChoices.models} onChange={model => { setTimelineReportDraft({ ...timelineReportDraft, model }) }} />
+          <Field label={props.t('memoryEffort')} value={timelineReportDraft.reasoningEffort ?? ''} disabled={busy !== undefined || !timelineReport.writable} choices={timelineReportEfforts} emptyLabel={props.t('effortAuto')} onChange={effort => { setTimelineReportDraft({ ...timelineReportDraft, reasoningEffort: effort }) }} />
+        </div><Actions t={props.t} busy={busy === 'timelineReport'} disabled={busy !== undefined || !timelineReport.writable} {...(message?.route === 'timelineReport' ? { message: message.text } : {})} onCancel={() => { resetTimelineReport(); setMessage(undefined) }} onSave={() => { const effort = (timelineReportDraft.reasoningEffort ?? '').trim(); void run('timelineReport', () => props.saveTimelineReport([...pairOps(timelineReportDraft), { field: 'reasoningEffort', value: effort === '' ? undefined : effort }])) }} /></>}
       </RouteCard> : null}
     </section>
 

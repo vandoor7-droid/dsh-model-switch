@@ -12,6 +12,13 @@
  * route adapter this plugin already owns: by the time that adapter dispatches, the
  * full request is in hand and `purpose` decides.
  *
+ * The redirect goes through the service's own `prepareCall`, not the pinned
+ * adapter's, because the service is where request controls are validated against
+ * a model's capabilities and where the one-shot handle checks that the dispatched
+ * request still matches the configuration it was prepared with. Preparing through
+ * the service keeps both guarantees: the pinned model's own reasoning efforts and
+ * output cap decide the controls, and the dispatched request matches.
+ *
  * Consequence worth stating plainly: only a session running on a group route can
  * be redirected. A session on an ordinary provider has no adapter here to ask.
  *
@@ -19,19 +26,15 @@
  */
 /** The request marker Timeline sets on every report call. */
 export declare const TIMELINE_REPORT_PURPOSE = "timeline-report";
+/** Marks a request this module already redirected, so a pinned group route cannot redirect it again. */
+export declare const TIMELINE_REPORT_REDIRECT_MARKER = "__modelSwitchTimelineReportRedirected";
 /** The route one report should run on. */
 export interface TimelineReportRoute {
     readonly provider: string;
     readonly model: string;
     readonly reasoningEffort?: string | undefined;
 }
-/** The adapter face a redirected report needs. */
-export interface ReportAdapterFace {
-    resolveModel?(provider: string, model: string, signal?: AbortSignal): Promise<ReportModelInfo>;
-    prepareCall?(provider: string, model: string, signal?: AbortSignal): Promise<ReportPrepared>;
-    stream(options: Record<string, unknown>): AsyncIterable<unknown>;
-}
-/** Model metadata a redirected report may need to respect. */
+/** The model metadata the service hands to a control-selection callback. */
 export interface ReportModelInfo {
     readonly defaultMaxTokens?: number | undefined;
     readonly reasoning?: {
@@ -40,13 +43,27 @@ export interface ReportModelInfo {
         }[];
     } | undefined;
 }
-/** One prepared report call on the pinned adapter. */
+/** The controls a prepared report carries. */
+export interface ReportControls {
+    readonly maxTokens?: number | undefined;
+    readonly reasoningEffort?: string | undefined;
+}
+/** One prepared call, the shape the service returns. */
 export interface ReportPrepared {
-    readonly model: ReportModelInfo;
+    readonly config: Record<string, unknown>;
     stream(options: Record<string, unknown>): AsyncIterable<unknown>;
 }
+/** The service face this module prepares a redirected report through. */
+export interface ReportLlmFace {
+    prepareCall(config: {
+        provider: string;
+        model: string;
+        maxTokens?: number;
+        reasoningEffort?: string;
+    }, signal?: AbortSignal, configure?: (controls: ReportControls, model: ReportModelInfo) => ReportControls): Promise<ReportPrepared>;
+}
 /** Why a report was not redirected; recorded, never thrown. */
-export type ReportSkip = 'not-a-report' | 'unpinned' | 'already-pinned' | 'adapter-missing' | 'adapter-failed';
+export type ReportSkip = 'not-a-report' | 'already-redirected' | 'unpinned' | 'already-pinned' | 'prepare-failed';
 export interface ReportRedirectInput {
     /** The request the group adapter received. */
     readonly options: Record<string, unknown>;
@@ -54,8 +71,8 @@ export interface ReportRedirectInput {
     readonly route?: TimelineReportRoute | undefined;
     /** Dispatch on the route this adapter was asked for. */
     readonly fallback: () => AsyncIterable<unknown>;
-    /** Look up the adapter owning the pinned provider. */
-    readonly adapterFor: (provider: string) => ReportAdapterFace | undefined;
+    /** The service used to prepare the redirected call. */
+    readonly llm: ReportLlmFace;
     /** Report why the redirect did not happen. */
     readonly onSkip?: (reason: ReportSkip) => void;
 }
@@ -63,24 +80,8 @@ export interface ReportRedirectInput {
  * Dispatch one report request on the pinned route, or fall back.
  *
  * Every failure mode returns the ordinary dispatch: a report is background work,
- * and failing it would cost the user a Timeline entry to save a few tokens. The
- * controls the caller resolved against the *source* model are re-checked against
- * the pinned one, because an effort or output cap the new model does not offer
- * would fail the request outright.
- * @param input - the request, the pin, and how to reach the pinned adapter.
+ * and failing it would cost the user a Timeline entry to save a few tokens.
+ * @param input - the request, the pin, and the service to prepare through.
  * @returns the stream to hand back to the caller.
  */
 export declare function redirectTimelineReport(input: ReportRedirectInput): AsyncIterable<unknown>;
-/**
- * Re-shape the request for the pinned model.
- *
- * The caller sized `maxTokens` and picked `reasoningEffort` from the source
- * model's metadata, which the pinned model may not agree with: an unsupported
- * effort or an over-large cap turns a cheap summary into a hard failure. Both are
- * clamped or dropped here rather than trusted.
- * @param options - the request the group adapter received.
- * @param route - the pinned report route.
- * @param model - metadata the pinned adapter resolved.
- * @returns a request safe to dispatch on the pinned adapter.
- */
-export declare function shapedReportOptions(options: Record<string, unknown>, route: TimelineReportRoute, model: ReportModelInfo): Record<string, unknown>;

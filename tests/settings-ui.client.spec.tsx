@@ -67,6 +67,7 @@ function face(options?: {
   title?: { provider?: string; model?: string }
   memory?: { provider?: string; model?: string; reasoningEffort?: string }
   vision?: { provider?: string; model?: string }
+  timelineReport?: { provider?: string; model?: string; reasoningEffort?: string }
   saveSubagent?: ReturnType<typeof vi.fn>
   saveCapability?: ReturnType<typeof vi.fn>
   saveProviderGroup?: ReturnType<typeof vi.fn>
@@ -90,6 +91,8 @@ function face(options?: {
   // The memory and vision rows have their own settings; unset = follow that plugin.
   const memorySettings = snapshot(options?.memory ?? {})
   const visionSettings = snapshot(options?.vision ?? {})
+  // The Timeline report row: unset = the report follows the conversation model.
+  const timelineReportSettings = snapshot(options?.timelineReport ?? {})
   return {
     t: (key: string) => key,
     capabilities: {
@@ -100,11 +103,13 @@ function face(options?: {
     useTitleSettings: () => titleSettings,
     useMemorySettings: () => memorySettings,
     useVisionSettings: () => visionSettings,
+    useTimelineReportSettings: () => timelineReportSettings,
     useSwitchSettings: () => switchSettings,
     useSubagentSettings: () => subagentSnapshot,
     saveSubagent: options?.saveSubagent ?? vi.fn(async () => undefined),
     saveCapability: options?.saveCapability ?? vi.fn(),
     saveMemory: vi.fn(async () => undefined),
+    saveTimelineReport: vi.fn(async () => undefined),
     saveProviderGroup: options?.saveProviderGroup ?? vi.fn(async () => undefined),
     ...(options?.scanTools === undefined ? {} : { scanTools: options.scanTools }),
   } as never
@@ -263,6 +268,26 @@ describe('Model Switch settings menu', () => {
     expect(markup).toContain('>visionHelp<')
     expect(zh.visionHelp).toContain('dsh-vision-router')
     expect(en.visionHelp).toContain('dsh-vision-router')
+  })
+
+  it('shows the Timeline report card following the conversation model when unset', () => {
+    const markup = renderSettings()
+    expect(markup).toContain('>timelineReport<')
+    expect(markup).toContain('>timelineReportFollow<')
+    expect(markup).toContain('>timelineReportHelp<')
+    expect(zh.timelineReportFollow).toContain('跟随会话当前模型')
+    expect(en.timelineReportFollow).toContain('conversation model')
+    // The card says the report is a separate background call that still costs quota.
+    expect(zh.timelineReportHelp).toContain('额度')
+    expect(en.timelineReportHelp).toContain('quota')
+  })
+
+  it('shows the Timeline report card expanded with the pinned route', async () => {
+    const { container } = await mountSettings({ timelineReport: { provider: 'codex', model: 'gpt-report' } })
+    // The card is identified by its own title; the summary names the pinned route.
+    const header = headerOf(container, 'timelineReport')
+    await act(async () => { header?.click() })
+    expect(container.innerHTML).toContain('timelineReportRouteHelp')
   })
 
   it('shows the memory adapter status line after a tool scan', async () => {
