@@ -226,10 +226,10 @@ export function goalObjectiveFor(
 ): string {
   const address = planDocumentAddress(sessionId, ref)
   const title = planTitleOf(plan)
-  // The readable shape is one call. The fallback is not "search and figure it
-  // out": it names both steps, because a Host that mounts the official
-  // session-search bundle isolates `sessionQuery` inside its own group, so our
-  // resolver never sees the seq and this instruction is the normal path there.
+  // The readable shape is one call. The fallback is NOT a search instruction:
+  // `session_event_search` sits behind a service this plugin cannot see and
+  // times out on a large session, so with no proved seq the body travels —
+  // bounded by `planBodyFor`, and only then.
   const read = pointer.readable && pointer.seq !== undefined
     ? [`读取完整计划：session_event_read(session_id="${sessionId}", seq=${pointer.seq})`]
     : [
@@ -246,11 +246,12 @@ export function goalObjectiveFor(
     ...(title === '' ? [] : [`计划标题：${title}`]),
     ...read,
   ]
-  // Every variable part is bounded by construction (the title by
-  // PLAN_TITLE_LIMIT, the read instruction by its own literal shape), so the
-  // composed objective cannot exceed the cap. GOAL_OBJECTIVE_LIMIT is the
-  // asserted ceiling, not a runtime truncation: clipping the read instruction
-  // would break the one thing the model has to act on.
+  // The pointer shape is bounded by construction (the title by PLAN_TITLE_LIMIT,
+  // the read line by its own literal shape), so GOAL_OBJECTIVE_LIMIT is an
+  // asserted ceiling there, not a runtime truncation: clipping the read
+  // instruction would break the one thing the model has to act on. The body
+  // shape is bounded by PLAN_BODY_FALLBACK_LIMIT instead, because it is the
+  // round driver that re-sends it.
   return [...head, `（文档地址，仅供人工交叉参考：${address}）`].join('\n')
 }
 
