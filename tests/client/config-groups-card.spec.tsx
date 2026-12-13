@@ -45,24 +45,35 @@ function typeInto(input: HTMLInputElement, value: string): void {
 async function mount(groups: readonly ConfigGroup[] = [DEEP], catalog: unknown = CATALOG) {
   const onSave = vi.fn(async () => undefined)
   const onToggleEnabled = vi.fn(async () => undefined)
+  const onDraftDropped = vi.fn()
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
   mounted = { container, root }
-  await act(async () => {
-    root.render(
-      <ConfigGroupsCard
-        t={t as never}
-        catalog={catalog as never}
-        groups={groups}
-        enabled={true}
-        disabled={false}
-        busy={false}
-        onSave={onSave}
-        onToggleEnabled={onToggleEnabled}
-      />,
-    )
-  })
+  /**
+   * Render the card with a given stored list.
+   *
+   * Re-rendering is the point: the settings page re-renders on every document
+   * broadcast, and the bug this covers is a draft that did not survive it.
+   */
+  const render = async (next: readonly ConfigGroup[]): Promise<void> => {
+    await act(async () => {
+      root.render(
+        <ConfigGroupsCard
+          t={t as never}
+          catalog={catalog as never}
+          groups={next}
+          enabled={true}
+          disabled={false}
+          busy={false}
+          onSave={onSave}
+          onToggleEnabled={onToggleEnabled}
+          onDraftDropped={onDraftDropped}
+        />,
+      )
+    })
+  }
+  await render(groups)
   const buttons = (): HTMLButtonElement[] => [...container.querySelectorAll<HTMLButtonElement>('button')]
   const findButton = (needle: string): HTMLButtonElement => {
     const hit = buttons().find(button => (button.textContent ?? '').includes(needle))
@@ -79,6 +90,8 @@ async function mount(groups: readonly ConfigGroup[] = [DEEP], catalog: unknown =
     root,
     onSave,
     onToggleEnabled,
+    onDraftDropped,
+    render,
     text: (): string => container.textContent ?? '',
     button: findButton,
     click: async (needle: string): Promise<void> => {
@@ -130,6 +143,36 @@ describe('ConfigGroupsCard', () => {
     expect(card.text()).toContain('configGroupsMain')
     await card.click('save')
     expect(card.onSave).toHaveBeenCalledWith('wide', { groupId: 'wide', label: '', main: undefined, routes: {} })
+  })
+
+
+  it('keeps an edited draft when an unrelated re-render delivers an equal list', async () => {
+    const card = await mount()
+    await card.click('Deep')
+    await card.type('min(主模型, 压缩模型)', '8192')
+    // The settings page rebuilds the list on every broadcast, so the same stored
+    // value arrives as a fresh array: identity changes, content does not.
+    await card.render([JSON.parse(JSON.stringify(DEEP)) as ConfigGroup])
+    const windowInput = card.container.querySelector('input[inputmode="numeric"]')
+    // The edit survived: a re-render is not a reason to drop it.
+    expect(windowInput?.value).toBe('8192')
+  })
+
+  it('adopts the stored version when it really changed', async () => {
+    const card = await mount()
+    await card.click('Deep')
+    await card.type('min(主模型, 压缩模型)', '8192')
+    await card.render([{ ...DEEP, label: 'Renamed' }])
+    expect(card.container.querySelector('input[inputmode="numeric"]')?.value).toBe('')
+  })
+
+  it('closes the editor and reports it when the open group disappears', async () => {
+    const card = await mount()
+    await card.click('Deep')
+    await card.render([])
+    expect(card.onDraftDropped).toHaveBeenCalledWith('deep')
+    // The editor is gone: its context-window field is not rendered any more.
+    expect(card.container.querySelector('input[inputmode="numeric"]')).toBeNull()
   })
 
   it('opens a stored group and deletes it', async () => {

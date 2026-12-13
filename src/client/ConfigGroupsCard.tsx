@@ -49,6 +49,8 @@ export interface ConfigGroupsCardProps {
   /** Replace or remove (undefined) one group. */
   onSave: (groupId: string, group: ConfigGroup | undefined) => Promise<void>
   onToggleEnabled: (enabled: boolean) => Promise<void>
+  /** The open group vanished from storage, so the editor closed. */
+  onDraftDropped?: (groupId: string) => void
 }
 
 function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
@@ -128,7 +130,7 @@ function rejectionKey(reason: ConfigGroupIdRejection): ModelSwitchLocaleKey {
 }
 
 /** Render the global-groups card. */
-export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled }: ConfigGroupsCardProps): ReactNode {
+export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped }: ConfigGroupsCardProps): ReactNode {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState<ConfigGroup | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -139,9 +141,19 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
   const [outputText, setOutputText] = useState('')
   /** True while the editor holds a staged group that is not stored yet. */
   const stagedRef = useRef(false)
+  /**
+   * The stored text this editor last adopted, keyed by group id.
+   *
+   * The stored list is rebuilt on every settings broadcast (a background writer
+   * such as a quota poller makes that constant), so identity cannot decide
+   * whether the stored version really moved. The serialized group can: only a
+   * value change means another writer touched this group.
+   */
+  const adoptedRef = useRef<string | undefined>(undefined)
 
-  // Adopt the stored version whenever the stored list changes. A staged group
-  // (created here, not written yet) keeps its draft until it is saved.
+  // Adopt the stored version when that version actually changed. A draft the user
+  // is editing survives every unrelated re-render, which is the whole point: the
+  // page re-renders whenever any namespace writes.
   useEffect(() => {
     if (selectedId === undefined) return
     const stored = groups.find(group => group.groupId === selectedId)
@@ -149,8 +161,13 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
       if (stagedRef.current) return
       setSelectedId(undefined)
       setDraft(undefined)
+      adoptedRef.current = undefined
+      onDraftDropped?.(selectedId)
       return
     }
+    const signature = JSON.stringify(stored)
+    if (adoptedRef.current === signature) return
+    adoptedRef.current = signature
     stagedRef.current = false
     setDraft(stored)
     setWindowText(stored.contextWindow === undefined ? '' : String(stored.contextWindow))
@@ -161,6 +178,8 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
 
   const open = (group: ConfigGroup, staged = false): void => {
     stagedRef.current = staged
+    // A stored group is adopted on open; a staged one has no stored counterpart.
+    adoptedRef.current = staged ? undefined : JSON.stringify(group)
     setCreating(false)
     setSelectedId(group.groupId)
     setDraft(group)
@@ -207,14 +226,28 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     }
+    // The save is the new stored version: adopt it rather than fighting the next
+    // broadcast, and clear the dirty mark so a later change can adopt again.
+    adoptedRef.current = JSON.stringify(group)
+    stagedRef.current = false
     void onSave(group.groupId, group)
   }
 
+  /**
+   * Mark the draft as edited.
+   *
+   * Every edit does, not only a staged group: a stored group being changed is
+   * exactly the case a background settings broadcast used to overwrite.
+   */
+  const markEdited = (): void => { stagedRef.current = true }
+
   const setRoute = (field: RouteField, value: string): void => {
+    markEdited()
     setDraft(current => current === undefined ? current : { ...current, routes: { ...current.routes, [field]: value === '' ? undefined : value } })
   }
 
   const setMain = (main: ConfigGroupMain | undefined): void => {
+    markEdited()
     setDraft(current => current === undefined ? current : { ...current, main })
   }
 
@@ -268,7 +301,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
               <input className={css.textInput} value={draft.groupId} readOnly /></label>
             <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
               <input className={css.textInput} value={draft.label} disabled={controlsDisabled} placeholder={draft.groupId}
-                onChange={event => { const label = event.target.value; setDraft(current => current === undefined ? current : { ...current, label }) }} /></label>
+                onChange={event => { markEdited(); const label = event.target.value; setDraft(current => current === undefined ? current : { ...current, label }) }} /></label>
           </div>
           <div className={css.rowCard}><div className={css.rowCopy}>
             <span className={css.rowTitle}>{t('configGroupsMain')}</span>
@@ -329,10 +362,10 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
           <div className={css.formGrid}>
             <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsWindow')}</span>
               <input className={css.textInput} inputMode="numeric" value={windowText} disabled={controlsDisabled} placeholder="min(主模型, 压缩模型)"
-                onChange={event => { setWindowText(event.target.value) }} /></label>
+                onChange={event => { markEdited(); setWindowText(event.target.value) }} /></label>
             <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsOutput')}</span>
               <input className={css.textInput} inputMode="numeric" value={outputText} disabled={controlsDisabled} placeholder="32K / 64K / 128K"
-                onChange={event => { setOutputText(event.target.value) }} /></label>
+                onChange={event => { markEdited(); setOutputText(event.target.value) }} /></label>
           </div>
           <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText)}</p>
           <div className={css.cardFooter}>

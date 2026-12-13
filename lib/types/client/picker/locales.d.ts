@@ -45,6 +45,7 @@ export declare const zh: {
     'plan.goalFailed': string;
     'plan.goalReplaced': string;
     'plan.goalFile': string;
+    'plan.goalWriteFailed': string;
     'plan.goalBodyFallback': string;
     'plan.goalUnsupported': string;
     'plan.responseRejected': string;
@@ -100,6 +101,7 @@ export declare const en: {
     'plan.goalFailed': string;
     'plan.goalReplaced': string;
     'plan.goalFile': string;
+    'plan.goalWriteFailed': string;
     'plan.goalBodyFallback': string;
     'plan.goalUnsupported': string;
     'plan.responseRejected': string;

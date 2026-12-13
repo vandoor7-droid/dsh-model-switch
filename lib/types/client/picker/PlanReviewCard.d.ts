@@ -25,7 +25,12 @@ export interface PlanReviewFace extends PickerDirectoryFace {
     /** Released goal remote; absent when this deployment mounts no goal service. */
     goalRemote: () => GoalRemote | undefined;
     /** Host lookup of the logged plan pointer; absent on a Host that exposes none. */
-    planEvent?: (sessionId: string) => Promise<PlanEventPointer>;
+    planEvent?: (sessionId: string, persist?: boolean) => Promise<PlanEventPointer>;
+    /** Writes the plan document from the text the card holds; independent of the pointer. */
+    planWrite?: (sessionId: string, plan: string, callId?: string) => Promise<{
+        path?: string;
+        reason?: string;
+    }>;
     /** Full-plan sidebar navigation (ui-plan's registered opener). */
     planPreview: PlanPreviewBinding;
     /** Live catalog-group-id → card-key map from ProviderDirectory. */

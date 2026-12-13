@@ -23,9 +23,9 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { type PlanDocumentRef, writePlanDocument } from './plan-file.js'
+import { type PlanDocumentRef, PLAN_DOCUMENT_LIMIT, writePlanDocument } from './plan-file.js'
 import { optionalService, recordOf, textOf } from './rpc-payload.js'
-import type { PlanEventPointer } from './plan-pointer.js'
+import type { PlanDocumentWrite, PlanEventPointer } from './plan-pointer.js'
 
 /** Tool whose logged call carries the plan document under review. */
 export const PLAN_TOOL = 'exit_plan_mode'
@@ -241,4 +241,39 @@ export async function resolvePlanEvent(ctx: Context, payload: unknown): Promise<
   } catch {
     return { readable: false }
   }
+}
+
+/**
+ * Write one plan document from the text the caller already holds.
+ *
+ * Arming a goal must not depend on locating the call in the session log: the card
+ * carries the approved text itself, and the log is only where a fallback pointer
+ * comes from. Reading the log first made the document unreachable whenever the
+ * call sat outside the tail window, which is exactly the case a long session hits.
+ * @param ctx - the row context.
+ * @param payload - the untrusted client payload: `sessionId`, `plan`, optional `callId`.
+ * @returns the written path, or the reason it could not be written.
+ */
+export async function writePlanFromClient(ctx: Context, payload: unknown): Promise<PlanDocumentWrite> {
+  const body = recordOf(payload)
+  const sessionId = textOf(body?.['sessionId'])
+  if (sessionId === '') return { reason: 'no-session' }
+  const plan = body?.['plan']
+  if (typeof plan !== 'string' || plan.trim() === '') return { reason: 'no-plan' }
+  if (plan.length > PLAN_DOCUMENT_LIMIT) return { reason: 'plan-too-long' }
+  const session = optionalService<SessionsFace>(ctx, 'sessions')?.get?.(sessionId)
+  const workspace = session?.header?.cwd
+  if (workspace === undefined) return { reason: 'no-workspace' }
+  const callId = textOf(body?.['callId'])
+  const written = writePlanDocument(workspace, {
+    sessionId,
+    // The seq is provenance only; a write that cannot name the call still writes.
+    seq: planSeqs.get(sessionId) ?? 0,
+    ...(callId === '' ? {} : { callId }),
+    at: new Date(),
+    plan,
+  })
+  if (written === undefined) return { reason: 'write-failed' }
+  if (callId !== '') planPaths.set(sessionId + ':' + callId, written.path)
+  return { path: written.path }
 }

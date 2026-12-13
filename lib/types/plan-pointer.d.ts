@@ -22,3 +22,10 @@ export interface PlanEventPointer {
      */
     readonly path?: string;
 }
+/** What a plan-document write answers: the path it wrote, or why it could not. */
+export interface PlanDocumentWrite {
+    /** Project-relative path the objective should name, when the write landed. */
+    readonly path?: string;
+    /** Why nothing was written; a short, user-facing reason. */
+    readonly reason?: string;
+}

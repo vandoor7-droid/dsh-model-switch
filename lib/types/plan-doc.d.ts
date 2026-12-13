@@ -22,7 +22,7 @@
  * @module
  */
 import type { Context } from '@deepseek-ai/cordis';
-import type { PlanEventPointer } from './plan-pointer.js';
+import type { PlanDocumentWrite, PlanEventPointer } from './plan-pointer.js';
 /** Tool whose logged call carries the plan document under review. */
 export declare const PLAN_TOOL = "exit_plan_mode";
 /**
@@ -85,3 +85,15 @@ export declare function watchPlanCalls(ctx: Context): void;
  * @returns the pointer, with the seq only when the read is known to work.
  */
 export declare function resolvePlanEvent(ctx: Context, payload: unknown): Promise<PlanEventPointer>;
+/**
+ * Write one plan document from the text the caller already holds.
+ *
+ * Arming a goal must not depend on locating the call in the session log: the card
+ * carries the approved text itself, and the log is only where a fallback pointer
+ * comes from. Reading the log first made the document unreachable whenever the
+ * call sat outside the tail window, which is exactly the case a long session hits.
+ * @param ctx - the row context.
+ * @param payload - the untrusted client payload: `sessionId`, `plan`, optional `callId`.
+ * @returns the written path, or the reason it could not be written.
+ */
+export declare function writePlanFromClient(ctx: Context, payload: unknown): Promise<PlanDocumentWrite>;

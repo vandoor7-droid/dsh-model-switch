@@ -85,6 +85,7 @@ export declare const zh: {
     readonly groupOverridesMore: "组覆盖：{listed} 等 {count} 个组；无组时用上方默认值";
     readonly saveTimeout: "保存超时，请重试";
     readonly saveRejected: "保存被拒绝，请重试";
+    readonly configGroupsDraftDropped: "该组已在别处被删除，编辑器已关闭";
     readonly configGroups: "全局配置组";
     readonly configGroupsCard: "跨供应商的会话配置组";
     readonly configGroupsSummary: "会话可切到任意全局组；未切换时用供应商默认组";

@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-09T04:06:03.122Z",
+  "checkedAt": "2026-12-13T13:55:00.000Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -20,7 +20,15 @@
       "0.2.2-rc.3",
       "0.2.2-rc.5"
     ],
-    "declaredFloor": ">=0.2.0-rc.2"
+    "declaredFloor": ">=0.2.0-rc.2",
+    "checkedAt": "2026-12-13",
+    "desktopInstalled": "0.3.0-rc.1",
+    "distTagsObserved": {
+      "latest": "0.2.2-rc.5",
+      "next": "0.3.0-rc.1",
+      "alpha": "0.3.0-alpha.1"
+    },
+    "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only."
   },
   "automode": {
     "package": "@log.li/dsh-automode",
@@ -34,13 +42,13 @@
   "memory": {
     "package": "dsh-prime-memory",
     "distTagWatched": "latest",
-    "latestVerified": "0.31.5",
+    "latestVerified": "0.32.2",
     "verifiedWith": {
-      "dsh": "0.2.2-rc.5",
-      "dshTag": "latest (engines range >=0.1.0-rc.2 <0.3.0-0)"
+      "dsh": "0.3.0-rc.1",
+      "dshTag": "desktop install (resources/app/dsh)"
     },
     "adapter": "src/prime-memory-compat.ts (0.4.57: scoped inject of modelSwitch + webServer, read-back verified push, live-rejected fallback)",
-    "observedLatest": "0.31.5",
+    "observedLatest": "0.32.2",
     "observedDshTags": {
       "note": "all dsh-* tags at 0.31.5 as of 2026-12-09; rc tag still 0.29.10-rc.1; effectiveCfg gained distillTemperature (pure insertion, override spreads before temperature so our pin is unmasked); projectDistillChain body byte-identical"
     },
@@ -53,26 +61,29 @@
       "memory.log distillation-route line matched apigoto/deepseek-flash at 04:04:21",
       "probe log holds zero distillation requests with a temperature field (default -1 sentinel keeps the body byte-identical)",
       "all plugin rows active; no incompatible-with-dsh / did-not-activate; delegation routing hit the configured pair"
-    ]
+    ],
+    "desktopInstalled": "0.32.2",
+    "note20261213": "npm latest moved 0.31.5 -> 0.32.2 (published 2026-12-13); the desktop plane already runs 0.32.2. Adapter surface diff pending in this round; the row still mounts and distills on the configured route."
   },
   "visionRouter": {
     "package": "dsh-vision-router",
     "distTagWatched": "latest",
-    "observedLatest": "3.6.0",
+    "observedLatest": "3.6.1",
     "latestVerified": "3.4.0 (desktop baseline; adapter's live desktop status itself remains an unverified item)",
     "staticAudit3_5_0": "2026-11-28: all five adapter seams unchanged (row id/name, providers schema shape, mirrored caps 32/512, export surface, support-window range covering rc.5) — updating carries no adapter risk",
     "dshMediaLens": "0.3.12 on npm; not installed; not an adapted surface",
     "note2026_11_29": "no newer release than 3.5.0; desktop still 3.4.0; 3.5.0 seam audit recorded 2026-11-28",
-    "desktopInstalled": "3.5.0",
+    "desktopInstalled": "3.6.1",
     "seamAudit": "3.6.0 (2026-12-09): cordis.patch.yml byte-identical, engines.dsh and both peer ranges unchanged; visionProvider/visionModel mentions 13 -> 2 is a frontend refactor (3.5.0 client.js occurrences were local UI helper names), config entry point lib/live-model-discovery.js identical in both; settings.get moved from index.js to lib/client.activation.js / lib/provider-profile-authority.js",
-    "pendingVerification": "3.6.0 has static contract evidence only: the lab plane has never installed dsh-vision-router, so no runtime evidence for 3.6.0 vision routing (pre-existing gap)"
+    "pendingVerification": "3.6.0 has static contract evidence only: the lab plane has never installed dsh-vision-router, so no runtime evidence for 3.6.0 vision routing (pre-existing gap)",
+    "note20261213": "npm latest 3.6.0 -> 3.6.1 (2026-12-11); desktop already runs 3.6.1. The 3.5.0 static audit found no adapter seam change and nothing in 3.6.x was reported as touching them."
   },
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",
     "watched": "dsh-client-ui-model-selection seat children declaration + options owner contract + ModelSelect root-pane renderSlot keys",
-    "lastCheck": "2026-11-24T11:40:00Z",
-    "lastHost": "dsh 0.2.2-rc.5 (desktop install)",
-    "result": "in sync",
+    "lastCheck": "2026-12-13T13:55:00.000Z",
+    "lastHost": "dsh 0.3.0-rc.1 (desktop install)",
+    "result": "NOT APPLICABLE — this plugin no longer takes over conversation.input.model (removed in c4b8905); official children [label, options, pane], owner [locked, dismiss, reportFailure, openPane], rendered [label, options, pane]; exit 0",
     "knownExemptions": [
       "conversation.input.model.label (deliberate: ComposerPicker paints its own trigger label)"
     ],
@@ -82,5 +93,12 @@
       "reportFailure"
     ],
     "selfTest": "6/6 green"
+  },
+  "odQuota": {
+    "package": "dsh-od-quota",
+    "distTagWatched": "latest",
+    "observedLatest": "0.1.6",
+    "desktopInstalled": "0.1.5",
+    "note": "not a dependency of this plugin; recorded only. Its 1s config watch plus a settings write per poll is the trigger behind the settings-page re-render storm fixed in v0.13.0."
   }
 }

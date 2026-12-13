@@ -15,7 +15,7 @@
  */
 
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 
 /** Directory the plan documents live in, relative to the session workspace. */
@@ -24,11 +24,23 @@ export const PLAN_DIR = '.dsh/plan'
 /**
  * File that keeps the plan directory out of git.
  *
- * One line (`*`) makes the whole directory invisible to `git status` without
- * touching the user's own `.gitignore` or `info/exclude`. Delete it to commit
- * plans instead.
+ * It names `plan/` and nothing else: `.dsh/` is a project directory the user may
+ * also use for their own files, so a blanket `*` would hide them and would even
+ * hide this file. Created once and never rewritten unless it still carries the
+ * exact older content this plugin wrote (see {@link PLAN_IGNORE_LEGACY}).
  */
 export const PLAN_IGNORE = '.dsh/.gitignore'
+
+/** What {@link PLAN_IGNORE} contains: only the plan directory, relative to itself. */
+export const PLAN_IGNORE_CONTENT = 'plan/\n'
+
+/**
+ * The blanket rule earlier versions wrote.
+ *
+ * Recognised byte for byte so an upgrade can narrow it, while a file the user
+ * edited into anything else is left exactly as it is.
+ */
+export const PLAN_IGNORE_LEGACY = '*\n'
 
 /** How many documents one project keeps; older ones are pruned on every write. */
 export const PLAN_KEEP = 10
@@ -145,6 +157,27 @@ export interface PlanDocumentRef {
 }
 
 /**
+ * Create the plan-directory ignore, or narrow the one an older version wrote.
+ *
+ * Three cases, and only the first two write: a missing file gets the current
+ * content; a file byte-identical to PLAN_IGNORE_LEGACY is narrowed to
+ * PLAN_IGNORE_CONTENT; anything else is the user own rule set and is left alone,
+ * so a hand-written ignore survives an upgrade.
+ * @param file - absolute path of the `.dsh/.gitignore` to settle.
+ */
+function ensurePlanIgnore(file: string): void {
+  try {
+    if (!existsSync(file)) {
+      writeFileSync(file, PLAN_IGNORE_CONTENT, 'utf8')
+      return
+    }
+    if (readFileSync(file, 'utf8') === PLAN_IGNORE_LEGACY) writeFileSync(file, PLAN_IGNORE_CONTENT, 'utf8')
+  } catch {
+    // An unreadable or read-only ignore file costs the ignore, never the plan.
+  }
+}
+
+/**
  * Write one plan document under a workspace.
  *
  * @param workspace - the session workspace root (absolute).
@@ -160,10 +193,10 @@ export function writePlanDocument(workspace: unknown, input: PlanDocumentInput):
     const dotDsh = join(root, '.dsh')
     const dir = join(dotDsh, 'plan')
     mkdirSync(dir, { recursive: true })
-    // A one-line ignore keeps a project-level directory out of `git status`
-    // without editing anything the user owns.
+    // Only `plan/` is ignored, and only through a file this plugin owns: the
+    // rest of `.dsh/` stays visible to git, and an edited file is never touched.
     const ignore = join(dotDsh, '.gitignore')
-    if (!existsSync(ignore)) writeFileSync(ignore, '*\n', 'utf8')
+    ensurePlanIgnore(ignore)
     const name = uniquePlanName(dir, planFileName(input))
     const absolute = join(dir, name)
     writeFileSync(absolute, renderPlanDocument({ ...input, plan }), 'utf8')

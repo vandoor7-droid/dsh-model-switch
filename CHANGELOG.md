@@ -1,3 +1,18 @@
+## v0.13.0
+
+- **编辑全局配置组时草稿不再被清空。** 根因是三个缺陷叠在一起：① 设置页每次渲染都重新归一化组列表，`normalizeConfigGroups` 每次返回新数组；② 配置卡按数组**引用**决定是否采纳存储版本，于是任何一次父渲染都会把草稿打回存储值（改「已有组」必中）；③ 保存以「当前快照里的组列表」为基线，快照未就绪时会把其余组整表覆盖。修复：`useMemo` 稳定引用、采纳改为按**值**（序列化指纹）比较且区分「用户已编辑」、保存先做一次恢复读再写，读不到就明确拒绝而不是写单组表。新增提示：该组在别处被删除时告知编辑器已关闭。
+  触发者是 `dsh-od-quota`（每秒 watch 配置、轮询写设置后广播 `settings/document-updated`，客户端设置镜像随之全量重读），但它只是把重渲染频率放大，没有改动本插件配置。
+- **「设置为目标并执行」不再依赖在会话日志里定位计划调用。** 之前写 `.dsh/plan/` 要先在日志尾部找到 `exit_plan_mode` 的 seq，长会话里一旦落在窗口外就写不出文件，卡片只显示「会话日志里定位不到本次计划」。新增 `plan-write` 端点：卡片把它已经持有的计划正文直接交给 Host 写盘，全程不读日志、不依赖 seq；`plan-event` 降级为纯提示用途。写盘失败时提示改为给出具体原因（`plan.goalWriteFailed`）。
+- **`.dsh/.gitignore` 只忽略 `plan/`。** 之前写的是 `*`，把整个 `.dsh/` 都忽略掉（连它自己），你在 `.dsh/` 下放的任何文件都会被 git 无视。现在内容为单行 `plan/`，`.dsh/` 下其他文件照常可见；旧版写下的 `*\n` 会被识别并收窄，**任何其他内容一律不改写**。文件不存在时才创建。
+- **兼容性巡检补齐 2026-12-10 ~ 12-13 的空档。** `@deepseek-ai/dsh` `latest` 未动（`0.2.2-rc.5`），桌面已跑 `0.3.0-rc.1`（本插件已声明兼容）；`dsh-vision-router` `3.6.0 → 3.6.1`、`dsh-prime-memory` `0.31.5 → 0.32.2`，桌面均已实装。座位巡检 `--self-test` 十项全过，正式运行 `NOT APPLICABLE`（本插件自 c4b8905 起不再接管模型座位），官方 children `[label, options, pane]` / owner `[locked, dismiss, reportFailure, openPane]` 无漂移，exit 0。
+- **验证（分层，勿混读）**：
+  - ✅ **单测**：`pnpm run check` 全绿——90 文件 / **1087** 测试 + pack 闸门（0.12.0 为 1076）。新增：`config-groups-card` 三项（等值新数组重渲染后草稿仍在、存储真变才采纳、组被删则关闭并回调）、`config-group-save` 两项（快照未就绪时先恢复读、读不到则拒绝且不写）、`plan-doc` 三项（`writePlanFromClient` 不读日志、无 plan/无会话/无工作区各返回原因、超限拒绝）、`plan-review-card` 两项（写盘成功时目标指向文件、写盘失败时仍内联正文并给出原因）、`plan-file` 三项（只忽略 `plan/`、收窄旧 `*`、用户自定义规则不被改写，含真实 git 仓库断言）。
+  - ✅ **lab 端到端（无头、virtual / 零真实额度）**：`rc3-lab/evidence/report-compat-030.json`，quick 约 105 s、full 约 165 s，均 `pass=true`。新增两组断言：`checks.draftSurvives`——在组编辑器里选好压缩路由后，向另一个设置命名空间写入一次（等价于 od-quota 的广播），前后读取编辑器里的 provider/model 选择必须一致（`apigoto/gpt-6.1-sol` 保持不变）；`checks.planDirectWrite`——直接调 `plan-write` 用卡片持有的正文写盘，文件真实存在（不经过任何日志定位）。截图 `compat-030-draft-after-broadcast.png`。
+  - ℹ️ **lab 手段**：`bcdp_*` 本会话后端为 none，按 AGENTS 回退条款用 CDP + 无头 Edge（端口 3086/4719/9336），不开可见窗口。
+- **已知问题 / 取舍**：
+  - `.dsh/.gitignore` 被删除后，下一次写计划会重新创建；想长期提交计划文档请改文件内容（例如删掉 `plan/` 行），而不是删文件。
+  - `dsh-prime-memory 0.32.2` 与 `dsh-vision-router 3.6.1` 的接缝静态 diff 未在本轮完成，仅有「桌面实跑正常」这一运行时证据。
+- **回滚**：三处互相独立——恢复 `normalizeConfigGroups` 的裸调用、把采纳条件改回引用比较、去掉保存前的恢复读；`plan-write` 端点不注册即回到「先定位再写」；`.gitignore` 内容改回 `*` 即恢复旧行为。
 ## v0.12.0
 
 - **计划原文落到项目里，目标指向该文件。** 「设置为目标并执行」现在把计划写到会话工作区的 `.dsh/plan/`，文件名 `plan_<YYYYMMDD-HHmmss>_<会话号前8位>.md`（时间戳在前，目录按时间自然排序；完整会话号在文件头）。目标变成一行 `read(file_path=".dsh/plan/…")`，模型读的是可打开、可编辑、可交给同项目其他会话的文件，而不是会话日志里的一个序号。正文来自日志里的 `tool/call.arguments`，与批准时逐字节相同。

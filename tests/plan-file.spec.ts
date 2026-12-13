@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { planFileName, planStamp, prunePlanFiles, renderPlanDocument, shortSessionId, uniquePlanName, writePlanDocument } from '../src/plan-file.ts'
 
@@ -70,12 +71,30 @@ describe('renderPlanDocument', () => {
 })
 
 describe('writePlanDocument', () => {
-  it('writes under .dsh/plan and keeps the project out of git', () => {
+  it('writes under .dsh/plan and ignores only that directory', () => {
     const root = scratch()
     const written = writePlanDocument(root, { sessionId: 'session-10f08570', seq: 3, at: new Date(2026, 11, 13, 18, 55, 0), plan: '# Plan' })
     expect(written?.path).toBe('.dsh/plan/plan_20261213-185500_10f08570.md')
-    expect(readFileSync(join(root, '.dsh', '.gitignore'), 'utf8')).toBe('*\n')
+    // `plan/` alone: the rest of `.dsh/` is the user territory and stays visible.
+    expect(readFileSync(join(root, '.dsh', '.gitignore'), 'utf8')).toBe('plan/\n')
     expect(readFileSync(written!.absolute, 'utf8')).toContain('# Plan')
+  })
+
+  it('narrows the blanket rule an older version wrote', () => {
+    const root = scratch()
+    mkdirSync(join(root, '.dsh'), { recursive: true })
+    writeFileSync(join(root, '.dsh', '.gitignore'), '*\n', 'utf8')
+    writePlanDocument(root, { sessionId: 's', seq: 1, at: new Date(0), plan: 'p' })
+    expect(readFileSync(join(root, '.dsh', '.gitignore'), 'utf8')).toBe('plan/\n')
+  })
+
+  it('leaves any other rule set exactly as the user wrote it', () => {
+    const root = scratch()
+    mkdirSync(join(root, '.dsh'), { recursive: true })
+    const mine = '*\n!keep.md\n'
+    writeFileSync(join(root, '.dsh', '.gitignore'), mine, 'utf8')
+    writePlanDocument(root, { sessionId: 's', seq: 1, at: new Date(0), plan: 'p' })
+    expect(readFileSync(join(root, '.dsh', '.gitignore'), 'utf8')).toBe(mine)
   })
 
   it('numbers a second document of the same second instead of overwriting', () => {
@@ -85,18 +104,25 @@ describe('writePlanDocument', () => {
     expect(writePlanDocument(root, { ...input, seq: 2, plan: 'two' })?.path).toBe('.dsh/plan/plan_20261213-185500_1-2.md')
   })
 
-  it('leaves an existing ignore file alone', () => {
-    const root = scratch()
-    mkdirSync(join(root, '.dsh'), { recursive: true })
-    writeFileSync(join(root, '.dsh', '.gitignore'), '!keep.md\n', 'utf8')
-    writePlanDocument(root, { sessionId: 's', seq: 1, at: new Date(0), plan: 'p' })
-    expect(readFileSync(join(root, '.dsh', '.gitignore'), 'utf8')).toBe('!keep.md\n')
-  })
-
   it('refuses what it cannot write instead of throwing', () => {
     expect(writePlanDocument(undefined, { sessionId: 's', seq: 1, at: new Date(0), plan: 'p' })).toBeUndefined()
     expect(writePlanDocument('relative/dir', { sessionId: 's', seq: 1, at: new Date(0), plan: 'p' })).toBeUndefined()
     expect(writePlanDocument(scratch(), { sessionId: 's', seq: 1, at: new Date(0), plan: '   ' })).toBeUndefined()
+  })
+
+  it('ignores plan/ while a sibling file in .dsh stays visible to git', () => {
+    const root = scratch()
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    writeFileSync(join(root, 'README.md'), 'x', 'utf8')
+    mkdirSync(join(root, '.dsh'), { recursive: true })
+    writeFileSync(join(root, '.dsh', 'mine.md'), 'y', 'utf8')
+    writePlanDocument(root, { sessionId: 's', seq: 1, at: new Date(0), plan: '# P' })
+    // `all` so an untracked directory is listed file by file instead of collapsed.
+    const status = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' })
+    // The plan directory is hidden; the rest of `.dsh/` is not.
+    expect(status).not.toContain('.dsh/plan/')
+    expect(status).toContain('.dsh/mine.md')
+    expect(status).toContain('.dsh/.gitignore')
   })
 
   it('returns undefined when the plan directory cannot be created', () => {

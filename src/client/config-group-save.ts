@@ -42,15 +42,40 @@ export async function saveConfigGroupFenced(form: ConfigGroupForm, groupId: stri
   for (let attempt = 0; attempt < CONFIG_GROUP_SAVE_ATTEMPTS; attempt += 1) {
     const snapshot = form.getSnapshot()
     const current = snapshot.value?.configGroups
+    // No ANSWERED document means no base for a whole-list write: the form has not
+    // answered yet (a broadcast read is in flight, or the first read never landed),
+    // and writing here would replace every other group with this one. A namespace
+    // that answered without a `configGroups` key is different: that is a genuinely
+    // empty list, and the new group is the whole of it.
+    if (snapshot.value === undefined || snapshot.revision === undefined) {
+      if (await recover(form)) continue
+      throw new Error('settings-rejected')
+    }
     const next = withConfigGroup(current, groupId, group)
     if (next.length === 0) {
-      if (current === undefined) return
       if (await mutateFenced(form, [{ op: 'unset', path: ['configGroups'] }], snapshot.revision)) return
       continue
     }
     if (await mutateFenced(form, [{ op: 'set', path: ['configGroups'], value: next as unknown as SettingsPathOpValue }], snapshot.revision)) return
   }
   throw new Error('settings-rejected')
+}
+
+/**
+ * Ask the form to re-read the document, then let the caller retry.
+ *
+ * The official form recovers on a refused write, which is exactly the read that is
+ * missing when the snapshot is still empty; an empty no-op mutation triggers it
+ * without touching a field. A refusal here means the read itself failed.
+ * @param form - the settings form the groups live in.
+ * @returns whether a later attempt can read a stored list.
+ */
+async function recover(form: ConfigGroupForm): Promise<boolean> {
+  await mutateFenced(form, [], undefined)
+  const snapshot = form.getSnapshot()
+  // An answered namespace with an empty list is a usable base: the caller writes the
+  // new group as the whole of it, which is what an empty document means.
+  return snapshot.value !== undefined && snapshot.revision !== undefined
 }
 
 /**

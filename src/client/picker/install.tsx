@@ -13,7 +13,7 @@ import { selectPlanReview, type PlanCommitOutcome } from '../../picker/plan-revi
 import type { CancelTurn } from '../../picker/discuss-plan.ts'
 import type { GoalRemote } from '../../picker/plan-goal.ts'
 import { createPlanPreviewBinding, type PlanPreviewBinding } from './plan-preview.ts'
-import { fetchPlanEvent } from '../plan-event.ts'
+import { fetchPlanEvent, writePlanDocumentViaHost } from '../plan-event.ts'
 import type { PlanEventPointer } from '../../plan-pointer.js'
 import type { ProviderOrderSettings } from 'dsh-llm-providers-ui/order'
 import type { PickerDirectoryFace } from './PickerDirectory.ts'
@@ -119,6 +119,14 @@ interface DirectoryFace extends PickerDirectoryFace {
    * passes it, so merely opening a review leaves no file behind.
    */
   planEvent?: (sessionId: string, persist?: boolean) => Promise<PlanEventPointer>
+  /**
+   * Write the plan document from the text the card holds.
+   *
+   * Independent of `planEvent` on purpose: the pointer is a convenience, the
+   * document is the artifact, and a session whose plan call cannot be located
+   * still gets a document.
+   */
+  planWrite?: (sessionId: string, plan: string, callId?: string) => Promise<{ path?: string; reason?: string }>
   /** Full-plan sidebar navigation (ui-plan's registered opener). */
   planPreview: PlanPreviewBinding
   /** Resolve a provider key to its ProviderDirectory role for runtime icons. */
@@ -217,6 +225,7 @@ export function installComposerPicker(ctx: ClientContext): void {
         // The pointer lookup rides the same plugin RPC endpoint the group switcher
         // uses; an unreachable Host simply yields the unreadable pointer.
         planEvent: (sessionId: string, persist?: boolean) => fetchPlanEvent(rpcOf() as never, sessionId, undefined, persist === true),
+        planWrite: (sessionId: string, plan: string, callId?: string) => writePlanDocumentViaHost(rpcOf() as never, sessionId, plan, callId),
         planPreview,
         cancelTurn,
         hooks: { directory: directory.store, providerOrder: orderStore },

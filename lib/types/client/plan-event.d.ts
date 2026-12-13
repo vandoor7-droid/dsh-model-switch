@@ -41,3 +41,28 @@ export declare function decodePlanEventPointer(value: unknown): PlanEventPointer
  * @returns the pointer, or {@link UNREADABLE_PLAN} when the Host cannot answer.
  */
 export declare function fetchPlanEvent(rpc: PluginRpcClient | undefined, sessionId: string, signal?: AbortSignal, persist?: boolean): Promise<PlanEventPointer>;
+/** What a write answered: the path, or a short reason nothing was written. */
+export interface PlanWriteResult {
+    readonly path?: string;
+    readonly reason?: string;
+}
+/**
+ * Decode one write answer.
+ * @param value - the value the RPC resolved to.
+ * @returns the path when the write landed, otherwise the reason.
+ */
+export declare function decodePlanWrite(value: unknown): PlanWriteResult;
+/**
+ * Write the plan document through the Host.
+ *
+ * The text travels from the card, so this needs neither the session log nor a seq:
+ * arming a goal keeps working on a session whose plan call sits outside any log
+ * window this process would read.
+ * @param rpc - the connection plugin RPC face; absent on a Host that exposes none.
+ * @param sessionId - the session that owns the review.
+ * @param plan - the approved plan markdown.
+ * @param callId - the logged call id, for provenance only.
+ * @param signal - optional cancellation.
+ * @returns the written path, or a reason.
+ */
+export declare function writePlanDocumentViaHost(rpc: PluginRpcClient | undefined, sessionId: string, plan: string, callId?: string, signal?: AbortSignal): Promise<PlanWriteResult>;

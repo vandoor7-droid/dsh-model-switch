@@ -596,34 +596,57 @@ describe('PlanReviewCard', () => {
   })
 
 
-  it('points the goal at the written plan document and says where it lands', async () => {
+  it('writes the document from the card and points the goal at it', async () => {
     const answer = vi.fn(async () => undefined)
     const goalCreate = vi.fn(async () => ({ ok: true, value: { ref: { id: 'goal-1', revision: 1 } } }))
-    // Mount resolves without writing; arming asks for the document and gets its path.
-    const planEvent = vi.fn(async (_sessionId: string, persist?: boolean) => (persist === true
-      ? { readable: true, seq: 7, path: '.dsh/plan/plan_20261213-185500_10f08570.md' }
-      : { readable: true, seq: 7 }))
+    // The write takes the plan from the card, so it never depends on the log lookup.
+    const planWrite = vi.fn(async () => ({ path: '.dsh/plan/plan_20261213-185500_10f08570.md' }))
+    const planEvent = vi.fn(async () => ({ readable: true, seq: 7 }))
     const fixture = props({
       matched: wait(answer),
       goalRemote: () => ({ create: goalCreate, get: acceptingGoalRemote().get, clear: acceptingGoalRemote().clear }),
       planEvent,
+      planWrite,
       t: locale(zh),
     })
     const card = await mountCard(fixture)
 
-    // The mount answer never wrote a file, so the card only promises where it lands.
+    // With a write path available the card promises the file before the click.
     expect(card.container.querySelector('[data-plan-goal-file]')?.textContent).toBe(zh['plan.goalFile'])
     expect(card.container.querySelector('[data-plan-goal-body-fallback]')).toBeNull()
-    expect(planEvent).toHaveBeenCalledWith('session-1', false)
 
     await actClick(() => buttonWithText(card.container, zh['plan.goalRun']).click())
 
-    // Arming is the write: the second lookup asks for it, and only it may persist.
-    expect(planEvent).toHaveBeenCalledWith('session-1', true)
+    // Arming writes with the approved text the card holds.
+    expect(planWrite).toHaveBeenCalledWith('session-1', '# Plan', undefined)
     const objective = (goalCreate.mock.calls[0]![1] as { objective: string }).objective
     expect(objective).toContain('read(file_path=".dsh/plan/plan_20261213-185500_10f08570.md")')
     expect(objective).toContain('session_event_read(session_id="session-1", seq=7)')
     expect(objective).not.toContain('本次已批准计划的正文')
+  })
+
+  it('still arms with the body when the document cannot be written', async () => {
+    const answer = vi.fn(async () => undefined)
+    const goalCreate = vi.fn(async () => ({ ok: true, value: { ref: { id: 'goal-1', revision: 1 } } }))
+    const planWrite = vi.fn(async () => ({ reason: 'no-workspace' }))
+    // The log lookup fails too: this is the shape that used to leave no artifact.
+    const planEvent = vi.fn(async () => ({ readable: false }))
+    const fixture = props({
+      matched: wait(answer),
+      goalRemote: () => ({ create: goalCreate, get: acceptingGoalRemote().get, clear: acceptingGoalRemote().clear }),
+      planEvent,
+      planWrite,
+      t: locale(zh),
+    })
+    const card = await mountCard(fixture)
+    await actClick(() => buttonWithText(card.container, zh['plan.goalRun']).click())
+
+    const objective = (goalCreate.mock.calls[0]![1] as { objective: string }).objective
+    // No path and no seq: the body rides, and the card names the concrete reason.
+    expect(objective).toContain('本次已批准计划的正文')
+    expect(card.container.querySelector('[data-plan-goal-file]')).toBeNull()
+    const text = card.container.textContent ?? ''
+    expect(text).toContain('no-workspace')
   })
 
   it('keeps the Plan pending when the goal cannot be set', async () => {

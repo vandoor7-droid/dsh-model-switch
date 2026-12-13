@@ -13,8 +13,8 @@ import { visionRouterCompatStatus } from './vision-router-compat.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import { answerSwitchGroup, releaseStoredGroup, type GroupApplyResult, type GroupReleaseResult } from './session-group-apply.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
-import { resolvePlanEvent } from './plan-doc.js'
-import type { PlanEventPointer } from './plan-pointer.js'
+import { resolvePlanEvent, writePlanFromClient } from './plan-doc.js'
+import type { PlanDocumentWrite, PlanEventPointer } from './plan-pointer.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 import type { GroupSwitchView } from './config-group-view.js'
 
@@ -148,6 +148,8 @@ export function capabilitiesRpc(
   releaseGroup?: (payload: unknown) => Promise<GroupReleaseResult>,
   /** Plan-document pointer lookups; absent leaves the endpoint unavailable. */
   planEvent?: (payload: unknown) => Promise<PlanEventPointer>,
+  /** Plan-document writes; absent leaves the endpoint unavailable. */
+  planWrite?: (payload: unknown) => Promise<PlanDocumentWrite>,
 ): ConnectionRpcHandler {
   let revision = 0
   let previous: string | undefined
@@ -183,6 +185,10 @@ export function capabilitiesRpc(
     if (endpoint === 'plan-event') {
       if (planEvent === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Plan documents are unavailable in this Host' } }
       return { ok: true, value: await planEvent(payload) }
+    }
+    if (endpoint === 'plan-write') {
+      if (planWrite === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Plan documents are unavailable in this Host' } }
+      return { ok: true, value: await planWrite(payload) }
     }
     if (endpoint !== 'capabilities') return { ok: false, error: { details: {}, code: 'unknown-endpoint', message: 'Unknown Model Switch endpoint' } }
     if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).some(key => key !== 'revision')) return { ok: false, error: { details: {}, code: 'invalid-request', message: 'Expected optional revision' } }
@@ -251,9 +257,12 @@ export function installCapabilitiesRpc(
       // The one settings write this side makes: a session that left its group
       // through the official model seat, where the client's snapshot can be older.
       payload => releaseStoredGroup(ctx, currentSettings(ctx), payload),
-      // Also read-only: it asks the session log where the reviewed plan was
-      // logged, so the goal objective can point at a read the model can perform.
+      // Read-only: it asks the session log where the reviewed plan was logged,
+      // so the goal objective can point at a read the model can perform.
       payload => resolvePlanEvent(ctx, payload),
+      // The write takes the text the card already holds, so arming a goal never
+      // depends on locating that call in the log first.
+      payload => writePlanFromClient(ctx, payload),
     )
 
 /** Live Model Switch settings, when the host service is reachable. */

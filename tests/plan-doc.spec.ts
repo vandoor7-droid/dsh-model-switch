@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { newestPlanCall, newestPlanCallSeq, planTextOf, resolvePlanEvent, watchPlanCalls, PLAN_TOOL, TAIL_WINDOW } from '../src/plan-doc.ts'
+import { newestPlanCall, newestPlanCallSeq, planTextOf, resolvePlanEvent, watchPlanCalls, writePlanFromClient, PLAN_TOOL, TAIL_WINDOW } from '../src/plan-doc.ts'
+import { PLAN_DOCUMENT_LIMIT } from '../src/plan-file.ts'
 
 /** The minimum context this module reads: an optional sessions service and the event bus. */
 function ctxWith(sessions: unknown, handlers: Array<(session: unknown, event: unknown) => void> = []) {
@@ -195,5 +196,30 @@ describe('resolvePlanEvent with persist', () => {
     const live = { readEvents: vi.fn(async () => [planCall(7, PLAN_TOOL, '# No cwd')]) }
     const result = await resolvePlanEvent(ctxWith({ get: () => live }) as never, { sessionId: 'tap-3', persist: true })
     expect(result).toEqual({ readable: true, seq: 7 })
+  })
+})
+
+describe('writePlanFromClient', () => {
+  it('writes from the text the card holds, without reading the log', async () => {
+    const root = scratchWorkspace()
+    const live = { header: { cwd: root }, readEvents: vi.fn(async () => { throw new Error('log must not be read') }) }
+    const result = await writePlanFromClient(ctxWith({ get: () => live }) as never, { sessionId: 'write-1', plan: '# From card' })
+    expect(result.path).toBeDefined()
+    expect(live.readEvents).not.toHaveBeenCalled()
+    expect(readFileSync(join(root, '.dsh', 'plan', result.path!.split('/').pop() ?? ''), 'utf8')).toContain('# From card')
+  })
+
+  it('refuses without a plan, a session id or a workspace', async () => {
+    await expect(writePlanFromClient(ctxWith({ get: () => ({ header: { cwd: scratchWorkspace() } }) }) as never, { sessionId: 'w', plan: '  ' })).resolves.toEqual({ reason: 'no-plan' })
+    await expect(writePlanFromClient(ctxWith({ get: () => ({ header: { cwd: scratchWorkspace() } }) }) as never, { sessionId: '  ', plan: '# P' })).resolves.toEqual({ reason: 'no-session' })
+    await expect(writePlanFromClient(ctxWith({ get: () => ({}) }) as never, { sessionId: 'w', plan: '# P' })).resolves.toEqual({ reason: 'no-workspace' })
+    await expect(writePlanFromClient(ctxWith(undefined) as never, { sessionId: 'w', plan: '# P' })).resolves.toEqual({ reason: 'no-workspace' })
+  })
+
+  it('refuses a plan past the document limit instead of writing a fragment', async () => {
+    const root = scratchWorkspace()
+    const huge = "x".repeat(PLAN_DOCUMENT_LIMIT + 1)
+    await expect(writePlanFromClient(ctxWith({ get: () => ({ header: { cwd: root } }) }) as never, { sessionId: 'w', plan: huge })).resolves.toEqual({ reason: 'plan-too-long' })
+    expect(existsSync(join(root, '.dsh'))).toBe(false)
   })
 })

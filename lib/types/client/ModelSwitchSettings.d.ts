@@ -21,11 +21,8 @@ export interface ModelSwitchSettingsFace {
     };
     capabilities: RuntimeCapabilities;
     /**
-  
      * Apply one row's changes as a SINGLE revision-fenced write, so a refused
-  
      * write can never leave a half-written provider/model pair behind.
-  
      */
     saveSubagent: (ops: readonly ConfigViewOp<SubagentSettingsView>[]) => Promise<void>;
     saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>;

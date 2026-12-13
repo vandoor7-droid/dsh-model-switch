@@ -18,11 +18,21 @@ export declare const PLAN_DIR = ".dsh/plan";
 /**
  * File that keeps the plan directory out of git.
  *
- * One line (`*`) makes the whole directory invisible to `git status` without
- * touching the user's own `.gitignore` or `info/exclude`. Delete it to commit
- * plans instead.
+ * It names `plan/` and nothing else: `.dsh/` is a project directory the user may
+ * also use for their own files, so a blanket `*` would hide them and would even
+ * hide this file. Created once and never rewritten unless it still carries the
+ * exact older content this plugin wrote (see {@link PLAN_IGNORE_LEGACY}).
  */
 export declare const PLAN_IGNORE = ".dsh/.gitignore";
+/** What {@link PLAN_IGNORE} contains: only the plan directory, relative to itself. */
+export declare const PLAN_IGNORE_CONTENT = "plan/\n";
+/**
+ * The blanket rule earlier versions wrote.
+ *
+ * Recognised byte for byte so an upgrade can narrow it, while a file the user
+ * edited into anything else is left exactly as it is.
+ */
+export declare const PLAN_IGNORE_LEGACY = "*\n";
 /** How many documents one project keeps; older ones are pruned on every write. */
 export declare const PLAN_KEEP = 10;
 /** Longest plan body a document carries; a longer body is refused, not clipped. */

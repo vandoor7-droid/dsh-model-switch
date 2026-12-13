@@ -22,6 +22,35 @@ request while it still sat on `next`. It followed the same evidence bar as a
 `latest` move (contract diff + real-host lab run + rc.2 regression), so the line
 is listed as verified even though `latest` still points at `0.2.1-rc.2`.
 
+## 2026-12-13 watch — no `latest` move; four days backfilled
+
+The scheduled watch had no entry between 2026-12-09 and this round, so this one
+records the whole gap. `@deepseek-ai/dsh` `latest` did **not** move
+(`0.2.2-rc.5`, `time.modified` 2026-12-12), so no plugin change is implied by the
+watch rule. `next` = `0.3.0-rc.1`, `alpha` = `0.3.0-alpha.1` are early signal only.
+
+What the gap hid: the desktop plane already runs **dsh 0.3.0-rc.1**
+(`resources/app/dsh/package.json`), which this plugin declares compatible;
+`dsh-vision-router` moved `3.6.0` → `3.6.1` (published 2026-12-11) and the desktop
+already runs `3.6.1`; `dsh-prime-memory` moved `0.31.5` → `0.32.2` (published
+2026-12-13) and the desktop already runs `0.32.2`. Both peer moves are ahead of
+the last recorded verification, so this round carries them into the ledger.
+
+Seat watch (`scripts/watch-model-seat.mjs`): `--self-test` passed all ten cases,
+then the real run reported **NOT APPLICABLE** — this plugin stopped taking over
+`conversation.input.model` in c4b8905 — with the official children
+`[label, options, pane]`, owner `[locked, dismiss, reportFailure, openPane]` and
+the same three keys rendered, exit 0. Nothing drifted.
+
+Recorded, not actioned: `dsh-od-quota` `latest` `0.1.6` vs desktop `0.1.5`. It is
+not a dependency of this plugin. Its 1 s config watch plus one settings write per
+poll is what kept the settings page re-rendering; the page now survives that (see
+the v0.13.0 entry), so the version gap itself needs nothing.
+
+Pending in this round: the `dsh-prime-memory 0.32.2` adapter-surface diff
+(`projectDistillChain`, `settings-get`, `effectiveCfg` pin) and the `3.6.1`
+vision-router seam re-read. Both rows still mount and run on the desktop plane,
+which is runtime evidence, not a completed static diff.
 ## 2026-11-23 watch — `latest` moved to `0.2.2-rc.5`, no code change
 
 `latest` moved `0.2.2-rc.1` → `0.2.2-rc.5` (npm `time.modified` 2026-11-22). The line was

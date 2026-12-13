@@ -28,6 +28,8 @@ export interface ConfigGroupsCardProps {
     /** Replace or remove (undefined) one group. */
     onSave: (groupId: string, group: ConfigGroup | undefined) => Promise<void>;
     onToggleEnabled: (enabled: boolean) => Promise<void>;
+    /** The open group vanished from storage, so the editor closed. */
+    onDraftDropped?: (groupId: string) => void;
 }
 /** Render the global-groups card. */
-export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled }: ConfigGroupsCardProps): ReactNode;
+export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped }: ConfigGroupsCardProps): ReactNode;

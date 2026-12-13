@@ -9,14 +9,42 @@ const DEEP: ConfigGroup = {
   routes: { compactProvider: 'apigoto', compactModel: 'probe-memory' },
 }
 
-function form(current?: unknown) {
+/**
+ * A settings form the test drives.
+ *
+ * `settled` models the official recover: an empty op list is the read the save
+ * issues when it has no stored list yet, and it answers whether a value is held.
+ */
+function form(current?: unknown, options: { settled?: boolean; recoverFails?: boolean } = {}) {
   let value = current
+  let settled = options.settled !== false
   const mutate = vi.fn(async (ops: readonly unknown[]) => {
+    // An empty op list is the recover read: the official form re-reads the
+    // document, so the snapshot answers afterwards. `recoverFails` models a
+    // Host that cannot be read at all.
+    if (ops.length === 0) {
+      if (options.recoverFails === true) return false
+      settled = true
+      return true
+    }
     const first = ops[0] as { op: string; value?: unknown }
     value = first.op === 'unset' ? undefined : first.value
+    settled = true
     return true
   })
-  return { form: { getSnapshot: () => ({ revision: 3, value: value === undefined ? {} : { configGroups: value } }), mutate }, mutate, read: () => value }
+  return {
+    form: {
+      getSnapshot: () => ({
+        revision: settled ? 3 : undefined,
+        // An answered namespace without `configGroups` is an empty list, not a
+        // missing answer: the save may write the new group as the whole of it.
+        value: settled ? { configGroups: value } : undefined,
+      }),
+      mutate,
+    },
+    mutate,
+    read: () => value,
+  }
 }
 
 describe('saveConfigGroupFenced', () => {
@@ -67,10 +95,32 @@ describe('saveConfigGroupFenced', () => {
     expect(one.mutate).toHaveBeenCalledExactlyOnceWith([{ op: 'unset', path: ['configGroups'] }], 3)
   })
 
+
+  it('recovers instead of writing a single-group list when no value is held', async () => {
+    // The snapshot is empty because a broadcast read is in flight. Writing here
+    // would replace every other group with this one, so the save reads first.
+    const b = form([{ groupId: 'a' }], { settled: false })
+    await saveConfigGroupFenced(b.form, 'deep', DEEP)
+    // The first call is the recover read; only the second one writes.
+    expect((b.mutate.mock.calls[0]![0] as unknown[]).length).toBe(0)
+    const write = b.mutate.mock.calls.find(call => (call[0] as unknown[]).length > 0)
+    expect(write).toBeDefined()
+    const stored = (write![0] as Array<{ value: Array<{ groupId: string }> }>)[0]!.value
+    expect(stored.map(row => row.groupId)).toEqual(['a', 'deep'])
+  })
+
+  it('refuses rather than writing when no read can be recovered', async () => {
+    const b = form(undefined, { settled: false, recoverFails: true })
+    await expect(saveConfigGroupFenced(b.form, 'deep', DEEP)).rejects.toThrow('settings-rejected')
+    // Only the recover read ran; no write was attempted.
+    expect(b.mutate.mock.calls.every(call => (call[0] as unknown[]).length === 0)).toBe(true)
+  })
+
   it('rejects after every attempt is refused', async () => {
     const b = form()
     b.mutate.mockResolvedValue(false)
     await expect(saveConfigGroupFenced(b.form, 'deep', DEEP)).rejects.toThrow('settings-rejected')
+    // An answered snapshot needs no recover read: every attempt is a real write.
     expect(b.mutate).toHaveBeenCalledTimes(CONFIG_GROUP_SAVE_ATTEMPTS)
   })
 })

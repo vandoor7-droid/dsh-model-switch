@@ -77,7 +77,9 @@ export interface PlanReviewFace extends PickerDirectoryFace {
   /** Released goal remote; absent when this deployment mounts no goal service. */
   goalRemote: () => GoalRemote | undefined
   /** Host lookup of the logged plan pointer; absent on a Host that exposes none. */
-  planEvent?: (sessionId: string) => Promise<PlanEventPointer>
+  planEvent?: (sessionId: string, persist?: boolean) => Promise<PlanEventPointer>
+  /** Writes the plan document from the text the card holds; independent of the pointer. */
+  planWrite?: (sessionId: string, plan: string, callId?: string) => Promise<{ path?: string; reason?: string }>
   /** Full-plan sidebar navigation (ui-plan's registered opener). */
   planPreview: PlanPreviewBinding
   /** Live catalog-group-id → card-key map from ProviderDirectory. */
@@ -154,7 +156,9 @@ interface PlanReviewStateProps {
   t: PlanReviewCardProps['t']
   goalRemote: () => GoalRemote | undefined
   /** Host lookup of the logged plan pointer; absent on a Host that exposes none. */
-  planEvent?: (sessionId: string) => Promise<PlanEventPointer>
+  planEvent?: (sessionId: string, persist?: boolean) => Promise<PlanEventPointer>
+  /** Writes the plan document from the text the card holds; independent of the pointer. */
+  planWrite?: (sessionId: string, plan: string, callId?: string) => Promise<{ path?: string; reason?: string }>
   planPreview: PlanPreviewBinding
   resolveInteractionOperations?: () => PickerInteractionOperations | undefined
   /** Resolve a provider key to its ProviderDirectory role for runtime icons. */
@@ -206,6 +210,7 @@ export function PlanReviewCard(props: PlanReviewCardProps) {
     t={props.t}
     goalRemote={props.goalRemote}
     {...props.planEvent === undefined ? {} : { planEvent: props.planEvent }}
+    {...props.planWrite === undefined ? {} : { planWrite: props.planWrite }}
     planPreview={props.planPreview}
     {...props.resolveInteractionOperations === undefined ? {} : { resolveInteractionOperations: props.resolveInteractionOperations }}
     {...props.roleOf === undefined ? {} : { roleOf: props.roleOf }}
@@ -214,7 +219,7 @@ export function PlanReviewCard(props: PlanReviewCardProps) {
 }
 
 function PlanReviewState({
-  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planEvent, planPreview, resolveInteractionOperations, roleOf, cancelTurn,
+  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planEvent, planWrite, planPreview, resolveInteractionOperations, roleOf, cancelTurn,
 }: PlanReviewStateProps) {
   const { snapshot, getDirectorySnapshot, load, select } = directory
   const [execution, setExecution] = useState<ModelSelection | undefined>(snapshot.current ?? undefined)
@@ -225,6 +230,8 @@ function PlanReviewState({
   const [notice, setNotice] = useState<string | null>(null)
   /** Where the Host says this plan was logged; undefined until the lookup answers. */
   const [planPointer, setPlanPointer] = useState<PlanEventPointer | undefined>(undefined)
+  /** Why the last write attempt failed, so the hint stops promising a file. */
+  const [planWriteReason, setPlanWriteReason] = useState<string | undefined>(undefined)
   const operationLocked = useRef(false)
 
   useEffect(() => { load() }, [load])
@@ -360,20 +367,28 @@ function PlanReviewState({
   const onRunAsGoal = (): void => {
     if (execution === undefined || !executionAllowed || !available || busy || blocked || goal === undefined) return
     settle(async () => {
-      // Arming is the moment the document is written: this call asks the Host to
-      // persist the plan and answers the relative path the objective will name.
-      // The mount-time answer is deliberately not reused, because it never wrote.
-      const pointer = await resolvePlanPointer(planEvent, matched.sessionId, true)
+      // Arming writes the document from the text this card already holds, so it
+      // never waits on locating the call in the log. The pointer stays a separate,
+      // optional lookup: it only adds a fallback read line to the objective.
+      const written: { path?: string; reason?: string } = planWrite === undefined
+        ? {}
+        : await planWrite(matched.sessionId, review.plan, review.callId).catch(() => ({ reason: 'transport' }))
+      setPlanWriteReason(written.reason)
+      const pointer = await resolvePlanPointer(planEvent, matched.sessionId, false)
+      const objectivePointer = written.path === undefined ? pointer : { ...pointer, path: written.path }
       const handoff = await setPlanAsGoal(goal, matched.sessionId, review.plan, {
         ...(review.callId === undefined ? {} : { callId: review.callId }),
         requestKey: matched.key,
-      }, pointer)
+      }, objectivePointer)
       if (handoff.kind === 'unsupported') throw new Error(t('plan.goalUnsupported'))
       if (handoff.kind === 'failed') {
         const message = handoff.code === undefined ? handoff.message : `${handoff.code}: ${handoff.message}`
         throw new Error(t('plan.goalFailed', { message }))
       }
       if (handoff.kind === 'replaced') setNotice(t('plan.goalReplaced'))
+      // A write that failed for a concrete reason says so: the body shape is a
+      // fallback, and the reason is what the user needs to fix it.
+      else if (written.reason !== undefined) setNotice(t('plan.goalWriteFailed').replace('{reason}', written.reason))
       await approveWith(execution)
     })
   }
@@ -508,10 +523,11 @@ function PlanReviewState({
                 {t('plan.approve')}
               </Button>
             </div>
-            {planPointer === undefined || goal === undefined
+            {goal === undefined || (planPointer === undefined && planWrite === undefined)
               ? null
-              : planPointer.readable === true
-                // Arming writes the document, so name where it lands before the click.
+              : planWrite !== undefined && planWriteReason === undefined
+                // Arming writes the document from this card, so name where it lands
+                // before the click: whether the log lookup succeeded no longer decides.
                 ? <p className={css.feedback} data-plan-goal-file>{t('plan.goalFile')}</p>
                 : <p className={css.feedback} data-plan-goal-body-fallback>{t('plan.goalBodyFallback')}</p>}
           </div>
