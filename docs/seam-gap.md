@@ -44,10 +44,29 @@ Official DSH is a read-only dependency. This plugin degrades on a clean tag when
   `{ ...route, maxTokens }`, and `dsh-experimental-translator/src/deepseek.ts:166`
   passes more than two keys. The shape is therefore identifiable, though only
   incidentally: it is not a contract and a future caller could collide with it.
-- **Handling:** the takeover is gated on a lab probe that must show (a) the sidebar
-  tab still renders, (b) `sidebarRightTabs.get('timeline').id` still equals
-  `@deepseek-ai/dsh-timeline` — the value `dsh-better-sidebar:48556` matches before it
-  installs its Timeline cover — and (c) reports still fire. Any red stops the work.
+- **Revised 2026-12-14 — no row displacement is needed after all.** A group that names
+  a main model already materializes its own provider route `ms-<groupId>`, and
+  **this plugin owns that adapter** (`src/twin-adapter.ts:244-249`): its
+  `prepareCall` returns a handle whose `stream(options)` is ours. Timeline reports
+  reach that `stream` with the full request, so `options.purpose`
+  (`'timeline-report'`) and `options.sessionId` are both readable there — the two
+  fields `prepareCall` never receives. A session that is inside a group can therefore
+  have its report dispatch redirected **inside our own adapter**, with no disabled
+  official row, no cross-plugin client import, and no dependence on the
+  `sidebarRightTabs` identity that the earlier displacement design hinged on.
+- **What that still cannot do:** a session that is not in any group runs a provider
+  this plugin does not own, so its reports cannot be redirected. Registering twins for
+  every provider would put them in the official pickers, which 0.7.1 rejected; the
+  capability is therefore group-scoped by construction.
+- **Residual fidelity gap:** the route is chosen before `purpose` is known, so
+  `plugin:timeline/request` records the group route, not the redirected model. The
+  summary text is unaffected; only the recorded route is approximate. A truthful
+  record still needs the upstream hand-off below.
+- **Probe run (inconclusive, recorded so it is not repeated blindly):** a lab A/B on
+  displacing `timeline-experimental` failed to observe anything — the baseline page
+  exposed no Timeline tab label to the DOM probe and the second boot returned an empty
+  document (the port had not been released). It proved nothing either way; the
+  displacement route is now moot regardless.
 - **Upstream (either one makes the takeover unnecessary):** pass `purpose` (and
   `sessionId`) into `prepareCall` at `summary.ts:85`, where both are already on the
   `route` object; or add `reportProvider` / `reportModel` to the Timeline config so a
