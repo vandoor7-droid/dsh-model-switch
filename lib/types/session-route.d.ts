@@ -25,7 +25,7 @@ import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/typ
 import { type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
 import { type ConfigGroup, type SessionGroupState } from './config-group.js';
 /** Capabilities whose route can be derived per session. */
-export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision';
+export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision' | 'timelineReport';
 /** A complete pinned route; either half missing means "follow the default". */
 export interface CapabilityRoute {
     readonly provider: string;
@@ -53,6 +53,9 @@ export interface RouteBearingSettings {
     readonly memoryReasoningEffort?: string;
     readonly visionProvider?: string;
     readonly visionModel?: string;
+    /** Report route for the official Timeline plugin; unset keeps the conversation route. */
+    readonly timelineReportProvider?: string;
+    readonly timelineReportModel?: string;
     readonly providerGroups?: ProviderGroups;
     /**
      * Additional groups per provider.

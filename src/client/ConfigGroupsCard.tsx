@@ -32,6 +32,9 @@ const ROUTES: readonly RouteSpec[] = [
   { provider: 'memoryProvider', model: 'memoryModel', label: 'memory', effort: 'memoryReasoningEffort' },
   { provider: 'visionProvider', model: 'visionModel', label: 'vision' },
   { provider: 'subagentProvider', model: 'subagentModel', label: 'subagent', effort: 'subagentReasoningEffort' },
+  // Timeline reports are background work on the conversation route; the pin moves
+  // only the report, and only for a session running this group.
+  { provider: 'timelineReportProvider', model: 'timelineReportModel', label: 'timelineReport', effort: 'timelineReportReasoningEffort' },
 ]
 
 type RouteField = string

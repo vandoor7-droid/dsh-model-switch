@@ -31,6 +31,8 @@ import { configGroupOf, type ConfigGroup } from './config-group.js'
 import { deriveTwinCapacity, twinRouteOf, type TwinCapacityResult } from './twin-route.js'
 import { resolveEnginePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
 import { forwardedConfig, officialCompactionEntry } from './compaction.js'
+import { redirectTimelineReport, type ReportAdapterFace, type TimelineReportRoute } from './timeline-report.js'
+import { resolveCapabilityRoute } from './session-route.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 
 /** Model metadata one adapter resolves; the fields this module rewrites plus the adapter's own. */
@@ -214,8 +216,27 @@ function createTwinAdapter(input: {
   readonly group: ConfigGroup
   readonly native: NativeAdapterFace
   readonly capacityOf: () => Promise<TwinCapacityResult>
+  /** Pinned Timeline report route for one session; undefined keeps the conversation route. */
+  readonly reportRoute: (sessionId: string | undefined) => TimelineReportRoute | undefined
+  /** Adapter owning one provider, used to dispatch a redirected report. */
+  readonly adapterFor: (provider: string) => ReportAdapterFace | undefined
 }): NativeAdapterFace {
-  const { route, sourceProvider, group, native, capacityOf } = input
+  const { route, sourceProvider, group, native, capacityOf, reportRoute, adapterFor } = input
+  // A Timeline report is background work on the conversation route; when the group
+  // pins another model, the report goes there and nothing else moves. The request
+  // carries the session id, so the pin is read per call and a settings change lands
+  // on the next report. Any failure keeps the ordinary dispatch: losing a summary to
+  // save tokens would be the wrong trade.
+  const reportOr = (options: NativeStreamOptions, fallback: () => AsyncIterable<unknown>): AsyncIterable<unknown> => {
+    const sessionId = typeof options['sessionId'] === 'string' ? options['sessionId'] : undefined
+    const pinned = reportRoute(sessionId)
+    return redirectTimelineReport({
+      options,
+      ...(pinned === undefined ? {} : { route: pinned }),
+      fallback,
+      adapterFor,
+    })
+  }
   const resolve = async (model: string, signal?: AbortSignal): Promise<NativeModelInfo> => {
     const info = signal === undefined ? await native.resolveModel(sourceProvider, model) : await native.resolveModel(sourceProvider, model, signal)
     return declaredInfo(info, route, model, group, await capacityOf())
@@ -246,9 +267,12 @@ function createTwinAdapter(input: {
         ? { model: await native.resolveModel(sourceProvider, model, signal), stream: options => native.stream(options) }
         : await native.prepareCall(sourceProvider, model, signal)
       const info = declaredInfo(prepared.model, route, model, group, await capacityOf())
-      return { model: info, stream: options => prepared.stream(delegateOptions(options, route, sourceProvider)) }
+      return {
+        model: info,
+        stream: options => reportOr(options, () => prepared.stream(delegateOptions(options, route, sourceProvider))),
+      }
     },
-    stream: options => native.stream(delegateOptions(options, route, sourceProvider)),
+    stream: options => reportOr(options, () => native.stream(delegateOptions(options, route, sourceProvider))),
   }
 }
 
@@ -345,6 +369,23 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
         group,
         native,
         capacityOf: () => capacityOf(group.groupId),
+        // The pin is read per report, so changing it takes effect on the next one.
+        reportRoute: sessionId => {
+          const settings = liveSettings()
+          const pinned = resolveCapabilityRoute(settings, group.main?.provider, 'timelineReport', sessionId)
+          if (pinned === undefined) return undefined
+          const effort = settings?.configGroups === undefined ? undefined : configGroupOf(settings.configGroups, group.groupId)?.routes.timelineReportReasoningEffort
+          return { provider: pinned.provider, model: pinned.model, ...(effort === undefined || effort === '' ? {} : { reasoningEffort: effort }) }
+        },
+        adapterFor: provider => {
+          try {
+            // Narrowing from the guard above does not survive into this closure, so
+            // the optional call stays in the expression.
+            return llm.registration?.(provider)?.adapter as ReportAdapterFace | undefined
+          } catch {
+            return undefined
+          }
+        },
       }))
       registrations.set(route, { handle: () => { handle() }, groupId: group.groupId, sourceProvider: group.main!.provider, model: group.main!.model, label: group.label })
       skipped.delete(route)

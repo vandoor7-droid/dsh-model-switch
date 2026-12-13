@@ -76,6 +76,19 @@ export interface ModelSwitchSettings {
   /** Vision backend model for dsh-vision-router; set together with `visionProvider`. */
   visionModel?: string
   /**
+   * Report provider for the official Timeline plugin's interval summaries.
+   *
+   * Both fields unset means a report runs on the conversation route, which is what
+   * Timeline does today: it copies the session's own provider/model. Only sessions
+   * running on a group route can be redirected, because that is the only adapter
+   * this plugin owns (see `src/twin-adapter.ts`).
+   */
+  timelineReportProvider?: string
+  /** Report model for the official Timeline plugin; set together with `timelineReportProvider`. */
+  timelineReportModel?: string
+  /** Report reasoning effort; unset/blank keeps the model's own default. */
+  timelineReportReasoningEffort?: string
+  /**
    * Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved.
    *
    * Only each provider's default entry is read. Entries carrying a `groupId`
@@ -135,6 +148,10 @@ export interface Config {
   /** Vision backend route handed to dsh-vision-router when it follows its own chain. */
   visionProvider: Volatile<string | undefined>
   visionModel: Volatile<string | undefined>
+  /** Report route handed to the official Timeline plugin; unset keeps the conversation route. */
+  timelineReportProvider: Volatile<string | undefined>
+  timelineReportModel: Volatile<string | undefined>
+  timelineReportReasoningEffort: Volatile<string | undefined>
   /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
   providerGroups: Volatile<readonly ProviderGroupEntry[]>
   /** Session → pinned group; absent means the provider's default group. Frozen with the per-provider multi-group feature. */
@@ -175,6 +192,9 @@ export const Config: z<any, Config, 'plain'> = z.object({
   memoryReasoningEffort: z.string().volatile(),
   visionProvider: z.string().volatile(),
   visionModel: z.string().volatile(),
+  timelineReportProvider: z.string().volatile(),
+  timelineReportModel: z.string().volatile(),
+  timelineReportReasoningEffort: z.string().volatile(),
   providerGroups: z.array(z.object({
     provider: z.string().default(''),
     /** Group identity within the provider; '' is that provider's default group. */
@@ -221,6 +241,9 @@ export const Config: z<any, Config, 'plain'> = z.object({
     memoryReasoningEffort: z.string().default(''),
     visionProvider: z.string().default(''),
     visionModel: z.string().default(''),
+    timelineReportProvider: z.string().default(''),
+    timelineReportModel: z.string().default(''),
+    timelineReportReasoningEffort: z.string().default(''),
     /** Explicit effective window; 0 derives min(main model, compaction model). */
     contextWindow: z.number().step(1).min(0).default(0),
     /** Explicit output cap; 0 derives the window's tier. */
@@ -255,6 +278,9 @@ export function readConfig(config: Config): ModelSwitchSettings {
   const memoryReasoningEffort = config.memoryReasoningEffort.get()
   const visionProvider = config.visionProvider.get()
   const visionModel = config.visionModel.get()
+  const timelineReportProvider = config.timelineReportProvider.get()
+  const timelineReportModel = config.timelineReportModel.get()
+  const timelineReportReasoningEffort = config.timelineReportReasoningEffort.get()
   const providerGroups = normalizeProviderGroups(config.providerGroups.get())
   const providerGroupExtras = normalizeProviderGroupExtras(config.providerGroups.get())
   const sessionGroupPins = normalizeSessionGroupPins(config.sessionGroupPins.get())
@@ -279,6 +305,9 @@ export function readConfig(config: Config): ModelSwitchSettings {
     ...(memoryReasoningEffort === undefined || memoryReasoningEffort === '' ? {} : { memoryReasoningEffort }),
     ...(visionProvider === undefined || visionProvider === '' ? {} : { visionProvider }),
     ...(visionModel === undefined || visionModel === '' ? {} : { visionModel }),
+    ...(timelineReportProvider === undefined || timelineReportProvider === '' ? {} : { timelineReportProvider }),
+    ...(timelineReportModel === undefined || timelineReportModel === '' ? {} : { timelineReportModel }),
+    ...(timelineReportReasoningEffort === undefined || timelineReportReasoningEffort === '' ? {} : { timelineReportReasoningEffort }),
     ...(Object.keys(providerGroups).length === 0 ? {} : { providerGroups }),
     ...(Object.keys(providerGroupExtras).length === 0 ? {} : { providerGroupExtras }),
     ...(Object.keys(sessionGroupPins).length === 0 ? {} : { sessionGroupPins }),

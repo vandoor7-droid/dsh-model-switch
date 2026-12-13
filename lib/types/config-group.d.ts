@@ -14,7 +14,20 @@
  *
  * @module
  */
-import { type ProviderGroupConfig } from './provider-group.js';
+import { type ProviderGroupRouteField } from './provider-group.js';
+/** Report-route fields a global group adds on top of the frozen provider-group list. */
+export declare const TIMELINE_REPORT_FIELDS: readonly ["timelineReportProvider", "timelineReportModel", "timelineReportReasoningEffort"];
+/** One of those extra fields. */
+export type TimelineReportRouteField = typeof TIMELINE_REPORT_FIELDS[number];
+/**
+ * Route fields one global group carries.
+ *
+ * The frozen per-provider list plus the report route: the per-provider groups are
+ * feature-frozen, so the new fields exist only here and never widen that module.
+ */
+export type ConfigGroupRouteField = ProviderGroupRouteField | TimelineReportRouteField;
+/** Route values of one global group. */
+export type ConfigGroupRoutes = Partial<Record<ConfigGroupRouteField, string>>;
 /** Longest accepted group id; the frozen provider-group rule, restated for the settings editor. */
 export declare const CONFIG_GROUP_ID_MAX_LENGTH = 32;
 /** One group's main model; both halves must be present for the group to pin one. */
@@ -31,7 +44,7 @@ export interface ConfigGroup {
     /** Absent when the group pins no main model: entering it keeps the session's current one. */
     readonly main: ConfigGroupMain | undefined;
     /** Capability routes; absent fields keep each capability's own default. */
-    readonly routes: ProviderGroupConfig;
+    readonly routes: ConfigGroupRoutes;
     /** Explicit effective window; absent derives min(main model, compaction model). */
     readonly contextWindow?: number;
     /** Explicit output cap; absent derives the window's tier. */
@@ -58,6 +71,9 @@ export interface ConfigGroupEntry {
     memoryReasoningEffort: string;
     visionProvider: string;
     visionModel: string;
+    timelineReportProvider: string;
+    timelineReportModel: string;
+    timelineReportReasoningEffort: string;
     contextWindow: number;
     maxOutputTokens: number;
 }

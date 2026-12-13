@@ -29,7 +29,7 @@ import { configGroupOf, type ConfigGroup, type SessionGroupState } from './confi
 import { groupIdOfTwinRoute } from './twin-route.js'
 
 /** Capabilities whose route can be derived per session. */
-export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision'
+export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision' | 'timelineReport'
 
 /** A complete pinned route; either half missing means "follow the default". */
 export interface CapabilityRoute {
@@ -59,6 +59,9 @@ export interface RouteBearingSettings {
   readonly memoryReasoningEffort?: string
   readonly visionProvider?: string
   readonly visionModel?: string
+  /** Report route for the official Timeline plugin; unset keeps the conversation route. */
+  readonly timelineReportProvider?: string
+  readonly timelineReportModel?: string
   readonly providerGroups?: ProviderGroups
   /**
    * Additional groups per provider.
@@ -83,6 +86,7 @@ const CAPABILITY_FIELDS: Readonly<Record<CapabilityId, { readonly provider: stri
   title: { provider: 'titleProvider', model: 'titleModel' },
   subagent: { provider: 'subagentProvider', model: 'subagentModel' },
   memory: { provider: 'memoryProvider', model: 'memoryModel' },
+  timelineReport: { provider: 'timelineReportProvider', model: 'timelineReportModel' },
   vision: { provider: 'visionProvider', model: 'visionModel' },
 })
 

@@ -53,6 +53,9 @@ export declare const zh: {
     readonly memoryLinkedUserSet: "检测到记忆插件内自行配置的蒸馏路由，本插件让位。";
     readonly memoryLinkedMissing: "未检测到 dsh-prime-memory 插件。";
     readonly memoryLinkedUnset: "蒸馏路由未配置，记忆插件使用自身默认。";
+    readonly timelineReport: "时间线报告模型";
+    readonly timelineReportFollow: "跟随会话当前模型";
+    readonly timelineReportHelp: "官方时间线的间隔报告由后台另发一次模型调用生成，默认用会话当前模型；这里只为该会话所在的配置组改钉报告模型。报告仍会消耗额度，只是换成更便宜的模型。未配置组路由时，报告就跟随会话模型。";
     readonly vision: "识图模型";
     readonly visionFollow: "跟随 Vision Router 默认";
     readonly visionHelp: "为 dsh-vision-router 的识图后端链指定首选路由；两个字段都留空时该插件使用自己的后端链。配置后作为链首行写入（其余行保留为降级后备），经官方 ConfigEditor 热生效、无需重启。应选择支持图片输入的模型。";

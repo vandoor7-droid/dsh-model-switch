@@ -74,6 +74,9 @@ describe('saveConfigGroupFenced', () => {
         memoryReasoningEffort: '',
         visionProvider: '',
         visionModel: '',
+        timelineReportProvider: '',
+        timelineReportModel: '',
+        timelineReportReasoningEffort: '',
         contextWindow: 0,
         maxOutputTokens: 0,
       }],
@@ -89,7 +92,7 @@ describe('saveConfigGroupFenced', () => {
   it('removes a group, and unsets the key when the last one goes', async () => {
     const two = form([{ groupId: 'a' }, { groupId: 'b' }])
     await saveConfigGroupFenced(two.form, 'a', undefined)
-    expect(two.read()).toEqual([{ groupId: 'b', label: '', mainProvider: '', mainModel: '', mainReasoningEffort: '', compactProvider: '', compactModel: '', autoReviewProvider: '', autoReviewModel: '', subagentProvider: '', subagentModel: '', subagentReasoningEffort: '', titleProvider: '', titleModel: '', memoryProvider: '', memoryModel: '', memoryReasoningEffort: '', visionProvider: '', visionModel: '', contextWindow: 0, maxOutputTokens: 0 }])
+    expect(two.read()).toEqual([{ groupId: 'b', label: '', mainProvider: '', mainModel: '', mainReasoningEffort: '', compactProvider: '', compactModel: '', autoReviewProvider: '', autoReviewModel: '', subagentProvider: '', subagentModel: '', subagentReasoningEffort: '', titleProvider: '', titleModel: '', memoryProvider: '', memoryModel: '', memoryReasoningEffort: '', visionProvider: '', visionModel: '', timelineReportProvider: '', timelineReportModel: '', timelineReportReasoningEffort: '', contextWindow: 0, maxOutputTokens: 0 }])
     const one = form([{ groupId: 'a' }])
     await saveConfigGroupFenced(one.form, 'a', undefined)
     expect(one.mutate).toHaveBeenCalledExactlyOnceWith([{ op: 'unset', path: ['configGroups'] }], 3)

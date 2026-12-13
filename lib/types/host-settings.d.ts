@@ -59,6 +59,19 @@ export interface ModelSwitchSettings {
     /** Vision backend model for dsh-vision-router; set together with `visionProvider`. */
     visionModel?: string;
     /**
+     * Report provider for the official Timeline plugin's interval summaries.
+     *
+     * Both fields unset means a report runs on the conversation route, which is what
+     * Timeline does today: it copies the session's own provider/model. Only sessions
+     * running on a group route can be redirected, because that is the only adapter
+     * this plugin owns (see `src/twin-adapter.ts`).
+     */
+    timelineReportProvider?: string;
+    /** Report model for the official Timeline plugin; set together with `timelineReportProvider`. */
+    timelineReportModel?: string;
+    /** Report reasoning effort; unset/blank keeps the model's own default. */
+    timelineReportReasoningEffort?: string;
+    /**
      * Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved.
      *
      * Only each provider's default entry is read. Entries carrying a `groupId`
@@ -117,6 +130,10 @@ export interface Config {
     /** Vision backend route handed to dsh-vision-router when it follows its own chain. */
     visionProvider: Volatile<string | undefined>;
     visionModel: Volatile<string | undefined>;
+    /** Report route handed to the official Timeline plugin; unset keeps the conversation route. */
+    timelineReportProvider: Volatile<string | undefined>;
+    timelineReportModel: Volatile<string | undefined>;
+    timelineReportReasoningEffort: Volatile<string | undefined>;
     /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
     providerGroups: Volatile<readonly ProviderGroupEntry[]>;
     /** Session → pinned group; absent means the provider's default group. Frozen with the per-provider multi-group feature. */

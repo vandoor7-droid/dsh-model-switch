@@ -147,6 +147,9 @@ describe('configGroupEntryOf', () => {
       memoryReasoningEffort: '',
       visionProvider: '',
       visionModel: '',
+      timelineReportProvider: '',
+      timelineReportModel: '',
+      timelineReportReasoningEffort: '',
       contextWindow: 0,
       maxOutputTokens: 0,
     })

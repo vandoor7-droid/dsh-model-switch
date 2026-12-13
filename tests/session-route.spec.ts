@@ -357,3 +357,50 @@ describe('modelSelection projection handle', () => {
     expect(sessionProviderOf(ctx, fakeSession({ context: 'grok' }))).toBe('grok')
   })
 })
+
+describe('timeline report route', () => {
+  const group = {
+    groupId: 'deep',
+    label: 'Deep',
+    main: { provider: 'apigoto', model: 'big-model' },
+    routes: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny' },
+  }
+
+  it('resolves the deployment-wide pair', () => {
+    expect(resolveCapabilityRoute(settings({ timelineReportProvider: 'cheap', timelineReportModel: 'tiny' }), 'apigoto', 'timelineReport'))
+      .toEqual({ provider: 'cheap', model: 'tiny' })
+  })
+
+  // The group's own route outranks a deployment-wide pair, and a session that has
+  // moved back to a real provider does not keep the pin through stale state.
+  it('prefers the group pin over the deployment-wide pair', () => {
+    const live = settings({
+      timelineReportProvider: 'other',
+      timelineReportModel: 'other-tiny',
+      configGroups: [group as never],
+    })
+    expect(resolveCapabilityRoute(live, 'ms-deep', 'timelineReport')).toEqual({ provider: 'cheap', model: 'tiny' })
+    const moved = settings({
+      timelineReportProvider: 'other',
+      timelineReportModel: 'other-tiny',
+      configGroups: [group as never],
+      sessionGroupState: { 'session-1': { groupId: 'deep', homeProvider: 'apigoto', homeModel: 'big-model' } },
+    })
+    expect(resolveCapabilityRoute(moved, 'apigoto', 'timelineReport', 'session-1')).toEqual({ provider: 'other', model: 'other-tiny' })
+  })
+
+  it('resolves through the group route name alone, without a stored session state', () => {
+    const live = settings({ configGroups: [group as never] })
+    expect(resolveCapabilityRoute(live, 'ms-deep', 'timelineReport')).toEqual({ provider: 'cheap', model: 'tiny' })
+  })
+
+  it('stays unpinned when nothing names a report route, so reports follow the session', () => {
+    expect(resolveCapabilityRoute(settings(), 'apigoto', 'timelineReport')).toBeUndefined()
+    expect(resolveCapabilityRoute(settings(), undefined, 'timelineReport')).toBeUndefined()
+  })
+
+  it('ignores a half-written report pair instead of pinning an empty route', () => {
+    expect(resolveCapabilityRoute(settings({ timelineReportProvider: 'cheap' }), 'apigoto', 'timelineReport')).toBeUndefined()
+    expect(resolveCapabilityRoute(settings({ timelineReportModel: 'tiny' }), 'apigoto', 'timelineReport')).toBeUndefined()
+  })
+})

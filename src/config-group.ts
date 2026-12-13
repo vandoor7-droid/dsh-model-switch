@@ -19,12 +19,32 @@ import {
   normalizeGroupId,
   validateGroupId,
   type GroupIdCheck,
-  type ProviderGroupConfig,
   type ProviderGroupRouteField,
 } from './provider-group.js'
 
-/** Flat settings fields one group's capability routes carry; mirrors the frozen provider-group list. */
-const ROUTE_FIELDS: readonly ProviderGroupRouteField[] = Object.freeze([
+/** Report-route fields a global group adds on top of the frozen provider-group list. */
+export const TIMELINE_REPORT_FIELDS = [
+  'timelineReportProvider',
+  'timelineReportModel',
+  'timelineReportReasoningEffort',
+] as const
+
+/** One of those extra fields. */
+export type TimelineReportRouteField = typeof TIMELINE_REPORT_FIELDS[number]
+
+/**
+ * Route fields one global group carries.
+ *
+ * The frozen per-provider list plus the report route: the per-provider groups are
+ * feature-frozen, so the new fields exist only here and never widen that module.
+ */
+export type ConfigGroupRouteField = ProviderGroupRouteField | TimelineReportRouteField
+
+/** Route values of one global group. */
+export type ConfigGroupRoutes = Partial<Record<ConfigGroupRouteField, string>>
+
+/** Flat settings fields one group's capability routes carry; the frozen list plus the report route. */
+const ROUTE_FIELDS: readonly ConfigGroupRouteField[] = Object.freeze([
   'compactProvider',
   'compactModel',
   'autoReviewProvider',
@@ -39,6 +59,7 @@ const ROUTE_FIELDS: readonly ProviderGroupRouteField[] = Object.freeze([
   'memoryReasoningEffort',
   'visionProvider',
   'visionModel',
+  ...TIMELINE_REPORT_FIELDS,
 ])
 
 /** Longest accepted group id; the frozen provider-group rule, restated for the settings editor. */
@@ -67,7 +88,7 @@ export interface ConfigGroup {
   /** Absent when the group pins no main model: entering it keeps the session's current one. */
   readonly main: ConfigGroupMain | undefined
   /** Capability routes; absent fields keep each capability's own default. */
-  readonly routes: ProviderGroupConfig
+  readonly routes: ConfigGroupRoutes
   /** Explicit effective window; absent derives min(main model, compaction model). */
   readonly contextWindow?: number
   /** Explicit output cap; absent derives the window's tier. */
@@ -95,6 +116,9 @@ export interface ConfigGroupEntry {
   memoryReasoningEffort: string
   visionProvider: string
   visionModel: string
+  timelineReportProvider: string
+  timelineReportModel: string
+  timelineReportReasoningEffort: string
   contextWindow: number
   maxOutputTokens: number
 }
@@ -122,7 +146,7 @@ function normalizeEntry(value: unknown): ConfigGroup | undefined {
   const source = value as Record<string, unknown>
   const groupId = normalizeGroupId(source['groupId'])
   if (!usableGroupId(groupId)) return undefined
-  const routes: ProviderGroupConfig = {}
+  const routes: ConfigGroupRoutes = {}
   for (const field of ROUTE_FIELDS) {
     const item = source[field]
     if (present(item)) routes[field] = item
@@ -200,6 +224,9 @@ export function configGroupEntryOf(group: ConfigGroup): ConfigGroupEntry {
     memoryReasoningEffort: group.routes.memoryReasoningEffort ?? '',
     visionProvider: group.routes.visionProvider ?? '',
     visionModel: group.routes.visionModel ?? '',
+    timelineReportProvider: group.routes.timelineReportProvider ?? '',
+    timelineReportModel: group.routes.timelineReportModel ?? '',
+    timelineReportReasoningEffort: group.routes.timelineReportReasoningEffort ?? '',
     contextWindow: group.contextWindow ?? 0,
     maxOutputTokens: group.maxOutputTokens ?? 0,
   }
