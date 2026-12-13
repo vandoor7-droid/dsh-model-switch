@@ -1,3 +1,13 @@
+## v0.14.0
+
+- **时间线报告可以单独钉一个模型了。** 官方 `@deepseek-ai/dsh-timeline` 的间隔报告是**另一次模型调用**，默认走会话当前路由——长会话每份报告都按主模型计费（本机实测：一个会话里 44 次 `plugin:timeline/request`，全部落在会话当时的路由上）。新增「时间线报告模型」卡片与配置组路由行，把报告单独改派到更便宜的模型。两个字段都留空即官方行为：报告跟随会话当前模型。
+- **改派点在本插件自己的组路由适配器里，不替换官方行。** 原方案打算禁用官方 timeline 行再挂自己的行，核实后放弃：`dsh-client-modules/src/index.ts:1087` 对 `entry.disabled` 直接 `continue`，禁用行会连带丢掉它的 client bundle，侧栏「时间线」面板会消失。现在改派发生在组路由 `ms-<组>` 适配器的派发处——到那一步请求里已带 `purpose` 与 `sessionId`，据此认出报告并改投。官方行与其 client 完全不动。
+- **改派走服务层 `prepareCall`**，所以控制参数由被钉住的模型自己决定：它不公布的推理档位被丢掉而不是让请求失败，输出上限不超过它公布的额度；派发用的配置就是准备时解析出的那份，官方「派发请求必须与准备时一致」的校验照样成立。任何一步失败都退回原路由，报告照常生成。
+- **新增能力键** `timelineReportProvider` / `timelineReportModel` / `timelineReportReasoningEffort`：设置页独立卡片（部署级默认）+ 全局配置组的报告路由行。解析顺序：组内钉的对 → 卡片对 → 会话当前模型。供应商组的字段表保持冻结，未改动。
+- **已知边界（刻意保留）**：只有跑在配置组路由上的会话能被改派。没进组的会话用的是自己供应商的适配器，本插件不拥有它，拦不到——其报告继续跟随会话模型。卡片文案里写明了这一点。
+- **记录近似**：`plugin:timeline/request` 记的是**准备时**的路由（组路由），不是改投后的模型；报告正文准确，只有这条记录的路由字段是近似的。要让记录也如实，需要上游在 `summary.ts:85` 的 `prepareCall` 入参里带上 `purpose`——已记入 `docs/seam-gap.md`。
+- **验证**：`pnpm run check` 全绿——91 文件 / **1108** 测试（0.13.2 为 1093）。lab 运行时哨兵 `probe-timeline-pin.mjs`（虚拟端点 4719，零真实额度）实测：会话进组后 10 次调用在组主模型 `gpt-6.1-sol`，1 次报告请求落在钉住的 `mimo-v2.6-flash`，报告 807 字符 / maxTokens 4096 对会话 50042 字符 / 16384。证据 `D:/dsh-artifacts/rc3-lab/evidence/probe-timeline-pin.json`。回归 lab `lab-compat-030.mjs --full` pass=true（165s）。
+- **回滚**：删除卡片与组路由行的三个字段即可；适配器里的 `reportOr` 在拿不到路由时直接走原派发。
 ## v0.13.2
 
 - **goal objective 不再携带 `dsh-resource://` 计划地址行。** 0.13.0 起 objective 已经有可执行的 `read(file_path=".dsh/plan/…")`，而该地址由浏览器端 ui-plan 解析、模型读不到（这正是 0.4.21 那版缺陷的根因），留着只是每轮被 `dsh-goal-round-driver` 重复注入。实测主路径形态从 326 字符降到约 250。objective 现在恰好三段：固定首行、计划标题、读取指令（文件指针 → 有 seq 时附一行 `session_event_read` 备选 → 都没有才内嵌正文）。
