@@ -1,30 +1,29 @@
 /**
- * Locate the plan document a reviewed Plan left in this session's own event log.
+ * Locate the plan document a reviewed Plan left in this session own event log.
  *
- * Arming a Plan as a goal used to put either the plan's whole text or only a
+ * Arming a Plan as a goal used to put either the plan whole text or only a
  * `dsh-resource://plan/...` address into the goal objective. The address is
- * resolved by the *browser* (ui-plan pages the session log client-side), so the
- * model could not read it at all; the whole text is re-injected into every goal
- * round by the round driver, so a long plan was re-billed each round and
- * eventually hit a model-side length limit. That is why the body-in-objective
- * shape was rejected once before.
+ * resolved by the *browser*, so the model could not read it at all; the whole
+ * text is re-injected into every goal round, so a long plan was re-billed each
+ * round and eventually hit a model-side length limit.
  *
  * The durable, Host-readable middle ground is the session log itself:
  * `exit_plan_mode` is a logged tool call, so its seq names a `session_event_read`
- * the model can perform. This module only answers "is that read possible, and at
- * which seq"; it never writes.
+ * the model can perform. On top of that, a goal armed by the review writes the
+ * same text to a project-level document (see `plan-file.ts`), because a log entry
+ * cannot be opened, edited or handed to another session.
  *
  * The first resolver asked `ctx.sessionQuery.searchEvents`, which cannot work on
  * a Host that isolates that service into the session-search bundle: the search
- * never returns, and its tool (`session_event_search`) times out after 30s on a
- * large session. The log is read here instead — live events first, which costs
- * nothing because this process already sees them, then a bounded tail read for a
- * session that predates the tap.
+ * never returns, and its tool times out after 30s on a large session. The log is
+ * read here instead: live events first, which costs nothing because this process
+ * already sees them, then a bounded tail read for a session that predates the tap.
  *
  * @module
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { type PlanDocumentRef, writePlanDocument } from './plan-file.js'
 import { optionalService, recordOf, textOf } from './rpc-payload.js'
 import type { PlanEventPointer } from './plan-pointer.js'
 
@@ -46,26 +45,60 @@ export const TAIL_WINDOW = 4000
 /** The slice of a Session this module reads. */
 interface SessionFace {
   readonly seq?: number
+  readonly header?: { readonly cwd?: string } | undefined
   readEvents?(fromSeq?: number, toSeqExclusive?: number): Promise<readonly unknown[]>
   snapshotEvents?(fromSeq?: number, toSeqExclusive?: number): readonly unknown[]
 }
 
-/** The slice of `ctx.sessions` this module reads. */
+/** The slice of the sessions service this module reads. */
 interface SessionsFace {
   get?(id: string): SessionFace | undefined
 }
 
+/** One logged plan call: its seq, and the text when the caller already holds it. */
+export interface PlanCall {
+  readonly seq: number
+  readonly plan?: string
+  readonly callId?: string
+}
+
 /**
- * Newest plan-call seq in one event list.
+ * The plan text inside one logged plan call.
+ *
+ * The arguments are the tool-input JSON the model produced, so this is the plan
+ * exactly as approved, not a re-rendered copy.
+ * @param event - one untrusted log event.
+ * @returns the plan markdown, or undefined when the event is not a usable call.
+ */
+export function planTextOf(event: unknown): string | undefined {
+  const record = recordOf(event)
+  if (record === undefined) return undefined
+  if (textOf(record['type']) !== TOOL_CALL_EVENT) return undefined
+  const data = recordOf(record['data'])
+  if (textOf(data?.['name']) !== PLAN_TOOL) return undefined
+  const raw = data?.['arguments']
+  if (typeof raw !== 'string' || raw === '') return undefined
+  try {
+    const args = recordOf(JSON.parse(raw) as unknown)
+    const plan = args?.['plan']
+    return typeof plan === 'string' && plan.trim() !== '' ? plan : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Newest plan call in one event list.
  *
  * The log is order-preserving, but the caller may hand a filtered or reordered
- * window, so the maximum is taken rather than the last entry.
+ * window, so the maximum is taken rather than the last entry. The text rides
+ * along when that same event carries it, which saves a second read.
  * @param events - untrusted events, in log order or not.
- * @returns the highest safe-integer seq of a plan call, or undefined.
+ * @returns the call, or undefined when the window holds none.
  */
-export function newestPlanCallSeq(events: unknown): number | undefined {
+export function newestPlanCall(events: unknown): PlanCall | undefined {
   if (!Array.isArray(events)) return undefined
-  let newest: number | undefined
+  let newest: PlanCall | undefined
   for (const item of events) {
     const record = recordOf(item)
     if (record === undefined) continue
@@ -74,13 +107,32 @@ export function newestPlanCallSeq(events: unknown): number | undefined {
     if (textOf(data?.['name']) !== PLAN_TOOL) continue
     const seq = record['seq']
     if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) continue
-    if (newest === undefined || seq > newest) newest = seq
+    if (newest !== undefined && seq <= newest.seq) continue
+    const plan = planTextOf(item)
+    const callId = textOf(data?.['callId'])
+    newest = {
+      seq,
+      ...(plan === undefined ? {} : { plan }),
+      ...(callId === '' ? {} : { callId }),
+    }
   }
   return newest
 }
 
+/**
+ * Newest plan-call seq in one event list.
+ * @param events - untrusted events, in log order or not.
+ * @returns the highest safe-integer seq of a plan call, or undefined.
+ */
+export function newestPlanCallSeq(events: unknown): number | undefined {
+  return newestPlanCall(events)?.seq
+}
+
 /** Newest plan call this process saw, per session id. */
 const planSeqs = new Map<string, number>()
+
+/** Documents already written this process, keyed by session id and seq. */
+const planPaths = new Map<string, string>()
 
 /**
  * Record every plan call this process sees.
@@ -105,22 +157,74 @@ export function watchPlanCalls(ctx: Context): void {
   })
 }
 
+/** One exact event, read through whichever path the session exposes. */
+async function eventAt(session: SessionFace, seq: number): Promise<unknown> {
+  if (session.readEvents !== undefined) {
+    const events = await session.readEvents(seq, seq + 1)
+    return events[0]
+  }
+  return session.snapshotEvents?.(seq, seq + 1)?.[0]
+}
+
 /**
- * Resolve whether this session's plan can be read from its own event log.
+ * Write the document for one plan call, reusing an earlier write in this process.
+ *
+ * @param session - the owning session, when the Host still has it.
+ * @param sessionId - the owning session id.
+ * @param call - the plan call to write.
+ * @returns the project-relative path, or undefined when nothing was written.
+ */
+async function persistPlan(
+  session: SessionFace | undefined,
+  sessionId: string,
+  call: PlanCall,
+): Promise<string | undefined> {
+  const key = sessionId + ':' + String(call.seq)
+  const cached = planPaths.get(key)
+  if (cached !== undefined) return cached
+  if (session === undefined) return undefined
+  let plan = call.plan
+  if (plan === undefined) plan = planTextOf(await eventAt(session, call.seq))
+  if (plan === undefined) return undefined
+  const written: PlanDocumentRef | undefined = writePlanDocument(session.header?.cwd, {
+    sessionId,
+    seq: call.seq,
+    ...(call.callId === undefined ? {} : { callId: call.callId }),
+    at: new Date(),
+    plan,
+  })
+  if (written === undefined) return undefined
+  planPaths.set(key, written.path)
+  return written.path
+}
+
+/**
+ * Resolve whether this session plan can be read from its own event log.
  *
  * Every failure (no session id, no sessions service, a storage error, no plan
  * call in the window) answers readable: false instead of throwing: the card still
  * arms the goal, and its objective then carries the plan body.
- * @param ctx - the row's context.
- * @param payload - the untrusted client payload, carrying sessionId.
+ * @param ctx - the row context.
+ * @param payload - the untrusted client payload: `sessionId`, and `persist` when
+ * the caller is arming a goal and wants the document written.
  * @returns the pointer, with the seq only when the read is known to work.
  */
 export async function resolvePlanEvent(ctx: Context, payload: unknown): Promise<PlanEventPointer> {
-  const sessionId = textOf(recordOf(payload)?.['sessionId'])
+  const body = recordOf(payload)
+  const sessionId = textOf(body?.['sessionId'])
   if (sessionId === '') return { readable: false }
+  const persist = body?.['persist'] === true
+  // Read lazily: a tapped answer that does not write needs nothing from the
+  // sessions service, which keeps the hot path a plain map lookup.
+  const sessionOf = (): SessionFace | undefined => optionalService<SessionsFace>(ctx, 'sessions')?.get?.(sessionId)
   const tapped = planSeqs.get(sessionId)
-  if (tapped !== undefined) return { readable: true, seq: tapped }
-  const session = optionalService<SessionsFace>(ctx, 'sessions')?.get?.(sessionId)
+  if (tapped !== undefined) {
+    // A document is written only for a goal being armed: resolving at card mount
+    // must not litter the project with plans the user never accepted.
+    const path = persist ? await persistPlan(sessionOf(), sessionId, { seq: tapped }) : undefined
+    return path === undefined ? { readable: true, seq: tapped } : { readable: true, seq: tapped, path }
+  }
+  const session = sessionOf()
   if (session === undefined) return { readable: false }
   const total = typeof session.seq === 'number' && Number.isSafeInteger(session.seq) ? session.seq : undefined
   const from = total === undefined ? undefined : Math.max(0, total - TAIL_WINDOW)
@@ -128,11 +232,12 @@ export async function resolvePlanEvent(ctx: Context, payload: unknown): Promise<
     const events = session.readEvents !== undefined
       ? await session.readEvents(from)
       : session.snapshotEvents?.(from)
-    const seq = newestPlanCallSeq(events)
-    if (seq === undefined) return { readable: false }
+    const call = newestPlanCall(events)
+    if (call === undefined) return { readable: false }
     // Remembered, so a second click does not read the log again.
-    planSeqs.set(sessionId, seq)
-    return { readable: true, seq }
+    planSeqs.set(sessionId, call.seq)
+    const path = persist ? await persistPlan(session, sessionId, call) : undefined
+    return path === undefined ? { readable: true, seq: call.seq } : { readable: true, seq: call.seq, path }
   } catch {
     return { readable: false }
   }

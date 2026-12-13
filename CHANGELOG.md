@@ -1,3 +1,20 @@
+## v0.12.0
+
+- **计划原文落到项目里，目标指向该文件。** 「设置为目标并执行」现在把计划写到会话工作区的 `.dsh/plan/`，文件名 `plan_<YYYYMMDD-HHmmss>_<会话号前8位>.md`（时间戳在前，目录按时间自然排序；完整会话号在文件头）。目标变成一行 `read(file_path=".dsh/plan/…")`，模型读的是可打开、可编辑、可交给同项目其他会话的文件，而不是会话日志里的一个序号。正文来自日志里的 `tool/call.arguments`，与批准时逐字节相同。
+- **相对路径，不泄漏本机绝对路径。** 读工具的相对路径按会话工作目录解析，而 `SessionHeader.cwd` 保证是绝对路径，所以目标里只需要项目相对路径；同一项目的其他会话/子代理读到同一份文件，换项目互不可见。
+- **只在「设置为目标并执行」时写。** 端点 `plan-event` 新增 `persist` 字段：卡片挂载时只解析指针（用于提示），点击打目标时才落盘，避免「看一眼计划就落一堆文件」。同一 `(会话, seq)` 在进程内只写一次。
+- **三层指针，逐级降级。** 文件路径 → 有 seq 时追加一行「若文件缺失，改读 session_event_read(…)」→ 完全没有指针时内嵌正文（4000 字符上限）。写盘失败（只读工作区、权限、`cwd` 缺失）不会阻断「设置为目标」，只丢掉 `path`。
+- **默认不污染 git。** 首次写入时创建 `.dsh/.gitignore`（内容一行 `*`），不碰你的 `.gitignore` 或 `info/exclude`；想提交计划就删掉这个文件。
+- **保留策略**：同一项目按修改时间只留最近 10 份计划文件；清理失败不影响写入。
+- **验证（分层，勿混读）**：
+  - ✅ **单测**：`pnpm run check` 全绿——90 文件 / **1076** 测试 + pack 闸门（0.11.0 为 1041）。新增 `tests/plan-file.spec.ts`（15 项：时间戳、文件名与同秒去重、front-matter 与 sha256、`.gitignore` 只在缺失时创建、保留 10 份、拒绝非法工作区/空正文/目录被占）；`plan-doc` 增 6 项（tap 与冷路径落盘、非 persist 不写、无 plan/无 `cwd` 时只给 seq）；`plan-goal` 增 7 项（三种形态、路径校验、最大路径+标题仍 ≤600）；客户端解码与 `persist` 上送；计划卡挂载不写、点击才写。
+  - ✅ **lab 端到端（无头、virtual / 零真实额度）**：`rc3-lab/evidence/report-compat-030.json` 的 `checks.planFile`——只解析（不带 `persist`）时 `path` 为空、`persist` 后文件名匹配 `plan_<stamp>_<会话号>.md`、文件真实存在、含 front-matter 与计划正文、`.dsh/.gitignore` 已生成；截图 `compat-030-plan-file.png`。quick 全绿约 190s、full 全绿约 163s。手段：用 `route-probe --tool exit_plan_mode` 回放一次计划工具调用（日志里就有真实的 `tool/call`），再直接调端点断言，不驱动计划卡、不碰桌面 profile。
+  - ℹ️ **lab 细节（勿误读）**：lab 会话的工作区是 CLI 的默认工作区（`~/Documents/deepseek-harness/default-workspace`），不是脚本所在目录，所以文件落在那里；报告里 `checks.planRoots` 记录了三个候选根与命中的那个。
+- **已知问题 / 取舍**：
+  - 文件是「批准时刻的副本」：之后编辑它，goal 读到编辑后的版本（这是特性）；不编辑则与日志一致，文件头有 `sha256` 可核对。
+  - 项目里会多出 `.dsh/` 目录：默认被自带 `.gitignore` 隐藏，但仍会进入编辑器索引与备份/杀软扫描范围。
+  - 会话被删除后计划文件仍在（孤儿），本版只靠「保留 10 份」控制，不做后台清理。
+- **回滚**：`goalObjectiveFor` 先判 `path` 即可回到 seq 形态；`plan-event` 忽略 `persist` 即停止落盘。两处独立。
 ## v0.11.0
 
 - **模型目录恢复可读（设置卡不再报「无法加载模型目录」）。** `remote` 的 `models` 命名空间是一个独立服务，在插件之后才挂载，而 0.3.0 又删掉了 `session.modelCatalog`，所以 apply 时抓到的引用读不到目录。现在在 `apply` 内软注入 `remote.models`，目录读取优先用注入作用域里的引用，命名空间缺席或卸载时回落原引用（0.2.x 行为不变）；顶层 `inject` 未改。

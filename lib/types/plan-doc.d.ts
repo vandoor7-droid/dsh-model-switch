@@ -1,25 +1,23 @@
 /**
- * Locate the plan document a reviewed Plan left in this session's own event log.
+ * Locate the plan document a reviewed Plan left in this session own event log.
  *
- * Arming a Plan as a goal used to put either the plan's whole text or only a
+ * Arming a Plan as a goal used to put either the plan whole text or only a
  * `dsh-resource://plan/...` address into the goal objective. The address is
- * resolved by the *browser* (ui-plan pages the session log client-side), so the
- * model could not read it at all; the whole text is re-injected into every goal
- * round by the round driver, so a long plan was re-billed each round and
- * eventually hit a model-side length limit. That is why the body-in-objective
- * shape was rejected once before.
+ * resolved by the *browser*, so the model could not read it at all; the whole
+ * text is re-injected into every goal round, so a long plan was re-billed each
+ * round and eventually hit a model-side length limit.
  *
  * The durable, Host-readable middle ground is the session log itself:
  * `exit_plan_mode` is a logged tool call, so its seq names a `session_event_read`
- * the model can perform. This module only answers "is that read possible, and at
- * which seq"; it never writes.
+ * the model can perform. On top of that, a goal armed by the review writes the
+ * same text to a project-level document (see `plan-file.ts`), because a log entry
+ * cannot be opened, edited or handed to another session.
  *
  * The first resolver asked `ctx.sessionQuery.searchEvents`, which cannot work on
  * a Host that isolates that service into the session-search bundle: the search
- * never returns, and its tool (`session_event_search`) times out after 30s on a
- * large session. The log is read here instead — live events first, which costs
- * nothing because this process already sees them, then a bounded tail read for a
- * session that predates the tap.
+ * never returns, and its tool times out after 30s on a large session. The log is
+ * read here instead: live events first, which costs nothing because this process
+ * already sees them, then a bounded tail read for a session that predates the tap.
  *
  * @module
  */
@@ -35,11 +33,33 @@ export declare const PLAN_TOOL = "exit_plan_mode";
  * case this module exists to avoid. 4000 events covers a long turn.
  */
 export declare const TAIL_WINDOW = 4000;
+/** One logged plan call: its seq, and the text when the caller already holds it. */
+export interface PlanCall {
+    readonly seq: number;
+    readonly plan?: string;
+    readonly callId?: string;
+}
 /**
- * Newest plan-call seq in one event list.
+ * The plan text inside one logged plan call.
+ *
+ * The arguments are the tool-input JSON the model produced, so this is the plan
+ * exactly as approved, not a re-rendered copy.
+ * @param event - one untrusted log event.
+ * @returns the plan markdown, or undefined when the event is not a usable call.
+ */
+export declare function planTextOf(event: unknown): string | undefined;
+/**
+ * Newest plan call in one event list.
  *
  * The log is order-preserving, but the caller may hand a filtered or reordered
- * window, so the maximum is taken rather than the last entry.
+ * window, so the maximum is taken rather than the last entry. The text rides
+ * along when that same event carries it, which saves a second read.
+ * @param events - untrusted events, in log order or not.
+ * @returns the call, or undefined when the window holds none.
+ */
+export declare function newestPlanCall(events: unknown): PlanCall | undefined;
+/**
+ * Newest plan-call seq in one event list.
  * @param events - untrusted events, in log order or not.
  * @returns the highest safe-integer seq of a plan call, or undefined.
  */
@@ -54,13 +74,14 @@ export declare function newestPlanCallSeq(events: unknown): number | undefined;
  */
 export declare function watchPlanCalls(ctx: Context): void;
 /**
- * Resolve whether this session's plan can be read from its own event log.
+ * Resolve whether this session plan can be read from its own event log.
  *
  * Every failure (no session id, no sessions service, a storage error, no plan
  * call in the window) answers readable: false instead of throwing: the card still
  * arms the goal, and its objective then carries the plan body.
- * @param ctx - the row's context.
- * @param payload - the untrusted client payload, carrying sessionId.
+ * @param ctx - the row context.
+ * @param payload - the untrusted client payload: `sessionId`, and `persist` when
+ * the caller is arming a goal and wants the document written.
  * @returns the pointer, with the seq only when the read is known to work.
  */
 export declare function resolvePlanEvent(ctx: Context, payload: unknown): Promise<PlanEventPointer>;

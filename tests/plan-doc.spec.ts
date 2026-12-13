@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
-import { newestPlanCallSeq, resolvePlanEvent, watchPlanCalls, PLAN_TOOL, TAIL_WINDOW } from '../src/plan-doc.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { newestPlanCall, newestPlanCallSeq, planTextOf, resolvePlanEvent, watchPlanCalls, PLAN_TOOL, TAIL_WINDOW } from '../src/plan-doc.ts'
 
 /** The minimum context this module reads: an optional sessions service and the event bus. */
 function ctxWith(sessions: unknown, handlers: Array<(session: unknown, event: unknown) => void> = []) {
@@ -10,9 +13,15 @@ function ctxWith(sessions: unknown, handlers: Array<(session: unknown, event: un
 }
 
 /** A logged plan call, the shape the session log stores. */
-function planCall(seq: number, name = PLAN_TOOL) {
-  return { type: 'tool/call', seq, data: { turn: 1, step: 1, callId: 'c' + seq, name, arguments: '{}' } }
+function planCall(seq: number, name = PLAN_TOOL, plan?: string) {
+  const args = plan === undefined ? {} : { plan }
+  return { type: 'tool/call', seq, data: { turn: 1, step: 1, callId: 'c' + String(seq), name, arguments: JSON.stringify(args) } }
 }
+
+/** One temp workspace, removed after the test. */
+const workspaces: string[] = []
+afterEach(() => { for (const dir of workspaces.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+function scratchWorkspace(): string { const dir = mkdtempSync(join(tmpdir(), 'dsh-plan-doc-')); workspaces.push(dir); return dir }
 
 /** A session whose log holds the given events and ends at `seq`. */
 function sessionWith(events: readonly unknown[], seq = events.length) {
@@ -110,5 +119,81 @@ describe('resolvePlanEvent', () => {
   it('answers unreadable for a non-object payload', async () => {
     await expect(resolvePlanEvent(ctxWith({ get: vi.fn() }) as never, 'session-1')).resolves.toEqual({ readable: false })
     await expect(resolvePlanEvent(ctxWith({ get: vi.fn() }) as never, undefined)).resolves.toEqual({ readable: false })
+  })
+})
+
+describe('planTextOf', () => {
+  it('reads the plan out of the logged arguments', () => {
+    expect(planTextOf(planCall(1, PLAN_TOOL, '# Plan'))).toBe('# Plan')
+  })
+
+  it('answers nothing for another tool, another event type or unusable arguments', () => {
+    expect(planTextOf(planCall(1, 'other', '# Plan'))).toBeUndefined()
+    expect(planTextOf({ type: 'tool/result', seq: 2, data: { name: PLAN_TOOL, arguments: '{"plan":"x"}' } })).toBeUndefined()
+    expect(planTextOf({ type: 'tool/call', seq: 3, data: { name: PLAN_TOOL, arguments: 'not json' } })).toBeUndefined()
+    expect(planTextOf({ type: 'tool/call', seq: 4, data: { name: PLAN_TOOL, arguments: '{"plan":"   "}' } })).toBeUndefined()
+    expect(planTextOf({ type: 'tool/call', seq: 5, data: { name: PLAN_TOOL } })).toBeUndefined()
+  })
+})
+
+describe('newestPlanCall', () => {
+  it('keeps the text and call id of the newest call', () => {
+    const call = newestPlanCall([planCall(4, PLAN_TOOL, 'old'), planCall(9, PLAN_TOOL, 'new')])
+    expect(call).toEqual({ seq: 9, plan: 'new', callId: 'c9' })
+  })
+})
+
+describe('resolvePlanEvent with persist', () => {
+  it('writes the document for a tapped call and answers its project path', async () => {
+    const handlers: Array<(session: unknown, event: unknown) => void> = []
+    watchPlanCalls(ctxWith(undefined, handlers) as never)
+    const session = { id: 'tap-1' }
+    for (const handler of handlers) handler(session, planCall(9, PLAN_TOOL, '# Tapped'))
+    const root = scratchWorkspace()
+    const live = { header: { cwd: root }, readEvents: vi.fn(async () => [planCall(9, PLAN_TOOL, '# Tapped')]) }
+    const result = await resolvePlanEvent(ctxWith({ get: () => live }) as never, { sessionId: 'tap-1', persist: true })
+    expect(result.readable).toBe(true)
+    if (result.path === undefined) throw new Error('no path')
+    expect(result.path.startsWith('.dsh/plan/plan_')).toBe(true)
+    expect(existsSync(join(root, result.path.split('/').join(require('node:path').sep)))).toBe(true)
+    expect(readFileSync(join(root, '.dsh', 'plan', result.path.split('/').pop() ?? ''), 'utf8')).toContain('# Tapped')
+  })
+
+  it('writes nothing when the caller is only resolving the pointer', async () => {
+    const handlers: Array<(session: unknown, event: unknown) => void> = []
+    watchPlanCalls(ctxWith(undefined, handlers) as never)
+    const session = { id: 'tap-2' }
+    for (const handler of handlers) handler(session, planCall(11, PLAN_TOOL, '# Quiet'))
+    const root = scratchWorkspace()
+    const result = await resolvePlanEvent(ctxWith({ get: () => ({ header: { cwd: root } }) }) as never, { sessionId: 'tap-2' })
+    expect(result).toEqual({ readable: true, seq: 11 })
+    expect(existsSync(join(root, '.dsh'))).toBe(false)
+  })
+
+  it('writes the document on the cold path, using the text it already read', async () => {
+    const root = scratchWorkspace()
+    const session = { seq: 40, header: { cwd: root }, readEvents: vi.fn(async () => [planCall(38, PLAN_TOOL, '# Cold')]) }
+    const result = await resolvePlanEvent(ctxWith({ get: () => session }) as never, { sessionId: 'cold-9', persist: true })
+    expect(result.readable).toBe(true)
+    expect(result.seq).toBe(38)
+    expect(result.path).toBeDefined()
+  })
+
+  it('keeps the seq when the arguments carry no plan', async () => {
+    const root = scratchWorkspace()
+    const session = { seq: 30, header: { cwd: root }, readEvents: vi.fn(async () => [planCall(28)]) }
+    const result = await resolvePlanEvent(ctxWith({ get: () => session }) as never, { sessionId: 'cold-10', persist: true })
+    expect(result).toEqual({ readable: true, seq: 28 })
+    expect(existsSync(join(root, '.dsh'))).toBe(false)
+  })
+
+  it('keeps the seq when the session names no workspace to write into', async () => {
+    const handlers: Array<(session: unknown, event: unknown) => void> = []
+    watchPlanCalls(ctxWith(undefined, handlers) as never)
+    const session = { id: 'tap-3' }
+    for (const handler of handlers) handler(session, planCall(7, PLAN_TOOL, '# No cwd'))
+    const live = { readEvents: vi.fn(async () => [planCall(7, PLAN_TOOL, '# No cwd')]) }
+    const result = await resolvePlanEvent(ctxWith({ get: () => live }) as never, { sessionId: 'tap-3', persist: true })
+    expect(result).toEqual({ readable: true, seq: 7 })
   })
 })

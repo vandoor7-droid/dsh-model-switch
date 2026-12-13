@@ -165,6 +165,28 @@ export const PLAN_TITLE_LIMIT = 120
  */
 export const PLAN_BODY_FALLBACK_LIMIT = 4000
 
+/** Longest project-relative document path an objective carries. */
+export const PLAN_PATH_LIMIT = 120
+
+/**
+ * The project-relative document path, when it is safe to name in an objective.
+ *
+ * The path is validated rather than trusted: it travels into an instruction the
+ * model executes, so a quote, a newline or a traversal segment would rewrite that
+ * instruction. Anything unexpected drops the path and leaves the log pointer.
+ * @param pointer - what the Host resolved.
+ * @returns the path to name, or undefined.
+ */
+export function planPathOf(pointer: PlanEventPointer): string | undefined {
+  const path = pointer.path
+  if (typeof path !== 'string') return undefined
+  const trimmed = path.trim()
+  if (trimmed === '' || trimmed.length > PLAN_PATH_LIMIT) return undefined
+  if (!trimmed.startsWith('.dsh/plan/')) return undefined
+  if (trimmed.includes('..') || /["'\n\r]/.test(trimmed)) return undefined
+  return trimmed
+}
+
 /**
  * The plan body an unreadable-pointer objective carries.
  *
@@ -230,16 +252,27 @@ export function goalObjectiveFor(
   // `session_event_search` sits behind a service this plugin cannot see and
   // times out on a large session, so with no proved seq the body travels —
   // bounded by `planBodyFor`, and only then.
-  const read = pointer.readable && pointer.seq !== undefined
-    ? [`读取完整计划：session_event_read(session_id="${sessionId}", seq=${pointer.seq})`]
-    : [
-        // No pointer means the log read could not locate the call. A search
-        // instruction is not a way out: `session_event_search` times out on a
-        // large session, so the body travels instead, bounded.
-        '下面是本次已批准计划的正文（会话日志里定位不到工具调用，故直接内嵌）：',
-        '',
-        planBodyFor(plan),
+  const document = planPathOf(pointer)
+  const read = document !== undefined
+    ? [
+        // The document is the primary pointer: a file the model can open, the
+        // user can edit, and another session in this project can read.
+        `读取完整计划：read(file_path="${document}")`,
+        ...(pointer.readable && pointer.seq !== undefined
+          ? [`（若该文件不存在，改读 session_event_read(session_id="${sessionId}", seq=${pointer.seq})）`]
+          : []),
       ]
+    : pointer.readable && pointer.seq !== undefined
+      ? [`读取完整计划：session_event_read(session_id="${sessionId}", seq=${pointer.seq})`]
+      : [
+          // No pointer at all: the log read could not locate the call and the
+          // document could not be written. A search instruction is not a way out
+          // (`session_event_search` times out on a large session), so the body
+          // travels instead, bounded.
+          '下面是本次已批准计划的正文（会话日志里定位不到工具调用，故直接内嵌）：',
+          '',
+          planBodyFor(plan),
+        ]
   const head = [
     '持续推进本次会话里已批准的计划直到完成。',
     '',

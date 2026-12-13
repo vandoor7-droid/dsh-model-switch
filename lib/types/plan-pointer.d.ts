@@ -13,4 +13,12 @@ export interface PlanEventPointer {
     readonly readable: boolean;
     /** Seq of the newest plan call, present only when readable. */
     readonly seq?: number;
+    /**
+     * The plan document written for that call, relative to the project root.
+     *
+     * Present only when a write actually landed: the objective names this path so
+     * the model reads a file it can open, edit and hand on, while the seq stays as
+     * the fallback for a deleted or unreadable document.
+     */
+    readonly path?: string;
 }

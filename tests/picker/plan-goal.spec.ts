@@ -6,8 +6,10 @@ import {
   planTitleOf,
   GOAL_OBJECTIVE_LIMIT,
   PLAN_BODY_FALLBACK_LIMIT,
+  PLAN_PATH_LIMIT,
   PLAN_TITLE_LIMIT,
   planBodyFor,
+  planPathOf,
   type GoalRef,
   type GoalRemote,
   type GoalRemoteResult,
@@ -318,6 +320,37 @@ describe('setPlanAsGoal', () => {
     expect(objective.length).toBeLessThan(PLAN_BODY_FALLBACK_LIMIT + 1000)
   })
 
+
+  it('names the written document, with the log read as its fallback', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, { readable: true, seq: 42, path: '.dsh/plan/plan_20261213-185500_abcdef12.md' })
+    expect(objective).toContain('读取完整计划：read(file_path=".dsh/plan/plan_20261213-185500_abcdef12.md")')
+    // The seq stays as the fallback for a document that was deleted by hand.
+    expect(objective).toContain('session_event_read(session_id="session-1", seq=42)')
+    expect(objective).not.toContain('session_event_search')
+    expect(objective).not.toContain('# Ship it')
+    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
+  })
+
+  it('names only the document when no seq came back with it', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, { readable: true, path: '.dsh/plan/plan_20261213-185500_abcdef12.md' })
+    expect(objective).toContain('read(file_path=')
+    expect(objective).not.toContain('session_event_read')
+  })
+
+  it('ignores an unsafe path and keeps the log pointer', () => {
+    const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, { readable: true, seq: 42, path: '../escape.md' })
+    expect(objective).toContain('session_event_read(session_id="session-1", seq=42)')
+    expect(objective).not.toContain('read(file_path=')
+  })
+
+  it('stays within the objective budget with a maximal path and title', () => {
+    const path = '.dsh/plan/' + 'a'.repeat(PLAN_PATH_LIMIT - '.dsh/plan/'.length - '.md'.length) + '.md'
+    expect(path).toHaveLength(PLAN_PATH_LIMIT)
+    const objective = goalObjectiveFor(SESSION, DOC_REF, `# ${'x'.repeat(PLAN_TITLE_LIMIT)}`, { readable: true, seq: 42, path })
+    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
+    expect(objective).toContain(`read(file_path="${path}")`)
+  })
+
   it('stays within the objective budget even with a maximal title', () => {
     // The title is the only variable part of any length, so a plan whose title
     // hits PLAN_TITLE_LIMIT is the worst case the cap has to hold for.
@@ -330,6 +363,22 @@ describe('setPlanAsGoal', () => {
   })
 })
 
+
+describe('planPathOf', () => {
+  it('accepts a project-relative document path', () => {
+    expect(planPathOf({ readable: true, seq: 1, path: '.dsh/plan/plan_20261213-185500_abcdef12.md' }))
+      .toBe('.dsh/plan/plan_20261213-185500_abcdef12.md')
+  })
+
+  it('refuses anything that would rewrite the instruction', () => {
+    expect(planPathOf({ readable: true, path: '.dsh/plan/../secrets.md' })).toBeUndefined()
+    expect(planPathOf({ readable: true, path: '.dsh/plan/a".md' })).toBeUndefined()
+    expect(planPathOf({ readable: true, path: '.dsh/plan/a\nb.md' })).toBeUndefined()
+    expect(planPathOf({ readable: true, path: 'src/plan.md' })).toBeUndefined()
+    expect(planPathOf({ readable: true, path: '' })).toBeUndefined()
+    expect(planPathOf({ readable: true, path: '.dsh/plan/' + 'a'.repeat(PLAN_PATH_LIMIT) + '.md' })).toBeUndefined()
+  })
+})
 describe('planBodyFor', () => {
   it('carries a short plan whole, trimmed', () => {
     expect(planBodyFor('  # Ship it\n\n1. build  ')).toBe('# Ship it\n\n1. build')

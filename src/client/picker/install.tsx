@@ -112,8 +112,13 @@ interface DirectoryFace extends PickerDirectoryFace {
   refreshProviderLock: () => void
   /** Released goal remote; absent when this deployment mounts no goal service. */
   goalRemote: () => GoalRemote | undefined
-  /** Host lookup of the logged plan pointer; absent when the endpoint is unavailable. */
-  planEvent?: (sessionId: string) => Promise<PlanEventPointer>
+  /**
+   * Host lookup of the logged plan pointer; absent when the endpoint is unavailable.
+   *
+   * `persist` asks the Host to write the plan document as well; only goal arming
+   * passes it, so merely opening a review leaves no file behind.
+   */
+  planEvent?: (sessionId: string, persist?: boolean) => Promise<PlanEventPointer>
   /** Full-plan sidebar navigation (ui-plan's registered opener). */
   planPreview: PlanPreviewBinding
   /** Resolve a provider key to its ProviderDirectory role for runtime icons. */
@@ -211,7 +216,7 @@ export function installComposerPicker(ctx: ClientContext): void {
         goalRemote: () => goalRemoteFrom(scope),
         // The pointer lookup rides the same plugin RPC endpoint the group switcher
         // uses; an unreachable Host simply yields the unreadable pointer.
-        planEvent: (sessionId: string) => fetchPlanEvent(rpcOf() as never, sessionId),
+        planEvent: (sessionId: string, persist?: boolean) => fetchPlanEvent(rpcOf() as never, sessionId, undefined, persist === true),
         planPreview,
         cancelTurn,
         hooks: { directory: directory.store, providerOrder: orderStore },

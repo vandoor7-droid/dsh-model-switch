@@ -595,6 +595,37 @@ describe('PlanReviewCard', () => {
     expect(statusTexts(card.container).some(text => text === '')).toBe(true)
   })
 
+
+  it('points the goal at the written plan document and says where it lands', async () => {
+    const answer = vi.fn(async () => undefined)
+    const goalCreate = vi.fn(async () => ({ ok: true, value: { ref: { id: 'goal-1', revision: 1 } } }))
+    // Mount resolves without writing; arming asks for the document and gets its path.
+    const planEvent = vi.fn(async (_sessionId: string, persist?: boolean) => (persist === true
+      ? { readable: true, seq: 7, path: '.dsh/plan/plan_20261213-185500_10f08570.md' }
+      : { readable: true, seq: 7 }))
+    const fixture = props({
+      matched: wait(answer),
+      goalRemote: () => ({ create: goalCreate, get: acceptingGoalRemote().get, clear: acceptingGoalRemote().clear }),
+      planEvent,
+      t: locale(zh),
+    })
+    const card = await mountCard(fixture)
+
+    // The mount answer never wrote a file, so the card only promises where it lands.
+    expect(card.container.querySelector('[data-plan-goal-file]')?.textContent).toBe(zh['plan.goalFile'])
+    expect(card.container.querySelector('[data-plan-goal-body-fallback]')).toBeNull()
+    expect(planEvent).toHaveBeenCalledWith('session-1', false)
+
+    await actClick(() => buttonWithText(card.container, zh['plan.goalRun']).click())
+
+    // Arming is the write: the second lookup asks for it, and only it may persist.
+    expect(planEvent).toHaveBeenCalledWith('session-1', true)
+    const objective = (goalCreate.mock.calls[0]![1] as { objective: string }).objective
+    expect(objective).toContain('read(file_path=".dsh/plan/plan_20261213-185500_10f08570.md")')
+    expect(objective).toContain('session_event_read(session_id="session-1", seq=7)')
+    expect(objective).not.toContain('本次已批准计划的正文')
+  })
+
   it('keeps the Plan pending when the goal cannot be set', async () => {
     const answer = vi.fn(async () => undefined)
     const goalCreate = vi.fn(async () => ({ ok: false, error: { code: 'GOAL_AGENT_NOT_LIVE', message: 'agent is gone' } }))

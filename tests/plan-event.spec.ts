@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { decodePlanEventPointer, fetchPlanEvent, UNREADABLE_PLAN } from '../src/client/plan-event.ts'
+import { decodePlanEventPointer, decodePlanPath, fetchPlanEvent, UNREADABLE_PLAN } from '../src/client/plan-event.ts'
 
 describe('decodePlanEventPointer', () => {
   it('reads the seq the host resolved', () => {
@@ -22,6 +22,33 @@ describe('decodePlanEventPointer', () => {
   })
 })
 
+
+describe('decodePlanPath', () => {
+  it('accepts a project-relative document path', () => {
+    expect(decodePlanPath('.dsh/plan/plan_20261213-185500_abcdef12.md')).toBe('.dsh/plan/plan_20261213-185500_abcdef12.md')
+  })
+
+  it('drops anything the objective must not carry', () => {
+    expect(decodePlanPath('../escape.md')).toBeUndefined()
+    expect(decodePlanPath('src/plan.md')).toBeUndefined()
+    expect(decodePlanPath('.dsh/plan/a".md')).toBeUndefined()
+    expect(decodePlanPath('.dsh/plan/a\nb.md')).toBeUndefined()
+    expect(decodePlanPath('.dsh/plan/' + 'a'.repeat(200) + '.md')).toBeUndefined()
+    expect(decodePlanPath(7)).toBeUndefined()
+  })
+})
+
+describe('decodePlanEventPointer with a document', () => {
+  it('keeps the path beside the seq', () => {
+    expect(decodePlanEventPointer({ readable: true, seq: 4, path: '.dsh/plan/plan_a.md' }))
+      .toEqual({ readable: true, seq: 4, path: '.dsh/plan/plan_a.md' })
+  })
+
+  it('drops an unsafe path but keeps the pointer', () => {
+    expect(decodePlanEventPointer({ readable: true, seq: 4, path: '../x.md' })).toEqual({ readable: true, seq: 4 })
+  })
+})
+
 describe('fetchPlanEvent', () => {
   const rpc = (value: unknown, ok = true) => ({ call: vi.fn(async () => ({ ok, value })) })
 
@@ -29,6 +56,12 @@ describe('fetchPlanEvent', () => {
     const face = rpc({ readable: true, seq: 5 })
     await expect(fetchPlanEvent(face, 'session-1')).resolves.toEqual({ readable: true, seq: 5 })
     expect(face.call).toHaveBeenCalledExactlyOnceWith('/api', 'plugin-rpc/model-switch', { endpoint: 'plan-event', payload: { sessionId: 'session-1' } }, undefined)
+  })
+
+  it('asks the host to write the document only when the caller is arming', async () => {
+    const face = rpc({ readable: true, seq: 5, path: '.dsh/plan/plan_a.md' })
+    await expect(fetchPlanEvent(face, 'session-1', undefined, true)).resolves.toEqual({ readable: true, seq: 5, path: '.dsh/plan/plan_a.md' })
+    expect(face.call).toHaveBeenCalledExactlyOnceWith('/api', 'plugin-rpc/model-switch', { endpoint: 'plan-event', payload: { sessionId: 'session-1', persist: true } }, undefined)
   })
 
   it('answers unreadable without an rpc face or a session', async () => {

@@ -102,6 +102,18 @@ export declare const PLAN_TITLE_LIMIT = 120;
  * summarising a fragment.
  */
 export declare const PLAN_BODY_FALLBACK_LIMIT = 4000;
+/** Longest project-relative document path an objective carries. */
+export declare const PLAN_PATH_LIMIT = 120;
+/**
+ * The project-relative document path, when it is safe to name in an objective.
+ *
+ * The path is validated rather than trusted: it travels into an instruction the
+ * model executes, so a quote, a newline or a traversal segment would rewrite that
+ * instruction. Anything unexpected drops the path and leaves the log pointer.
+ * @param pointer - what the Host resolved.
+ * @returns the path to name, or undefined.
+ */
+export declare function planPathOf(pointer: PlanEventPointer): string | undefined;
 /**
  * The plan body an unreadable-pointer objective carries.
  *

@@ -45,19 +45,21 @@ function PickerGuard({ children, errorLabel, retryLabel }: PickerGuardProps) {
  * Ask the Host where this plan was logged.
  *
  * A Host that answers nothing, throws, or exposes no endpoint only downgrades the
- * pointer: the goal is still armed, and its objective falls back to a search-based
- * read instruction instead of to the plan body.
+ * pointer: the goal is still armed, and its objective then falls back to the plan
+ * body instead of to a search instruction that cannot finish.
  * @param planEvent - the Host lookup, absent when the endpoint is unavailable.
  * @param sessionId - the session that owns the review.
+ * @param persist - ask the Host to write the plan document (arming only).
  * @returns the pointer, unreadable when nothing can be resolved.
  */
 async function resolvePlanPointer(
-  planEvent: ((sessionId: string) => Promise<PlanEventPointer>) | undefined,
+  planEvent: ((sessionId: string, persist?: boolean) => Promise<PlanEventPointer>) | undefined,
   sessionId: string,
+  persist = false,
 ): Promise<PlanEventPointer> {
   if (planEvent === undefined) return { readable: false }
   try {
-    return await planEvent(sessionId)
+    return await planEvent(sessionId, persist)
   } catch {
     return { readable: false }
   }
@@ -358,10 +360,10 @@ function PlanReviewState({
   const onRunAsGoal = (): void => {
     if (execution === undefined || !executionAllowed || !available || busy || blocked || goal === undefined) return
     settle(async () => {
-      // Where the Host logged this plan: the objective points there instead of
-      // carrying the body, and a failed lookup only downgrades the pointer. The
-      // mount-time answer is reused; only a card that never got one asks again.
-      const pointer = planPointer ?? await resolvePlanPointer(planEvent, matched.sessionId)
+      // Arming is the moment the document is written: this call asks the Host to
+      // persist the plan and answers the relative path the objective will name.
+      // The mount-time answer is deliberately not reused, because it never wrote.
+      const pointer = await resolvePlanPointer(planEvent, matched.sessionId, true)
       const handoff = await setPlanAsGoal(goal, matched.sessionId, review.plan, {
         ...(review.callId === undefined ? {} : { callId: review.callId }),
         requestKey: matched.key,
@@ -506,9 +508,12 @@ function PlanReviewState({
                 {t('plan.approve')}
               </Button>
             </div>
-            {planPointer === undefined || planPointer.readable === true || goal === undefined
+            {planPointer === undefined || goal === undefined
               ? null
-              : <p className={css.feedback} data-plan-goal-body-fallback>{t('plan.goalBodyFallback')}</p>}
+              : planPointer.readable === true
+                // Arming writes the document, so name where it lands before the click.
+                ? <p className={css.feedback} data-plan-goal-file>{t('plan.goalFile')}</p>
+                : <p className={css.feedback} data-plan-goal-body-fallback>{t('plan.goalBodyFallback')}</p>}
           </div>
         </div>
       </section>
