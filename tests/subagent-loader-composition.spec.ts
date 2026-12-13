@@ -1,4 +1,6 @@
 import { mkdir } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -13,7 +15,12 @@ import type { Config } from '../src/host-settings.js'
 import type { ModelSelection } from '../src/capabilities.js'
 
 let ctx: Context | undefined
-const LAB_TEST_ROOT = 'D:/dsh-artifacts/subagent-route-stop/tests'
+/**
+ * Absolute on every platform: the 0.3.0 session header validator rejects a
+ * relative or drive-letter path on a POSIX runner, so the root is derived
+ * from the OS temp directory instead of naming one machine.
+ */
+const LAB_TEST_ROOT = join(tmpdir(), 'subagent-route-stop', 'tests')
 
 afterEach(async () => {
   await ctx?.fiber.dispose()
