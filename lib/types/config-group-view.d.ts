@@ -74,6 +74,19 @@ export interface ConfigGroupSwitchInput {
 export declare function activeGroupId(settings: ConfigGroupSwitchSettings | undefined, provider: string, sessionId?: string): string;
 /** Build one session's menu. */
 export declare function configGroupSwitchView(settings: ConfigGroupSwitchSettings | undefined, input: ConfigGroupSwitchInput): GroupSwitchView;
+/**
+ * Merge the Host menu with the menu the client can build by itself.
+ *
+ * The Host prices a switch, so its rows win: they carry the window, the block
+ * and the route availability. Its snapshot can still predate a settings write —
+ * a group saved a moment ago is absent there — so a row only the local view
+ * knows is kept rather than dropped. Without this, saving a group left the
+ * composer control hidden until a remount, because one row is not a menu.
+ * @param host - the Host answer, when one arrived.
+ * @param local - the answer built from the client settings, when they hold any group.
+ * @returns the union, or whichever side exists.
+ */
+export declare function mergeSwitchViews(host: GroupSwitchView | undefined, local: GroupSwitchView | undefined): GroupSwitchView | undefined;
 /** What one request body may carry. */
 export interface ConfigGroupSwitchRequest {
     readonly sessionId?: unknown;

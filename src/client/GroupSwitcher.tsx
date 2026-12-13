@@ -2,8 +2,8 @@
  * Composer group switcher: the current configuration group of this Session, and
  * a one-click switch to any global group.
  *
- * Registered at `conversation.input.left`, the compact controls immediately
- * left of the model seat. The control stays invisible unless at least one
+ * Registered at `conversation.input.right`, the row immediately left of the
+ * model seat. The control stays invisible unless at least one
  * global group is configured, so a deployment that never created one sees no
  * new chrome at all.
  *
@@ -17,7 +17,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: pulls the ui-conversation SlotMap merge for the composer seats.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import type { GroupSwitchView } from '../config-group-view.ts'
+import { mergeSwitchViews, type GroupSwitchView } from '../config-group-view.ts'
 import { isTwinRoute } from '../twin-route.ts'
 import './group-locales.ts'
 
@@ -46,6 +46,13 @@ export interface GroupSwitcherInjected {
   /** Formatted window size for a token count. */
   formatWindow: (tokens: number) => string
   /**
+   * Listen to the settings the menu is built from.
+   *
+   * A group written by the settings card is a settings change, not a Session
+   * change, so without this the control only appears on the next remount.
+   */
+  subscribe?: ((listener: () => void) => () => void) | undefined
+  /**
    * Drop a stored group the Session no longer runs.
    *
    * The official model seat cannot resolve a hidden route, so a Session that
@@ -57,7 +64,7 @@ export interface GroupSwitcherInjected {
 
 /** Full component props: runtime share, injected share and the locale seat. */
 export type GroupSwitcherProps =
-  PropsRuntime<'conversation.input.left'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>
+  PropsRuntime<'conversation.input.right'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>
 
 /** One recorded model selection. */
 interface ProjectedSelection {
@@ -86,8 +93,15 @@ interface ModelSelectionProjection {
  * blocking decision depends on the Session's live context size, and a number
  * cached at mount would be stale by the time the user clicks.
  */
-export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, releaseStale, formatWindow, t }: GroupSwitcherProps) {
-  const [view, setView] = useState<GroupSwitchView | undefined>(undefined)
+export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, releaseStale, formatWindow, subscribe, t }: GroupSwitcherProps) {
+  // Two sources, kept apart: the Host prices a switch (windows, blocks) but its
+  // snapshot can lag a settings write, while the client settings already carry
+  // the group the user just saved. The menu merges them instead of letting a
+  // stale Host answer hide a configured group.
+  const [hostView, setHostView] = useState<GroupSwitchView | undefined>(undefined)
+  const [localView, setLocalView] = useState<GroupSwitchView | undefined>(undefined)
+  // Bumped on every settings write so a saved group shows up without a remount.
+  const [settingsRevision, setSettingsRevision] = useState(0)
   // The Session's selection comes from the same projection the host reads, so the
   // switcher works even when the plugin RPC is unreachable.
   const projected = useProjection('modelSelection') as ModelSelectionProjection | undefined
@@ -105,12 +119,18 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   const aliveRef = useRef(true)
 
   useEffect(() => {
+    if (subscribe === undefined) return
+    return subscribe(() => { setSettingsRevision(revision => revision + 1) })
+  }, [subscribe])
+
+  useEffect(() => {
     aliveRef.current = true
     const controller = new AbortController()
-    const local = loadLocal(sessionId, provider)
-    if (local !== undefined) setView(local)
+    // Assigned even when undefined: a group deleted in the card must stop being
+    // listed by a local view built before the write.
+    setLocalView(loadLocal(sessionId, provider))
     void load(sessionId, provider, controller.signal).then(next => {
-      if (aliveRef.current && next !== undefined) setView(next)
+      if (aliveRef.current) setHostView(next)
     }, () => undefined)
     return () => {
       aliveRef.current = false
@@ -118,7 +138,21 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     }
     // The latest request settles the Host's own view of the session's route, so
     // its selection re-prices the menu too: the pick alone can outrun it.
-  }, [load, loadLocal, sessionId, provider, lastProvider, lastModel])
+  }, [load, loadLocal, sessionId, provider, lastProvider, lastModel, settingsRevision])
+
+  const view = mergeSwitchViews(hostView, localView)
+
+  // A Host that lists fewer groups than the settings hold is answering from an
+  // older snapshot; the merge above already keeps the menu complete, and this
+  // line is the trace that makes the skew visible instead of guessable.
+  useEffect(() => {
+    if (hostView === undefined || localView === undefined) return
+    if (hostView.groups.length === localView.groups.length) return
+    console.warn('[dsh-model-switch] group menu and client settings disagree', {
+      host: hostView.groups.length,
+      local: localView.groups.length,
+    })
+  }, [hostView, localView])
 
   // The official model seat cannot resolve a hidden route, so a Session that
   // left its group through the seat still carries the stored state. A fresh
@@ -157,7 +191,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
       if (!aliveRef.current) return
       setBusy(false)
       setOpen(false)
-      void load(sessionId, view.provider).then(next => { if (aliveRef.current && next !== undefined) setView(next) }, () => undefined)
+      void load(sessionId, view.provider).then(next => { if (aliveRef.current) setHostView(next) }, () => undefined)
     }, (reason: unknown) => {
       if (!aliveRef.current) return
       setBusy(false)
@@ -168,7 +202,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   const refresh = (): void => {
     setOpen(currentOpen => {
       const next = !currentOpen
-      if (next) void load(sessionId, view.provider).then(updated => { if (aliveRef.current && updated !== undefined) setView(updated) }, () => undefined)
+      if (next) void load(sessionId, view.provider).then(updated => { if (aliveRef.current) setHostView(updated) }, () => undefined)
       return next
     })
   }

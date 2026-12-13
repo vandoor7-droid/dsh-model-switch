@@ -135,6 +135,36 @@ export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | unde
   return { provider: input.provider, activeId, groups }
 }
 
+/**
+ * Merge the Host menu with the menu the client can build by itself.
+ *
+ * The Host prices a switch, so its rows win: they carry the window, the block
+ * and the route availability. Its snapshot can still predate a settings write —
+ * a group saved a moment ago is absent there — so a row only the local view
+ * knows is kept rather than dropped. Without this, saving a group left the
+ * composer control hidden until a remount, because one row is not a menu.
+ * @param host - the Host answer, when one arrived.
+ * @param local - the answer built from the client settings, when they hold any group.
+ * @returns the union, or whichever side exists.
+ */
+export function mergeSwitchViews(
+  host: GroupSwitchView | undefined,
+  local: GroupSwitchView | undefined,
+): GroupSwitchView | undefined {
+  if (host === undefined) return local
+  if (local === undefined) return host
+  const merged = new Map<string, GroupOption>()
+  for (const option of host.groups) merged.set(option.id, option)
+  for (const option of local.groups) if (!merged.has(option.id)) merged.set(option.id, option)
+  return {
+    // A Host that names no provider answered nothing actionable; the local view
+    // still knows which route this Session runs.
+    provider: host.provider === '' ? local.provider : host.provider,
+    activeId: host.activeId === '' && host.groups.every(option => !option.active) ? local.activeId : host.activeId,
+    groups: [...merged.values()],
+  }
+}
+
 /** The slice of `ctx.sessions` the view reads. */
 interface SessionFace {
   requestHeader?(): { readonly config?: { readonly provider?: unknown; readonly model?: unknown } } | undefined

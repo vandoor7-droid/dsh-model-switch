@@ -2,8 +2,8 @@
  * Composer group switcher: the current configuration group of this Session, and
  * a one-click switch to any global group.
  *
- * Registered at `conversation.input.left`, the compact controls immediately
- * left of the model seat. The control stays invisible unless at least one
+ * Registered at `conversation.input.right`, the row immediately left of the
+ * model seat. The control stays invisible unless at least one
  * global group is configured, so a deployment that never created one sees no
  * new chrome at all.
  *
@@ -12,7 +12,7 @@
  * provider default.
  */
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import type { GroupSwitchView } from '../config-group-view.ts';
+import { type GroupSwitchView } from '../config-group-view.ts';
 import './group-locales.ts';
 /** The main model a session leaves behind when it enters a group. */
 interface HomeSelection {
@@ -38,6 +38,13 @@ export interface GroupSwitcherInjected {
     /** Formatted window size for a token count. */
     formatWindow: (tokens: number) => string;
     /**
+     * Listen to the settings the menu is built from.
+     *
+     * A group written by the settings card is a settings change, not a Session
+     * change, so without this the control only appears on the next remount.
+     */
+    subscribe?: ((listener: () => void) => () => void) | undefined;
+    /**
      * Drop a stored group the Session no longer runs.
      *
      * The official model seat cannot resolve a hidden route, so a Session that
@@ -47,7 +54,7 @@ export interface GroupSwitcherInjected {
     releaseStale?: (sessionId: string, provider: string) => void;
 }
 /** Full component props: runtime share, injected share and the locale seat. */
-export type GroupSwitcherProps = PropsRuntime<'conversation.input.left'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>;
+export type GroupSwitcherProps = PropsRuntime<'conversation.input.right'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>;
 /**
  * Render the switcher.
  *
@@ -55,5 +62,5 @@ export type GroupSwitcherProps = PropsRuntime<'conversation.input.left'> & Injec
  * blocking decision depends on the Session's live context size, and a number
  * cached at mount would be stale by the time the user clicks.
  */
-export declare function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, releaseStale, formatWindow, t }: GroupSwitcherProps): import("react").JSX.Element | null;
+export declare function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switchTo, releaseStale, formatWindow, subscribe, t }: GroupSwitcherProps): import("react").JSX.Element | null;
 export {};

@@ -156,6 +156,33 @@ export const GOAL_OBJECTIVE_LIMIT = 600
 export const PLAN_TITLE_LIMIT = 120
 
 /**
+ * Longest plan body an objective carries when the log pointer is unavailable.
+ *
+ * The round driver re-injects the objective every round, so this is a ceiling on
+ * per-round cost, not a reading limit: the truncation note names the argument that
+ * still holds the whole plan, so the model can ask for the rest instead of
+ * summarising a fragment.
+ */
+export const PLAN_BODY_FALLBACK_LIMIT = 4000
+
+/**
+ * The plan body an unreadable-pointer objective carries.
+ *
+ * @param plan - the reviewed plan markdown.
+ * @returns the whole plan within {@link PLAN_BODY_FALLBACK_LIMIT}, or its head plus
+ * a note naming where the rest still lives.
+ */
+export function planBodyFor(plan: string): string {
+  const body = plan.trim()
+  if (body.length <= PLAN_BODY_FALLBACK_LIMIT) return body
+  return [
+    body.slice(0, PLAN_BODY_FALLBACK_LIMIT),
+    '',
+    `…（正文超过 ${PLAN_BODY_FALLBACK_LIMIT} 字符，其余部分在最后一次 exit_plan_mode 的 plan 参数里）`,
+  ].join('\n')
+}
+
+/**
  * The plan's title: its first non-blank line with markdown decoration removed.
  *
  * The objective needs a handle a human recognises without carrying the body,
@@ -206,9 +233,12 @@ export function goalObjectiveFor(
   const read = pointer.readable && pointer.seq !== undefined
     ? [`读取完整计划：session_event_read(session_id="${sessionId}", seq=${pointer.seq})`]
     : [
-        '读取完整计划（两步）：',
-        `1) session_event_search(session_id="${sessionId}", query="exit_plan_mode") 找到本次计划的工具调用事件，记下它的 seq`,
-        `2) session_event_read(session_id="${sessionId}", seq=<第 1 步得到的 seq>) 读取计划全文`,
+        // No pointer means the log read could not locate the call. A search
+        // instruction is not a way out: `session_event_search` times out on a
+        // large session, so the body travels instead, bounded.
+        '下面是本次已批准计划的正文（会话日志里定位不到工具调用，故直接内嵌）：',
+        '',
+        planBodyFor(plan),
       ]
   const head = [
     '持续推进本次会话里已批准的计划直到完成。',

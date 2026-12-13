@@ -1,3 +1,19 @@
+## v0.11.0
+
+- **模型目录恢复可读（设置卡不再报「无法加载模型目录」）。** `remote` 的 `models` 命名空间是一个独立服务，在插件之后才挂载，而 0.3.0 又删掉了 `session.modelCatalog`，所以 apply 时抓到的引用读不到目录。现在在 `apply` 内软注入 `remote.models`，目录读取优先用注入作用域里的引用，命名空间缺席或卸载时回落原引用（0.2.x 行为不变）；顶层 `inject` 未改。
+- **全局组的路由勾选框真的能勾上。** 目录为空时勾选框会「勾上又弹回」：播种用的 `catalog[0]` 不存在，写进去的是空串。现在目录不可用时这些勾选框与供应商/模型下拉直接禁用并给出原因，目录可用时行为不变（lab 断言：勾选框来回切换都保持）。
+- **组选择器移到模型选择器左侧。** 从 `conversation.input.left`（左下工具区）改注册到 `conversation.input.right`，即官方输入栏 `standardControls` 内、模型座位紧左边；`order: 100` 控制同槽位次序。lab 实测与模型座位同一行、水平间距 12px、垂直偏差 0。
+- **新建全局组即时出现。** 之前的视图只在挂载与路由变化时取一次，写完设置要切界面再回来才看到。现在切换器订阅同一份设置表单（`subscribe`），写入即重取；同时把「宿主视图」与「本地视图」分开保存并合并（`mergeSwitchViews`）：宿主负责窗口/阻断/可用性，本地补齐宿主快照还没看到的新组——一份滞后答案不会再整份覆盖成「只有默认组」。
+- **计划原文不再依赖会超时的搜索工具。** 旧路径用 `ctx.sessionQuery.searchEvents` 定位 `exit_plan_mode` 调用，但官方 session-search bundle 把该服务隔离开，插件看不见 → 目标里写的是两步 `session_event_search` 指令，而该工具在大会话上 30s 超时。现在：根上下文 `session/event` tap 记录本进程见过的计划调用 seq（零日志读取），冷会话回退为从会话自身日志读**有界尾部**（`TAIL_WINDOW = 4000`，`readEvents` 而非已废弃的 `snapshotEvents`）。指针不可读时目标直接内嵌计划正文（`PLAN_BODY_FALLBACK_LIMIT = 4000`，超出截断并注明全文在 `exit_plan_mode` 的 `plan` 参数里），不再写搜索指令；计划卡在挂载时先解析指针，不可读就在「设置为目标并执行」下方提示 `plan.goalBodyFallback`。
+- **验证（分层，勿混读）**：
+  - ✅ **单测**：`pnpm run check` 全绿——89 文件 / **1041** 测试 + pack 闸门（0.10.0 为 1030）。新增/改写：模型目录软注入与回退、配置卡勾选与空目录禁用、切换器槽位与订阅即时出现与视图合并、计划事件 tap 与尾读、目标两种形态与正文上限、计划卡回退提示。
+  - ✅ **lab 端到端（无头，virtual / 零真实额度）**：`rc3-lab/evidence/report-compat-030.json`，`tier` 字段区分档位。quick（约 2 分钟）：目录可读（`catalogUnavailable=false`）、勾选框双向锁定、切换器在模型座位左侧（`gap=12`）、新建组后 `switcherAppearMs=552` 无需切界面。full：另加默认/进组/离组路由与标题路由、Host 重启。
+  - ⚠️ **手段**：本会话 `bcdp_*` 后端为 none，按 AGENTS 回退条款用 CDP + 无头 Edge，不开可见窗口。lab 脚本新增 `--quick`（默认）/`--full`、工件哈希戳（`--skip-sync` 不重复解包）、每步耗时与总耗时。
+- **已知问题（未修）**：
+  - 计划原文指针依赖本进程的 `session/event` tap：插件装载前就已完成的计划调用，靠冷回退读尾部；若计划调用早于尾部窗口仍定位不到，走正文内嵌。
+  - 目录软注入依赖官方 `remote.models` 服务名；若将来改名，回落仍是 `remote.session.modelCatalog`，两者都不存在时设置卡报目录不可用（不再静默出死控件）。
+  - 桌面 profile 的 `cordis.patch.yml` 每分钟被 `dsh-od-quota` 改写（只读取证，未处理）。
+- **回滚**：删除 `apply` 里的 `ctx.inject(['remote.models'], …)` 与 `catalogRemote ??`；切换器槽位改回 `conversation.input.left`；`mergeSwitchViews` 直接返回宿主视图；`watchPlanCalls` 不安装并恢复 `session_event_search` 指令。四处互相独立。
 ## v0.10.0
 
 - **DSH 0.3.0-rc.1 兼容。** 构建输入钉到 0.3.0-rc.1（overrides 89 条、loader/include 1.2.0、React 19.3.1，移除没有 0.3.0 的 `react-test-renderer` 等 devDep）；子代理运行时 sweep 加护栏并给 legacy 结构替身；loader 连接三处回调返回类型放宽到 `void | Promise<void>`；预设桥接改用 `loader/patch-context` + `loader/entry-init` 按包名枚举 5 个预设；压缩引擎挂载加 30s 超时与诊断（0.3.0 的 `[Service.init]` 注册 `sessionProjections`，不满足时 fiber 永不结算）；模型选择投影改用 thenable 探测；7 个客户端测试迁到 `createRoot` + `act`；模型座位巡检脚本在座位接管被官方删除后改报 `NOT APPLICABLE` 并支持命名别名 owner。

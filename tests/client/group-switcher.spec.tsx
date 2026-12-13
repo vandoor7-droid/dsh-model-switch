@@ -36,6 +36,8 @@ interface MountOptions {
   next?: Selection | undefined
   /** The selection the latest request used; `null` means none ran yet. */
   lastUsed?: Selection | null
+  /** Settings subscription the host provides; omitted models a Host that offers none. */
+  subscribe?: boolean
 }
 
 const mounted: Array<{ container: HTMLDivElement, root: Root }> = []
@@ -57,6 +59,8 @@ async function mount(load: ReturnType<typeof vi.fn>, options: MountOptions = {})
   // The projection is the switcher's selection source; a stub satisfies the hook.
   const useProjection = () => ({ next, lastUsed })
   const loadLocal = vi.fn(() => options.local)
+  const settingsListeners = new Set<() => void>()
+  const subscribe = vi.fn((listener: () => void) => { settingsListeners.add(listener); return () => { settingsListeners.delete(listener) } })
   const container = document.createElement('div')
   document.body.append(container)
   const root = createRoot(container)
@@ -70,12 +74,13 @@ async function mount(load: ReturnType<typeof vi.fn>, options: MountOptions = {})
       switchTo={switchTo as never}
       releaseStale={releaseStale}
       formatWindow={formatWindow}
+      {...(options.subscribe === true ? { subscribe } : {})}
       t={t as never}
     />
   )
   await act(async () => { root.render(element()) })
   const buttons = (): HTMLButtonElement[] => [...container.querySelectorAll<HTMLButtonElement>('button')]
-  return { container, root, element, buttons, switchTo, releaseStale, load, loadLocal }
+  return { container, root, element, buttons, switchTo, releaseStale, load, loadLocal, subscribe, settingsListeners }
 }
 
 /** The switcher trigger is always the first rendered button. */
@@ -235,5 +240,63 @@ describe('GroupSwitcher', () => {
     expect(consumed.releaseStale).not.toHaveBeenCalled()
     const undecided = await mount(load, { next: undefined, lastUsed: null })
     expect(undecided.releaseStale).not.toHaveBeenCalled()
+  })
+
+  it('shows a group saved in the settings card without a remount', async () => {
+    // The Host answer still predates the write, so it lists only the default row;
+    // the settings the card just saved already hold the new group.
+    let hostGroups: unknown[] = [{ id: '', label: 'Default', active: true, blocked: 'already-active' }]
+    const load = vi.fn(async () => view([...hostGroups]))
+    const local = {
+      provider: 'codex',
+      activeId: '',
+      groups: [{ id: '', label: '', active: true }, { id: 'free', label: 'Free', active: false }],
+    }
+    const { container, subscribe, settingsListeners } = await mount(load, { local, subscribe: true })
+    // One row is not a menu, and the merge keeps the local group visible anyway.
+    expect(container.querySelector('button')).not.toBeNull()
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(settingsListeners.size).toBe(1)
+    hostGroups = [{ id: '', label: 'Default', active: true, blocked: 'already-active' }, { id: 'free', label: 'Free', active: false, windowTokens: 960_000 }]
+    await act(async () => { for (const listener of settingsListeners) listener() })
+    // The settings write re-runs the Host read instead of waiting for a remount.
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(container.innerHTML).toContain('Default')
+    expect(subscribe).toHaveBeenCalledOnce()
+  })
+
+  it('drops a local group the settings no longer hold', async () => {
+    const load = vi.fn(async () => view([{ id: '', label: 'Default', active: true, blocked: 'already-active' }]))
+    let local: unknown = { provider: 'codex', activeId: '', groups: [{ id: '', label: '', active: true }, { id: 'free', label: 'Free', active: false }] }
+    const loadLocal = vi.fn(() => local)
+    const settingsListeners = new Set<() => void>()
+    const subscribe = (listener: () => void) => { settingsListeners.add(listener); return () => { settingsListeners.delete(listener) } }
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    mounted.push({ container, root })
+    const element = (): ReactElement => (
+      <GroupSwitcher
+        sessionId={'s1' as never}
+        useProjection={(() => ({ next: { provider: 'codex', model: 'gpt-main' }, lastUsed: { provider: 'codex', model: 'gpt-main' } })) as never}
+        load={load as never}
+        loadLocal={loadLocal as never}
+        switchTo={vi.fn(async () => undefined) as never}
+        releaseStale={vi.fn()}
+        formatWindow={formatWindow}
+        subscribe={subscribe}
+        t={t as never}
+      />
+    )
+    await act(async () => { root.render(element()) })
+    // The menu is where a non-active group is listed; open it before asserting.
+    const trigger = (): HTMLButtonElement => container.querySelector('button') as HTMLButtonElement
+    await act(async () => { trigger().click() })
+    expect(container.innerHTML).toContain('Free')
+    local = { provider: 'codex', activeId: '', groups: [{ id: '', label: '', active: true }] }
+    // The card wrote the deletion: the same subscription the card uses must
+    // rebuild the local view, or the control keeps advertising a dead group.
+    await act(async () => { for (const listener of settingsListeners) listener() })
+    expect(container.innerHTML).not.toContain('Free')
   })
 })

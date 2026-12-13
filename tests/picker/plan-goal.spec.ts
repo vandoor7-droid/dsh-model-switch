@@ -5,7 +5,9 @@ import {
   planDocumentAddress,
   planTitleOf,
   GOAL_OBJECTIVE_LIMIT,
+  PLAN_BODY_FALLBACK_LIMIT,
   PLAN_TITLE_LIMIT,
+  planBodyFor,
   type GoalRef,
   type GoalRemote,
   type GoalRemoteResult,
@@ -288,35 +290,32 @@ describe('setPlanAsGoal', () => {
     expect(objective).not.toContain('两步')
   })
 
-  // The official session-search bundle isolates `sessionQuery` in its own group,
-  // so our resolver cannot see the seq there: the two-step instruction is the
-  // NORMAL path on such a deployment, not a degraded one. It must name both
-  // calls, because "search for it" alone leaves the model without the read.
-  it('names both steps when the Host could not resolve a seq', () => {
+  // The pointer shape is one call. The fallback is deliberately NOT a search
+  // instruction: `session_event_search` isolates behind a service this plugin
+  // cannot see and times out on a large session, so the body rides instead —
+  // bounded, and only when the log really could not name the call.
+  it('embeds the plan body when the Host could not resolve a seq', () => {
     const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, NO_POINTER)
-    expect(objective).toContain('读取完整计划（两步）：')
-    expect(objective).toContain(`session_event_search(session_id="${SESSION}", query="exit_plan_mode")`)
-    expect(objective).toContain('记下它的 seq')
-    expect(objective).toContain(`session_event_read(session_id="${SESSION}", seq=<第 1 步得到的 seq>)`)
-    expect(objective).toContain('读取计划全文')
-    // Still bounded and still bodyless: the round driver re-injects it.
-    expect(objective).not.toContain('# Ship it')
-    expect(objective).not.toContain('1. build')
-    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
+    expect(objective).toContain('下面是本次已批准计划的正文')
+    expect(objective).toContain('# Ship it')
+    expect(objective).toContain('1. build')
+    expect(objective).not.toContain('session_event_search')
+    expect(objective.length).toBeLessThanOrEqual(PLAN_BODY_FALLBACK_LIMIT + 400)
   })
 
-  it('takes the two-step path when a pointer is readable but carries no seq', () => {
+  it('takes the body path when a pointer is readable but carries no seq', () => {
     const objective = goalObjectiveFor(SESSION, DOC_REF, PLAN, { readable: true })
-    expect(objective).toContain('读取完整计划（两步）：')
-    expect(objective).toContain('seq=<第 1 步得到的 seq>')
+    expect(objective).toContain('# Ship it')
+    expect(objective).not.toContain('session_event_read')
   })
 
-  it('stays within the objective budget on the two-step path with a maximal title', () => {
-    const huge = `# ${'x'.repeat(PLAN_TITLE_LIMIT)}`
-    const objective = goalObjectiveFor(SESSION, DOC_REF, huge, NO_POINTER)
-    expect(objective.length).toBeLessThanOrEqual(GOAL_OBJECTIVE_LIMIT)
-    // The read instruction survives intact: no runtime truncation.
-    expect(objective).toContain(`session_event_read(session_id="${SESSION}", seq=<第 1 步得到的 seq>)`)
+  it('clips a plan longer than the body budget and names where the rest lives', () => {
+    const long = 'z'.repeat(PLAN_BODY_FALLBACK_LIMIT * 2)
+    const objective = goalObjectiveFor(SESSION, DOC_REF, long, NO_POINTER)
+    expect(objective).toContain('exit_plan_mode')
+    expect(objective).toContain('plan 参数')
+    expect(objective).toContain('z'.repeat(PLAN_BODY_FALLBACK_LIMIT))
+    expect(objective.length).toBeLessThan(PLAN_BODY_FALLBACK_LIMIT + 1000)
   })
 
   it('stays within the objective budget even with a maximal title', () => {
@@ -328,6 +327,20 @@ describe('setPlanAsGoal', () => {
     // The read instruction must survive intact: clipping it would leave the
     // model without anything it can act on.
     expect(objective).toContain(`session_event_read(session_id="${SESSION}", seq=${POINTER.seq})`)
+  })
+})
+
+describe('planBodyFor', () => {
+  it('carries a short plan whole, trimmed', () => {
+    expect(planBodyFor('  # Ship it\n\n1. build  ')).toBe('# Ship it\n\n1. build')
+  })
+
+  it('clips a long plan to the budget and names where the rest lives', () => {
+    const long = 'q'.repeat(PLAN_BODY_FALLBACK_LIMIT + 250)
+    const body = planBodyFor(long)
+    expect(body.startsWith('q'.repeat(PLAN_BODY_FALLBACK_LIMIT))).toBe(true)
+    expect(body).toContain('exit_plan_mode')
+    expect(body.length).toBeLessThan(PLAN_BODY_FALLBACK_LIMIT + 200)
   })
 })
 

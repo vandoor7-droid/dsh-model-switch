@@ -50,12 +50,16 @@ function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-m
   // The plugin now registers more than one slot, so registrations are collected
   // by name: the settings face is the one these assertions read.
   const registrations: Array<Record<string, unknown>> = []
+  const injections: Array<{ deps: readonly string[]; callback: (scope: never) => unknown }> = []
   const directoryMounts: Array<(scope: unknown) => unknown> = []
   const owned = form<ModelSwitchSettingsView>(ownedValue)
   const providers = form<{ order: string[] }>({ order: ['native-card', 'llm-codex'] })
   const rpc = { call: vi.fn(async () => ({ ok: true as const, value: { revision: 0, capabilities: { centralSubagentRouting: { available: true } } } })) }
   const ctx = {
-    inject: (_deps: string[], callback: (scope: unknown) => unknown) => { directoryMounts.push(callback) },
+    inject: (deps: string[], callback: (scope: unknown) => unknown) => {
+      injections.push({ deps, callback: callback as (scope: never) => unknown })
+      if (deps.includes('providerDirectory')) directoryMounts.push(callback)
+    },
     effect(factory: () => unknown) { factory() },
     locale: { register: vi.fn(() => vi.fn()), bind: vi.fn(() => (key: string) => key) },
     remote,
@@ -67,7 +71,7 @@ function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-m
   }
   apply(ctx as never)
   const registration = registrations.find(item => item['name'] === 'settings.section')
-  return { registration, registrations, ctx, directoryMounts, owned, rpc }
+  return { registration, registrations, ctx, injections, directoryMounts, owned, rpc }
 }
 
 describe('Client ConfigForms surface', () => {
@@ -116,6 +120,35 @@ describe('Client ConfigForms surface', () => {
     for (const dispose of disposers.reverse()) dispose()
   })
 
+  it('reads the catalog through the models namespace once it mounts, and returns to the legacy path when it goes', async () => {
+    // 0.3.0 dropped `session.modelCatalog`: a Host that only publishes the
+    // `models` namespace must still load the directory the group card edits.
+    const models = {
+      models: {
+        catalog: vi.fn(async () => ({
+          ok: true,
+          value: { groups: [{ id: 'live', name: 'Live', models: [] }], failures: [] },
+        })),
+      },
+    }
+    const { registration, injections } = ctxWith(undefined, legacyRemote())
+    const face = (registration!.inject as () => { loadCatalog(): Promise<{ groups: Array<{ id: string }> }> })()
+    // Nothing mounted yet: the reference captured at apply time keeps the read working.
+    expect((await face.loadCatalog()).groups.map(group => group.id)).toEqual(['codex', 'new-native'])
+    const disposers: Array<() => void> = []
+    const soft = injections.find(item => item.deps.includes('remote.models'))
+    expect(soft).toBeDefined()
+    soft!.callback({
+      remote: models,
+      effect: (register: () => () => void) => { disposers.push(register()) },
+    } as never)
+    expect((await face.loadCatalog()).groups.map(group => group.id)).toEqual(['live'])
+    expect(models.models.catalog).toHaveBeenCalledOnce()
+    for (const dispose of disposers.reverse()) dispose()
+    // A namespace that unmounts stops being the read: the captured fallback takes over.
+    expect((await face.loadCatalog()).groups.map(group => group.id)).toEqual(['codex', 'new-native'])
+  })
+
   it('preserves the Client entry dependencies and uses actual Loader entry ids', () => {
     const { ctx } = ctxWith()
     expect(name).toBe('dsh-model-switch-client')
@@ -124,6 +157,23 @@ describe('Client ConfigForms surface', () => {
     expect(inject).toEqual(['slots', 'locale', 'sessions', 'modelDirectories', 'configForms', 'remote', 'remote.session', 'connection'])
     expect(ctx.configForms.get).toHaveBeenCalledWith(MODEL_SWITCH_CONFIG_ID)
     expect(ctx.configForms.get).toHaveBeenCalledWith(PROVIDERS_CONFIG_ID)
+  })
+
+  it('puts the group control immediately left of the model seat and keeps it subscribed', async () => {
+    // `conversation.input.right` renders directly before `conversation.input.model`
+    // in the official composer row; `left` sat in the tools group, far from the
+    // seat that reports the route the group makes.
+    const { registrations, owned } = ctxWith()
+    const switcher = registrations.find(item => item['id'] === 'model-switch-group')
+    expect(switcher).toMatchObject({ name: 'conversation.input.right', order: 100 })
+    const face = (switcher!.inject as () => { subscribe(listener: () => void): () => void })()
+    const listener = vi.fn()
+    const stop = face.subscribe(listener)
+    expect(stop).toBeTypeOf('function')
+    // The settings card writes through the same form, so one write reaches the control.
+    await owned.mutate([{ op: 'set', path: ['configGroupsEnabled'], value: false }])
+    expect(listener).toHaveBeenCalled()
+    stop()
   })
 
   it('exposes no Main-default editing surface on the settings face', () => {

@@ -221,12 +221,24 @@ function PlanReviewState({
   const [blocked, setBlocked] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** Where the Host says this plan was logged; undefined until the lookup answers. */
+  const [planPointer, setPlanPointer] = useState<PlanEventPointer | undefined>(undefined)
   const operationLocked = useRef(false)
 
   useEffect(() => { load() }, [load])
   useEffect(() => {
     if (execution === undefined && snapshot.current !== null) setExecution(snapshot.current)
   }, [execution, snapshot.current])
+  // Resolve the pointer before the click, so the card can say which objective
+  // shape arming this plan will produce instead of reporting it after the fact.
+  useEffect(() => {
+    let alive = true
+    void resolvePlanPointer(planEvent, matched.sessionId).then(
+      pointer => { if (alive) setPlanPointer(pointer) },
+      () => { if (alive) setPlanPointer({ readable: false }) },
+    )
+    return () => { alive = false }
+  }, [planEvent, matched.sessionId])
 
   /**
    * The takeover hides the official panel, so this card drives ui-plan's
@@ -347,8 +359,9 @@ function PlanReviewState({
     if (execution === undefined || !executionAllowed || !available || busy || blocked || goal === undefined) return
     settle(async () => {
       // Where the Host logged this plan: the objective points there instead of
-      // carrying the body, and a failed lookup only downgrades the pointer.
-      const pointer = await resolvePlanPointer(planEvent, matched.sessionId)
+      // carrying the body, and a failed lookup only downgrades the pointer. The
+      // mount-time answer is reused; only a card that never got one asks again.
+      const pointer = planPointer ?? await resolvePlanPointer(planEvent, matched.sessionId)
       const handoff = await setPlanAsGoal(goal, matched.sessionId, review.plan, {
         ...(review.callId === undefined ? {} : { callId: review.callId }),
         requestKey: matched.key,
@@ -493,6 +506,9 @@ function PlanReviewState({
                 {t('plan.approve')}
               </Button>
             </div>
+            {planPointer === undefined || planPointer.readable === true || goal === undefined
+              ? null
+              : <p className={css.feedback} data-plan-goal-body-fallback>{t('plan.goalBodyFallback')}</p>}
           </div>
         </div>
       </section>

@@ -42,7 +42,7 @@ function typeInto(input: HTMLInputElement, value: string): void {
   input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-async function mount(groups: readonly ConfigGroup[] = [DEEP]) {
+async function mount(groups: readonly ConfigGroup[] = [DEEP], catalog: unknown = CATALOG) {
   const onSave = vi.fn(async () => undefined)
   const onToggleEnabled = vi.fn(async () => undefined)
   const container = document.createElement('div')
@@ -53,7 +53,7 @@ async function mount(groups: readonly ConfigGroup[] = [DEEP]) {
     root.render(
       <ConfigGroupsCard
         t={t as never}
-        catalog={CATALOG}
+        catalog={catalog as never}
         groups={groups}
         enabled={true}
         disabled={false}
@@ -88,6 +88,14 @@ async function mount(groups: readonly ConfigGroup[] = [DEEP]) {
     type: async (placeholder: string, value: string): Promise<void> => {
       const input = field(placeholder)
       await act(async () => { typeInto(input, value) })
+    },
+    /** The checkbox of one capability row, found by the row label text. */
+    checkbox: (label: string): HTMLInputElement => {
+      const hit = [...container.querySelectorAll<HTMLLabelElement>('label')]
+        .find(row => (row.textContent ?? '').includes(label))
+        ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      if (hit === undefined || hit === null) throw new Error('checkbox not found: ' + label)
+      return hit
     },
   }
 }
@@ -136,5 +144,33 @@ describe('ConfigGroupsCard', () => {
     const card = await mount()
     await card.click('configGroupsEnabled')
     expect(card.onToggleEnabled).toHaveBeenCalledWith(false)
+  })
+
+  it('seeds a route from the catalog when its checkbox is ticked', async () => {
+    // The reported defect: the checkbox flipped on and straight back off because
+    // the seed came from a catalog the card never had.
+    const card = await mount([{ groupId: 'wide', label: 'Wide', main: undefined, routes: {} }])
+    await card.click('Wide')
+    const box = card.checkbox('compaction')
+    expect(box.disabled).toBe(false)
+    await act(async () => { box.click() })
+    expect(card.checkbox('compaction').checked).toBe(true)
+    await card.click('save')
+    expect(card.onSave).toHaveBeenCalledWith('wide', {
+      groupId: 'wide',
+      label: 'Wide',
+      main: undefined,
+      routes: { compactProvider: 'apigoto', compactModel: 'gpt-6.1-sol' },
+    })
+  })
+
+  it('disables the seed-bearing controls and says why when the catalog is missing', async () => {
+    // A Host whose directory cannot be read leaves nothing to seed a route from;
+    // a live-looking checkbox there is a control that can never succeed.
+    const card = await mount([DEEP], [])
+    await card.click('Deep')
+    expect(card.checkbox('compaction').disabled).toBe(true)
+    expect(card.text()).toContain('catalogUnavailableHint')
+    expect(card.text()).toContain('configGroupsPreview')
   })
 })

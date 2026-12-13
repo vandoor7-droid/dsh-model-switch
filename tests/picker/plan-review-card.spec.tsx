@@ -574,17 +574,19 @@ describe('PlanReviewCard', () => {
     expect(goalButton.disabled).toBe(false)
     await actClick(() => goalButton.click())
 
-    // The objective must NOT carry the plan body: the round driver injects it into
-    // every round, so a body is re-billed per round. This fixture injects no
-    // planEvent lookup, so the objective also falls back to the search
-    // instruction — the pointer the model can still follow.
+    // This fixture injects no planEvent lookup, so the objective cannot point at
+    // the logged call and carries the body instead — a search instruction is not
+    // a fallback, because `session_event_search` times out on a large session.
     expect(goalCreate).toHaveBeenCalledOnce()
     const objective = (goalCreate.mock.calls[0]![1] as { objective: string }).objective
     expect(objective).toContain('持续推进本次会话里已批准的计划直到完成。')
-    expect(objective).toContain('session_event_search')
+    expect(objective).toContain('本次已批准计划的正文')
+    expect(objective).not.toContain('session_event_search')
     // The address survives only as a human-facing cross-reference.
     expect(objective).toContain('dsh-resource://plan-review/session-1/plan-1')
-    expect(objective).not.toContain('# Plan')
+    expect(objective).toContain('# Plan')
+    // The card says so before the click: the body shape re-sends every round.
+    expect(card.container.querySelector('[data-plan-goal-body-fallback]')?.textContent).toBe(zh['plan.goalBodyFallback'])
     expect(goalCreate.mock.calls[0]![0]).toBe('session-1')
     expect(answer).toHaveBeenCalledOnce()
     // The goal is armed first: an approved Plan with no goal would leave the

@@ -220,6 +220,11 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
 
   const head = catalog[0]?.models[0]
   const controlsDisabled = disabled || busy
+  // With no catalog there is nothing to seed a route from: the checkbox would
+  // flip on and straight back off, which reads as a broken control. Disable the
+  // seed-bearing controls and say why instead.
+  const catalogReady = catalog.length > 0
+  const routeDisabled = controlsDisabled || !catalogReady
 
   return <section className={css.group}>
     <h2 className={css.groupLabel}>{t('configGroups')}</h2>
@@ -270,7 +275,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
             <p className={css.hint}>{t('configGroupsMainHint')}</p>
           </div></div>
           <div className={css.formGrid}>
-            <Select label={t('provider')} value={draft.main?.provider ?? ''} disabled={controlsDisabled} empty={t('configGroupsNoMain')}
+            <Select label={t('provider')} value={draft.main?.provider ?? ''} disabled={routeDisabled} empty={t('configGroupsNoMain')}
               choices={deriveRouteChoices(catalog, draft.main === undefined ? undefined : { provider: draft.main.provider }).providers}
               onChange={provider => {
                 if (provider === '') { setMain(undefined); return }
@@ -278,14 +283,14 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
                 const routed = selectRouteModel(catalog, provider, first?.id ?? '')
                 setMain(routed.reasoningEffort === undefined ? { provider, model: routed.model } : { provider, model: routed.model, reasoningEffort: routed.reasoningEffort })
               }} />
-            <Select label={t('model')} value={draft.main?.model ?? ''} disabled={controlsDisabled || draft.main === undefined} empty="—"
+            <Select label={t('model')} value={draft.main?.model ?? ''} disabled={routeDisabled || draft.main === undefined} empty="—"
               choices={deriveRouteChoices(catalog, draft.main === undefined ? undefined : { provider: draft.main.provider, model: draft.main.model }).models}
               onChange={model => {
                 if (draft.main === undefined) return
                 const routed = selectRouteModel(catalog, draft.main.provider, model)
                 setMain(routed.reasoningEffort === undefined ? { provider: draft.main.provider, model } : { provider: draft.main.provider, model, reasoningEffort: routed.reasoningEffort })
               }} />
-            <Select label={t('effort')} value={draft.main?.reasoningEffort ?? ''} disabled={controlsDisabled || draft.main === undefined} empty={t('providerDefault')}
+            <Select label={t('effort')} value={draft.main?.reasoningEffort ?? ''} disabled={routeDisabled || draft.main === undefined} empty={t('providerDefault')}
               choices={draft.main === undefined ? [] : effortsOf(catalog, draft.main.provider, draft.main.model, draft.main.reasoningEffort ?? '')}
               onChange={effort => {
                 if (draft.main === undefined) return
@@ -293,6 +298,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
               }} />
           </div>
           <p className={css.hint}>{t('configGroupsRoutes')}</p>
+          {catalogReady ? null : <p className={cx(css.hint, css.message)}>{t('catalogUnavailableHint')}</p>}
           {ROUTES.map(route => {
             const provider = (draft.routes as Record<string, string | undefined>)[route.provider] ?? ''
             const model = (draft.routes as Record<string, string | undefined>)[route.model] ?? ''
@@ -301,22 +307,22 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
             const on = provider !== '' && model !== ''
             return <div key={route.provider} className={css.formGrid}>
               <label className={css.field}><span className={css.fieldLabel}>{t(route.label)}</span>
-                <input type="checkbox" checked={on} disabled={controlsDisabled} onChange={event => {
+                <input type="checkbox" checked={on} disabled={routeDisabled} title={catalogReady ? undefined : t('catalogUnavailableHint')} onChange={event => {
                   if (!event.target.checked) { setRoute(route.provider, ''); setRoute(route.model, ''); return }
                   const first = head
                   const seedProvider = catalog[0]?.id ?? ''
                   setRoute(route.provider, seedProvider)
                   setRoute(route.model, first?.id ?? '')
                 }} /></label>
-              <Select label={t('provider')} value={provider} disabled={controlsDisabled} empty="—" choices={choices.providers}
+              <Select label={t('provider')} value={provider} disabled={routeDisabled} empty="—" choices={choices.providers}
                 onChange={next => {
                   const first = catalog.find(group => group.id === next)?.models[0]
                   setRoute(route.provider, next)
                   setRoute(route.model, first?.id ?? '')
                 }} />
-              <Select label={t('model')} value={model} disabled={controlsDisabled} empty="—" choices={choices.models}
+              <Select label={t('model')} value={model} disabled={routeDisabled} empty="—" choices={choices.models}
                 onChange={next => { setRoute(route.model, next) }} />
-              {route.effort === undefined ? null : <Select label={t('effort')} value={effort} disabled={controlsDisabled || !on} empty={t('providerDefault')}
+              {route.effort === undefined ? null : <Select label={t('effort')} value={effort} disabled={routeDisabled || !on} empty={t('providerDefault')}
                 choices={effortsOf(catalog, provider, model, effort)} onChange={next => { setRoute(route.effort as RouteField, next) }} />}
             </div>
           })}

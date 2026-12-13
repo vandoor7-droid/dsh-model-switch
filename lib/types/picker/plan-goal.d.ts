@@ -94,6 +94,23 @@ export declare const GOAL_OBJECTIVE_LIMIT = 600;
 /** Longest plan title an objective carries. */
 export declare const PLAN_TITLE_LIMIT = 120;
 /**
+ * Longest plan body an objective carries when the log pointer is unavailable.
+ *
+ * The round driver re-injects the objective every round, so this is a ceiling on
+ * per-round cost, not a reading limit: the truncation note names the argument that
+ * still holds the whole plan, so the model can ask for the rest instead of
+ * summarising a fragment.
+ */
+export declare const PLAN_BODY_FALLBACK_LIMIT = 4000;
+/**
+ * The plan body an unreadable-pointer objective carries.
+ *
+ * @param plan - the reviewed plan markdown.
+ * @returns the whole plan within {@link PLAN_BODY_FALLBACK_LIMIT}, or its head plus
+ * a note naming where the rest still lives.
+ */
+export declare function planBodyFor(plan: string): string;
+/**
  * The plan's title: its first non-blank line with markdown decoration removed.
  *
  * The objective needs a handle a human recognises without carrying the body,

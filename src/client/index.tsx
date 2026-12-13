@@ -59,6 +59,15 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(localeNamespace, { zh, en }), 'dsh-model-switch: localized Settings section')
   const t = ctx.locale.bind(localeNamespace) as ModelSwitchSettingsFace['t']
   const remote = ctx.remote
+  // The catalog read lives on the `models` Remote namespace. That namespace is
+  // its own service and mounts after this plugin does, so a reference captured
+  // here alone cannot reach it on a Host that dropped `session.modelCatalog`:
+  // subscribe softly, and read the fresher reference once it appears.
+  let catalogRemote: unknown
+  ctx.inject(['remote.models'], scope => {
+    catalogRemote = scope.remote
+    scope.effect(() => () => { catalogRemote = undefined })
+  })
   const owned = ctx.configForms.get<ModelSwitchSettingsView>(MODEL_SWITCH_CONFIG_ID)
   // A group route advertises its main model so the official model seat can
   // resolve a session that runs on it; this keeps the route out of the picker
@@ -128,7 +137,7 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       },
       providerRoleOf, loadCatalog: async () => {
       // DSH 0.2.3-alpha.3 moved the catalog to the `models` namespace; one build serves both Hosts.
-      const response = await readCatalog(remote).catch((cause: unknown) => {
+      const response = await readCatalog(catalogRemote ?? remote).catch((cause: unknown) => {
         if (cause instanceof Error && cause.message === CATALOG_UNMOUNTED) throw new Error(t('catalogFailed'), { cause })
         throw cause
       })
@@ -153,13 +162,19 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
   // is being dropped: one write at a time.
   const switching = new Set<string>()
   const releasing = new Set<string>()
-  ctx.slots.inject('conversation.input.left', () => ctx.slots.register({
-    name: 'conversation.input.left',
+  // `conversation.input.right` is the row immediately before the official model
+  // seat, which is where the group control belongs: the seat reports the route a
+  // group makes, so the two read as one control pair.
+  ctx.slots.inject('conversation.input.right', () => ctx.slots.register({
+    name: 'conversation.input.right',
     id: 'model-switch-group',
-    order: 10,
+    order: 100,
     locale: groupNs,
     inject: () => ({
       formatWindow,
+      // A group written by the settings card must reach this control without a
+      // remount: subscribe to the same form the card writes.
+      subscribe: (listener: () => void) => owned.subscribe(listener),
       load: async (sessionId: string, provider: string, signal?: AbortSignal) => {
         if (connectionRpc === undefined) return undefined
         const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'groups', { sessionId, provider }, signal)
