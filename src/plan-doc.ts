@@ -40,7 +40,7 @@ const TOOL_CALL_EVENT = 'tool/call'
  * is on screen), and a whole-log read on a compacted session is the expensive
  * case this module exists to avoid. 4000 events covers a long turn.
  */
-export const TAIL_WINDOW = 4000
+export const TAIL_WINDOW = 8000
 
 /** The slice of a Session this module reads. */
 interface SessionFace {
@@ -228,19 +228,82 @@ export async function resolvePlanEvent(ctx: Context, payload: unknown): Promise<
   if (session === undefined) return { readable: false }
   const total = typeof session.seq === 'number' && Number.isSafeInteger(session.seq) ? session.seq : undefined
   const from = total === undefined ? undefined : Math.max(0, total - TAIL_WINDOW)
-  try {
-    const events = session.readEvents !== undefined
-      ? await session.readEvents(from)
-      : session.snapshotEvents?.(from)
-    const call = newestPlanCall(events)
-    if (call === undefined) return { readable: false }
-    // Remembered, so a second click does not read the log again.
-    planSeqs.set(sessionId, call.seq)
-    const path = persist ? await persistPlan(session, sessionId, call) : undefined
-    return path === undefined ? { readable: true, seq: call.seq } : { readable: true, seq: call.seq, path }
-  } catch {
-    return { readable: false }
+  const wanted = textOf(body?.['callId'])
+  const call = await locatePlanCall(session, from, wanted)
+  if (call === undefined) return { readable: false }
+  // Remembered, so a second click does not read the log again.
+  planSeqs.set(sessionId, call.seq)
+  const path = persist ? await persistPlan(session, sessionId, call) : undefined
+  return path === undefined ? { readable: true, seq: call.seq } : { readable: true, seq: call.seq, path }
+}
+
+/**
+ * Find the plan call in a bounded tail of the log.
+ *
+ * Three fallbacks, each covering a real failure the cold path hits: a log read
+ * that throws (the async reader is the newer API, the snapshot is the older one),
+ * a call whose id the caller already knows (matching it beats "newest wins" when a
+ * session ran plan mode twice), and a tail that simply predates the call, which a
+ * second look at the whole log answers when the session is not huge.
+ * @param session - the owning session.
+ * @param from - first seq of the tail window.
+ * @param callId - the call id the client named, when it named one.
+ * @returns the newest usable plan call, or undefined.
+ */
+async function locatePlanCall(
+  session: SessionFace,
+  from: number | undefined,
+  callId: string,
+): Promise<PlanCall | undefined> {
+  const readWindow = async (start: number | undefined): Promise<readonly unknown[]> => {
+    if (session.readEvents !== undefined) {
+      try {
+        return await session.readEvents(start)
+      } catch {
+        // Fall through to the synchronous snapshot before giving up.
+      }
+    }
+    return session.snapshotEvents?.(start) ?? []
   }
+  try {
+    const events = await readWindow(from)
+    const byId = callId === '' ? undefined : findPlanCallById(events, callId)
+    const call = byId ?? newestPlanCall(events)
+    if (call !== undefined) return call
+    // Nothing in the tail: the call predates the window. Read the whole log once,
+    // which a session short enough to hold it answers cheaply.
+    if (from === undefined || from === 0) return undefined
+    const all = await readWindow(0)
+    return (callId === '' ? undefined : findPlanCallById(all, callId)) ?? newestPlanCall(all)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The plan call whose logged id matches, when the client named one.
+ *
+ * A session that ran plan mode twice has two calls; the card knows which review it
+ * is arming, so its id decides instead of "the newest wins".
+ * @param events - untrusted events.
+ * @param callId - the call id to match.
+ * @returns the matching call, or undefined.
+ */
+export function findPlanCallById(events: unknown, callId: string): PlanCall | undefined {
+  if (!Array.isArray(events)) return undefined
+  for (const item of events) {
+    const record = recordOf(item)
+    if (record === undefined) continue
+    if (textOf(record['type']) !== TOOL_CALL_EVENT) continue
+    const data = recordOf(record['data'])
+    if (textOf(data?.['name']) !== PLAN_TOOL) continue
+    if (textOf(data?.['callId']) !== callId) continue
+    const seq = record['seq']
+    if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) continue
+    const plan = planTextOf(item)
+    return { seq, ...(plan === undefined ? {} : { plan }), callId }
+  }
+  return undefined
 }
 
 /**

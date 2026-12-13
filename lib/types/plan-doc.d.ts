@@ -32,7 +32,7 @@ export declare const PLAN_TOOL = "exit_plan_mode";
  * is on screen), and a whole-log read on a compacted session is the expensive
  * case this module exists to avoid. 4000 events covers a long turn.
  */
-export declare const TAIL_WINDOW = 4000;
+export declare const TAIL_WINDOW = 8000;
 /** One logged plan call: its seq, and the text when the caller already holds it. */
 export interface PlanCall {
     readonly seq: number;
@@ -85,6 +85,16 @@ export declare function watchPlanCalls(ctx: Context): void;
  * @returns the pointer, with the seq only when the read is known to work.
  */
 export declare function resolvePlanEvent(ctx: Context, payload: unknown): Promise<PlanEventPointer>;
+/**
+ * The plan call whose logged id matches, when the client named one.
+ *
+ * A session that ran plan mode twice has two calls; the card knows which review it
+ * is arming, so its id decides instead of "the newest wins".
+ * @param events - untrusted events.
+ * @param callId - the call id to match.
+ * @returns the matching call, or undefined.
+ */
+export declare function findPlanCallById(events: unknown, callId: string): PlanCall | undefined;
 /**
  * Write one plan document from the text the caller already holds.
  *

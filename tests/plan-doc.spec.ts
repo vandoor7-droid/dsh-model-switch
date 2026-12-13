@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { newestPlanCall, newestPlanCallSeq, planTextOf, resolvePlanEvent, watchPlanCalls, writePlanFromClient, PLAN_TOOL, TAIL_WINDOW } from '../src/plan-doc.ts'
+import { findPlanCallById, newestPlanCall, newestPlanCallSeq, planTextOf, resolvePlanEvent, watchPlanCalls, writePlanFromClient, PLAN_TOOL, TAIL_WINDOW } from '../src/plan-doc.ts'
 import { PLAN_DOCUMENT_LIMIT } from '../src/plan-file.ts'
 
 /** The minimum context this module reads: an optional sessions service and the event bus. */
@@ -221,5 +221,52 @@ describe('writePlanFromClient', () => {
     const huge = "x".repeat(PLAN_DOCUMENT_LIMIT + 1)
     await expect(writePlanFromClient(ctxWith({ get: () => ({ header: { cwd: root } }) }) as never, { sessionId: 'w', plan: huge })).resolves.toEqual({ reason: 'plan-too-long' })
     expect(existsSync(join(root, '.dsh'))).toBe(false)
+  })
+})
+
+describe('locating a plan call in the log', () => {
+  it('prefers the call id the card named over the newest call', async () => {
+    const root = scratchWorkspace()
+    const older = planCall(20, PLAN_TOOL, '# Older')
+    const newer = planCall(30, PLAN_TOOL, '# Newer')
+    // A session that ran plan mode twice: the card is arming the older review.
+    const session = { seq: 40, header: { cwd: root }, readEvents: vi.fn(async () => [older, newer]) }
+    const result = await resolvePlanEvent(ctxWith({ get: () => session }) as never, { sessionId: 'by-id', callId: older.data.callId })
+    expect(result).toEqual({ readable: true, seq: 20 })
+  })
+
+  it('falls back to the synchronous snapshot when the async read throws', async () => {
+    const root = scratchWorkspace()
+    const session = {
+      seq: 50,
+      header: { cwd: root },
+      readEvents: vi.fn(async () => { throw new Error('log storage unavailable') }),
+      snapshotEvents: vi.fn(() => [planCall(48, PLAN_TOOL, '# Snapshot')]),
+    }
+    const result = await resolvePlanEvent(ctxWith({ get: () => session }) as never, { sessionId: 'fallback' })
+    expect(result).toEqual({ readable: true, seq: 48 })
+    expect(session.snapshotEvents).toHaveBeenCalled()
+  })
+
+  it('reads the whole log once when the call predates the tail window', async () => {
+    const root = scratchWorkspace()
+    const calls: Array<number | undefined> = []
+    const session = {
+      seq: 20_000,
+      header: { cwd: root },
+      readEvents: vi.fn(async (from?: number) => {
+        calls.push(from)
+        // The tail holds nothing; the whole log holds the plan call.
+        return from === 0 ? [planCall(12, PLAN_TOOL, '# Old')] : []
+      }),
+    }
+    const result = await resolvePlanEvent(ctxWith({ get: () => session }) as never, { sessionId: 'old-call' })
+    expect(result).toEqual({ readable: true, seq: 12 })
+    expect(calls).toEqual([20_000 - TAIL_WINDOW, 0])
+  })
+
+  it('answers unreadable when neither window holds a plan call', async () => {
+    const session = { seq: 100, header: { cwd: scratchWorkspace() }, readEvents: vi.fn(async () => []) }
+    await expect(resolvePlanEvent(ctxWith({ get: () => session }) as never, { sessionId: 'none' })).resolves.toEqual({ readable: false })
   })
 })
