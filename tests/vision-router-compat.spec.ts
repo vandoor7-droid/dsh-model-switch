@@ -206,4 +206,26 @@ describe('adapter writes', () => {
     await vi.waitFor(() => expect(visionRouterCompatStatus.routeSkipped).toBe('rejected'))
     expect(visionRouterCompatStatus.installed).toBe(false)
   })
+
+  it('keeps the loader/patch-context waterfall running in both dispatch shapes', () => {
+    const listeners = new Map<string, (...args: unknown[]) => unknown>()
+    const entry = { options: { id: 'vision-router', name: 'dsh-vision-router', config: { providers: [...userChain] } } }
+    const ctx = {
+      get: (name: string): unknown => (name === 'configEditor' ? { entries: () => [entry], edit: vi.fn() } : undefined),
+      logger: { info: vi.fn(), warn: vi.fn() },
+      on: (event: string, listener: (...args: unknown[]) => unknown) => {
+        listeners.set(event, listener)
+        return () => { listeners.delete(event) }
+      },
+    }
+    installVisionRouterCompat(ctx as never, () => ({ provider: 'apigoto', model: 'mimo-v2.6-flash' }))
+    const listener = listeners.get('loader/patch-context')
+    expect(listener).toBeTypeOf('function')
+    const next = vi.fn(() => 'continued')
+    // Loaders 1.1+ pass `(entry, next)` and leave `this` unset.
+    expect(listener!(entry, next)).toBe('continued')
+    // Older loaders bind the entry to `this` and pass only `next`.
+    expect(listener!.call(entry, next)).toBe('continued')
+    expect(next).toHaveBeenCalledTimes(2)
+  })
 })

@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import {
   deploymentRoute,
   groupRoute,
+  modelSelectionStateOf,
+  prepareModelSelectionProjection,
   sessionGroupOf,
   resolveCapabilityRoute,
   sessionProviderOf,
@@ -274,5 +276,84 @@ describe('sessionGroupOf', () => {
     const settings = { providerGroups: groups, sessionGroupState: { 'session-a': { groupId: 'deleted' } } }
     expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
     expect(sessionGroupOf(settings, 'ms-deleted', 'session-a')).toBeUndefined()
+  })
+})
+
+/**
+ * Durable model-selection reads since DSH 0.2.1-rc.2 / 0.3.0.
+ *
+ * The registry-level stateOf(session, key) is deprecated (it warns and returns
+ * nothing once no plugin holds the key); an awaited registration yields a handle
+ * that keeps reading the same fold. Every read here is synchronous, so the
+ * handle is retained in the background and the deprecated face covers the gap.
+ */
+describe('modelSelection projection handle', () => {
+  const session = {} as Session
+
+  function ctxWith(registry: unknown): Context {
+    return { get: (name: string) => name === 'sessionProjections' ? registry : undefined } as unknown as Context
+  }
+
+  it('registers the owner definition once and reads through the retained handle', async () => {
+    const state = { lastUsed: { provider: 'codex' }, pending: { provider: 'grok' } }
+    const definitions: unknown[] = []
+    let legacy = 0
+    const registry = {
+      register: (definition: unknown) => {
+        definitions.push(definition)
+        return Promise.resolve({ stateOf: () => state })
+      },
+      stateOf: () => { legacy += 1; return { lastUsed: { provider: 'legacy' }, pending: null } },
+    }
+    const ctx = ctxWith(registry)
+    // Before the handle settles, the deprecated read answers.
+    expect(modelSelectionStateOf(ctx, session)).toEqual({ lastUsed: { provider: 'legacy' }, pending: null })
+    expect(await prepareModelSelectionProjection(ctx)).toBe(true)
+    expect(modelSelectionStateOf(ctx, session)).toEqual(state)
+    expect(sessionProviderOf(ctx, fakeSession({}))).toBe('grok')
+    expect(legacy).toBe(1)
+    expect(definitions).toHaveLength(1)
+    // The registered definition is the owner's own fold, not a local copy.
+    expect((definitions[0] as { key: string }).key).toBe('modelSelection')
+    expect((definitions[0] as { stateVersion: number }).stateVersion).toBe(3)
+  })
+
+  it('keeps the deprecated read on a registry without the handle API', async () => {
+    let legacy = 0
+    const registry = { stateOf: () => { legacy += 1; return { lastUsed: { provider: 'deepseek' }, pending: null } } }
+    const ctx = ctxWith(registry)
+    expect(await prepareModelSelectionProjection(ctx)).toBe(false)
+    expect(modelSelectionStateOf(ctx, session)).toEqual({ lastUsed: { provider: 'deepseek' }, pending: null })
+    expect(legacy).toBe(1)
+  })
+
+  it('leaves an old disposer-shaped registration alone', async () => {
+    const disposer = vi.fn()
+    const registry = {
+      register: () => disposer,
+      stateOf: () => ({ lastUsed: { provider: 'legacy' }, pending: null }),
+    }
+    const ctx = ctxWith(registry)
+    expect(await prepareModelSelectionProjection(ctx)).toBe(false)
+    expect(disposer).not.toHaveBeenCalled()
+    expect(modelSelectionStateOf(ctx, session)).toEqual({ lastUsed: { provider: 'legacy' }, pending: null })
+  })
+
+  it('keeps the deprecated read when registration rejects', async () => {
+    const registry = {
+      register: () => Promise.reject(new Error('no state store')),
+      stateOf: () => ({ lastUsed: { provider: 'legacy' }, pending: null }),
+    }
+    const ctx = ctxWith(registry)
+    expect(await prepareModelSelectionProjection(ctx)).toBe(false)
+    expect(modelSelectionStateOf(ctx, session)).toEqual({ lastUsed: { provider: 'legacy' }, pending: null })
+  })
+
+  it('reads a stopped unit as absent instead of failing the request', async () => {
+    const registry = { register: () => Promise.resolve({ stateOf: () => { throw new Error('stopped at seq 4') } }) }
+    const ctx = ctxWith(registry)
+    expect(await prepareModelSelectionProjection(ctx)).toBe(true)
+    expect(modelSelectionStateOf(ctx, session)).toBeUndefined()
+    expect(sessionProviderOf(ctx, fakeSession({ context: 'grok' }))).toBe('grok')
   })
 })

@@ -1,19 +1,22 @@
 // @vitest-environment happy-dom
 
-import React, { useState } from 'react'
-import { act, create } from 'react-test-renderer'
-import { describe, expect, it, vi } from 'vitest'
+/**
+ * Plan transaction lock at both layers of the picker: the real two-pane UI
+ * path through a stateful harness, and the lock/role/overlay rules that gate
+ * a selection. Migrated from react-test-renderer to a real DOM root; the
+ * original behavior assertions are unchanged. The portaled menu placement
+ * assertions live in composer-picker-portal.spec.tsx.
+ */
 
-// react-test-renderer cannot commit a real portal container (happy-dom's live
-// `children` collection is not its internal array), so the portal stays a
-// pass-through here: menu assertions run on the React tree. The real portal
-// and its DOM placement are covered by composer-picker-portal.spec.tsx.
-vi.mock('react-dom', () => ({ createPortal: (node: React.ReactNode) => node }))
+import { act, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactElement, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => {
   const Icon = () => <span />
   return {
-    Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props}>{children}</button>,
-    Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+    Button: ({ children, ...props }: ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props}>{children}</button>,
+    Input: (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
     Toast: () => null,
     IconCheckOutlineRegular: Icon, IconChevronDownOutlineRegular: Icon, IconChevronLeftOutlineRegular: Icon,
     IconChevronRightOutlineRegular: Icon, IconCloseOutlineRegular: Icon, IconSearchOutlineRegular: Icon, IconWarningOutlineRegular: Icon,
@@ -23,6 +26,8 @@ vi.mock('../../src/client/picker/popup-dismissal.ts', () => ({ installPickerDism
 
 import { ComposerPicker } from '../../src/client/picker/ComposerPicker.tsx'
 
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
 const snapshot = { current: null, routable: null, groups: [], failures: [], status: 'ready', error: null }
 function props(locked: boolean) {
   return {
@@ -31,6 +36,51 @@ function props(locked: boolean) {
     draft: { provider: 'codex', model: 'gpt' }, onDraftChange: vi.fn(),
     t: (key: string) => key, embedded: true,
   }
+}
+
+const mounted: Array<{ container: HTMLDivElement, root: Root }> = []
+
+afterEach(async () => {
+  for (const entry of mounted.splice(0)) {
+    await act(async () => { entry.root.unmount() })
+    entry.container.remove()
+  }
+  document.body.replaceChildren()
+})
+
+async function mount(element: ReactElement): Promise<HTMLDivElement> {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  mounted.push({ container, root })
+  await act(async () => { root.render(element) })
+  return container
+}
+
+async function update(container: HTMLDivElement, element: ReactElement): Promise<void> {
+  const entry = mounted.find(item => item.container === container)
+  if (entry === undefined) throw new Error('unknown container')
+  await act(async () => { entry.root.render(element) })
+}
+
+/** The picker trigger of one mounted picker. */
+function trigger(container: HTMLElement): HTMLButtonElement {
+  const element = container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')
+  if (element === null) throw new Error('picker trigger is not rendered')
+  return element
+}
+
+/** Menu rows live in the portal root, outside the picker container. */
+function menuItems(): HTMLButtonElement[] {
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
+}
+
+function radios(): HTMLButtonElement[] {
+  return [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+}
+
+function rowWithSpan(rows: readonly HTMLButtonElement[], label: string): HTMLButtonElement | undefined {
+  return rows.find(row => [...row.querySelectorAll('span')].some(span => span.textContent === label))
 }
 
 function CombinedVariantHarness({ selected }: { selected: (model: string) => void }) {
@@ -72,24 +122,19 @@ function CombinedVariantHarness({ selected }: { selected: (model: string) => voi
 describe('ComposerPicker Plan transaction lock', () => {
   it('selects 1M and Fast together through the real two-pane UI path', async () => {
     const selected = vi.fn()
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<CombinedVariantHarness selected={selected} />) })
+    const container = await mount(<CombinedVariantHarness selected={selected} />)
     const clickMenuItem = async (label: string) => {
-      const row = picker.root.findAllByProps({ role: 'menuitem' }).find(item =>
-        item.findAllByType('span').some(span => span.children.includes(label)),
-      )
+      const row = rowWithSpan(menuItems(), label)
       expect(row).toBeDefined()
-      await act(async () => { row!.props.onClick() })
+      await act(async () => { row!.click() })
     }
     const clickRadio = async (label: string) => {
-      const row = picker.root.findAllByProps({ role: 'menuitemradio' }).find(item =>
-        item.findAllByType('span').some(span => span.children.includes(label)),
-      )
+      const row = rowWithSpan(radios(), label)
       expect(row).toBeDefined()
-      await act(async () => { row!.props.onClick() })
+      await act(async () => { row!.click() })
     }
 
-    await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
+    await act(async () => { trigger(container).click() })
     await clickMenuItem('menu.context')
     await clickRadio('1M')
     await clickMenuItem('menu.fast')
@@ -97,26 +142,24 @@ describe('ComposerPicker Plan transaction lock', () => {
 
     expect(selected).toHaveBeenLastCalledWith('gpt-5.6-sol-1m-fast')
   })
+
   it('keeps a routable current model visible when its catalog row is absent', async () => {
     const current = { provider: 'legacy', model: 'retained-route' }
     const retained = { ...snapshot, current, routable: true }
-    let picker!: ReturnType<typeof create>
-    await act(async () => {
-      picker = create(<ComposerPicker {...{
-        locked: false,
-        available: true,
-        directory: {
-          snapshot: retained,
-          getDirectorySnapshot: () => retained,
-          load: vi.fn(),
-          select: vi.fn(async () => ({ committed: true })),
-        },
-        t: (key: string, params?: Record<string, string>) => params?.model ?? key,
-      } as never} />)
-    })
-    const trigger = picker.root.findByProps({ 'aria-haspopup': 'menu' })
-    expect(trigger.props.title).toBe('retained-route')
-    expect(trigger.props['aria-label']).toBe('retained-route')
+    const container = await mount(<ComposerPicker {...{
+      locked: false,
+      available: true,
+      directory: {
+        snapshot: retained,
+        getDirectorySnapshot: () => retained,
+        load: vi.fn(),
+        select: vi.fn(async () => ({ committed: true })),
+      },
+      t: (key: string, params?: Record<string, string>) => params?.model ?? key,
+    } as never} />)
+    const pickerTrigger = trigger(container)
+    expect(pickerTrigger.title).toBe('retained-route')
+    expect(pickerTrigger.getAttribute('aria-label')).toBe('retained-route')
   })
 
   it('shows a Host-accepted selection while the directory projection catches up', async () => {
@@ -149,36 +192,27 @@ describe('ComposerPicker Plan transaction lock', () => {
       t: (key: string, params?: Record<string, string>) => params?.model ?? key,
       tone: 'capsule' as const,
     }
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...pickerProps as never} />) })
-    await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
-    const modelPane = picker.root.findAllByProps({ role: 'menuitem' }).find(item =>
-      item.findAllByType('span').some(span => span.children.includes('menu.model')),
-    )
-    await act(async () => { modelPane!.props.onClick() })
-    const newModel = picker.root.findAllByProps({ role: 'menuitemradio' }).find(item =>
-      item.findAllByType('span').some(span => span.children.includes('New Model')),
-    )
-    await act(async () => { newModel!.props.onClick() })
+    const container = await mount(<ComposerPicker {...pickerProps as never} />)
+    await act(async () => { trigger(container).click() })
+    const modelPane = rowWithSpan(menuItems(), 'menu.model')
+    await act(async () => { modelPane!.click() })
+    const newModel = rowWithSpan(radios(), 'New Model')
+    await act(async () => { newModel!.click() })
 
     expect(select).toHaveBeenCalledWith({ provider: 'codex', model: 'new-model' })
-    expect(picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.title).toBe('New Model')
+    expect(trigger(container).title).toBe('New Model')
 
     const projectedSnapshot = { ...delayedSnapshot, current: { provider: 'codex', model: 'new-model' } }
-    await act(async () => {
-      picker.update(<ComposerPicker {...{
-        ...pickerProps,
-        directory: {
-          ...pickerProps.directory,
-          snapshot: projectedSnapshot,
-          getDirectorySnapshot: () => projectedSnapshot,
-        },
-      } as never} />)
-    })
-    await act(async () => {
-      picker.update(<ComposerPicker {...pickerProps as never} />)
-    })
-    expect(picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.title).toBe('Old Model')
+    await update(container, <ComposerPicker {...{
+      ...pickerProps,
+      directory: {
+        ...pickerProps.directory,
+        snapshot: projectedSnapshot,
+        getDirectorySnapshot: () => projectedSnapshot,
+      },
+    } as never} />)
+    await update(container, <ComposerPicker {...pickerProps as never} />)
+    expect(trigger(container).title).toBe('Old Model')
   })
 
   it('drops a Host-accepted overlay when the picker locks', async () => {
@@ -186,10 +220,14 @@ describe('ComposerPicker Plan transaction lock', () => {
     const delayedSnapshot = {
       current: oldSelection,
       routable: true,
-      groups: [{ id: 'codex', name: 'Codex', models: [
-        { id: 'old-model', name: 'Old Model' },
-        { id: 'new-model', name: 'New Model' },
-      ] }],
+      groups: [{
+        id: 'codex',
+        name: 'Codex',
+        models: [
+          { id: 'old-model', name: 'Old Model' },
+          { id: 'new-model', name: 'New Model' },
+        ],
+      }],
       failures: [],
       status: 'ready' as const,
       error: null,
@@ -206,42 +244,32 @@ describe('ComposerPicker Plan transaction lock', () => {
       t: (key: string, params?: Record<string, string>) => params?.model ?? key,
       tone: 'capsule' as const,
     }
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...pickerProps as never} />) })
-    await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
-    const modelPane = picker.root.findAllByProps({ role: 'menuitem' }).find(item =>
-      item.findAllByType('span').some(span => span.children.includes('menu.model')),
-    )
-    await act(async () => { modelPane!.props.onClick() })
-    const newModel = picker.root.findAllByProps({ role: 'menuitemradio' }).find(item =>
-      item.findAllByType('span').some(span => span.children.includes('New Model')),
-    )
-    await act(async () => { newModel!.props.onClick() })
-    expect(picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.title).toBe('New Model')
-    await act(async () => {
-      picker.update(<ComposerPicker {...{ ...pickerProps, locked: true } as never} />)
-    })
-    expect(picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.title).toBe('Old Model')
+    const container = await mount(<ComposerPicker {...pickerProps as never} />)
+    await act(async () => { trigger(container).click() })
+    const modelPane = rowWithSpan(menuItems(), 'menu.model')
+    await act(async () => { modelPane!.click() })
+    const newModel = rowWithSpan(radios(), 'New Model')
+    await act(async () => { newModel!.click() })
+    expect(trigger(container).title).toBe('New Model')
+    await update(container, <ComposerPicker {...{ ...pickerProps, locked: true } as never} />)
+    expect(trigger(container).title).toBe('Old Model')
   })
 
   it('opens exactly once from a mobile pointerdown plus click activation', async () => {
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props(false) as never} />) })
-    const trigger = picker.root.findByProps({ 'aria-haspopup': 'menu' })
-    const pointerEvent = { preventDefault: vi.fn(), stopPropagation: vi.fn() }
-    await act(async () => { trigger.props.onPointerDown(pointerEvent) })
-    expect(picker.root.findAllByProps({ role: 'menu' })).toHaveLength(0)
-    await act(async () => { trigger.props.onClick({ stopPropagation: vi.fn() }) })
-    expect(picker.root.findAllByProps({ role: 'menu' })).toHaveLength(1)
+    const container = await mount(<ComposerPicker {...props(false) as never} />)
+    const pickerTrigger = trigger(container)
+    await act(async () => { pickerTrigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })) })
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(0)
+    await act(async () => { pickerTrigger.click() })
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
   })
 
   it('closes the open menu when a lock arrives mid-review', async () => {
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props(false) as never} />) })
-    await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
-    expect(picker.root.findAllByProps({ role: 'menu' })).toHaveLength(1)
-    await act(async () => { picker.update(<ComposerPicker {...props(true) as never} />) })
-    expect(picker.root.findAllByProps({ role: 'menu' })).toHaveLength(0)
+    const container = await mount(<ComposerPicker {...props(false) as never} />)
+    await act(async () => { trigger(container).click() })
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
+    await update(container, <ComposerPicker {...props(true) as never} />)
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(0)
   })
 
   it('disables other provider rows while keeping Antigravity rows selectable', async () => {
@@ -254,26 +282,22 @@ describe('ComposerPicker Plan transaction lock', () => {
       ],
     }
     const onDraftChange = vi.fn()
-    let picker!: ReturnType<typeof create>
-    await act(async () => {
-      picker = create(<ComposerPicker {...{
-        locked: false,
-        providerLock: 'antigravity',
-        available: true,
-        directory: { snapshot: lockedSnapshot, getDirectorySnapshot: () => lockedSnapshot, load: vi.fn(), select: vi.fn() },
-        draft: current,
-        onDraftChange,
-        t: (key: string) => key,
-        embedded: true,
-      } as never} />)
-    })
-    await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
-    const rows = picker.root.findAllByProps({ role: 'menuitemradio' })
-    const row = (label: string) => rows.find(item => item.findAllByType('span').some(span => span.children.includes(label)))!
+    const container = await mount(<ComposerPicker {...{
+      locked: false,
+      providerLock: 'antigravity',
+      available: true,
+      directory: { snapshot: lockedSnapshot, getDirectorySnapshot: () => lockedSnapshot, load: vi.fn(), select: vi.fn() },
+      draft: current,
+      onDraftChange,
+      t: (key: string) => key,
+      embedded: true,
+    } as never} />)
+    await act(async () => { trigger(container).click() })
+    const row = (label: string) => rowWithSpan(radios(), label)!
 
-    expect(row('Gemini').props.disabled).toBe(false)
-    expect(row('GPT').props.disabled).toBe(true)
-    await act(async () => { row('GPT').props.onClick() })
+    expect(row('Gemini').disabled).toBe(false)
+    expect(row('GPT').disabled).toBe(true)
+    await act(async () => { row('GPT').click() })
     expect(onDraftChange).not.toHaveBeenCalled()
   })
 
@@ -288,42 +312,38 @@ describe('ComposerPicker Plan transaction lock', () => {
     }
     const onDraftChange = vi.fn()
     const roleOf = (key: string) => key === 'antigravity' ? 'agent' : 'llm'
-    let picker!: ReturnType<typeof create>
-    await act(async () => {
-      picker = create(<ComposerPicker {...{
-        locked: false,
-        agentLocked: true,
-        available: true,
-        roleOf,
-        directory: { snapshot, getDirectorySnapshot: () => snapshot, load: vi.fn(), select: vi.fn() },
-        draft: current,
-        onDraftChange,
-        t: (key: string) => key,
-        embedded: true,
-      } as never} />)
-    })
-    await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
-    const rows = picker.root.findAllByProps({ role: 'menuitemradio' })
-    const row = (label: string) => rows.find(item => item.findAllByType('span').some(span => span.children.includes(label)))!
-    expect(row('GPT').props.disabled).toBe(false)
-    expect(row('Gemini').props.disabled).toBe(true)
-    await act(async () => { row('Gemini').props.onClick() })
+    const container = await mount(<ComposerPicker {...{
+      locked: false,
+      agentLocked: true,
+      available: true,
+      roleOf,
+      directory: { snapshot, getDirectorySnapshot: () => snapshot, load: vi.fn(), select: vi.fn() },
+      draft: current,
+      onDraftChange,
+      t: (key: string) => key,
+      embedded: true,
+    } as never} />)
+    await act(async () => { trigger(container).click() })
+    const row = (label: string) => rowWithSpan(radios(), label)!
+    expect(row('GPT').disabled).toBe(false)
+    expect(row('Gemini').disabled).toBe(true)
+    await act(async () => { row('Gemini').click() })
     expect(onDraftChange).not.toHaveBeenCalled()
   })
 
   it('ignores a detail-zero mobile fallback reopen after one close gesture', async () => {
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props(false) as never} />) })
-    const event = () => ({ detail: 1, stopPropagation: vi.fn() })
-    let trigger = picker.root.findByProps({ 'aria-haspopup': 'menu' })
-    await act(async () => { trigger.props.onPointerDown(event()); trigger.props.onClick(event()) })
-    expect(picker.root.findAllByProps({ role: 'menu' })).toHaveLength(1)
+    const container = await mount(<ComposerPicker {...props(false) as never} />)
+    const pointer = () => new PointerEvent('pointerdown', { bubbles: true })
+    const press = (detail: number) => new MouseEvent('click', { bubbles: true, cancelable: true, detail })
+    let pickerTrigger = trigger(container)
+    await act(async () => { pickerTrigger.dispatchEvent(pointer()); pickerTrigger.dispatchEvent(press(1)) })
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(1)
 
-    trigger = picker.root.findByProps({ 'aria-haspopup': 'menu' })
-    await act(async () => { trigger.props.onPointerDown(event()); trigger.props.onClick(event()) })
-    trigger = picker.root.findByProps({ 'aria-haspopup': 'menu' })
-    await act(async () => { trigger.props.onClick({ detail: 0, stopPropagation: vi.fn() }) })
-    expect(picker.root.findAllByProps({ role: 'menu' })).toHaveLength(0)
+    pickerTrigger = trigger(container)
+    await act(async () => { pickerTrigger.dispatchEvent(pointer()); pickerTrigger.dispatchEvent(press(1)) })
+    pickerTrigger = trigger(container)
+    await act(async () => { pickerTrigger.dispatchEvent(press(0)) })
+    expect(document.querySelectorAll('[role="menu"]')).toHaveLength(0)
   })
 
   // The mobile safe-area and 320px preferred-width placement assertions moved
@@ -331,12 +351,9 @@ describe('ComposerPicker Plan transaction lock', () => {
   // imperative viewport write instead of a style prop).
 
   it('opens the Model/Effort root pane on a capsule trigger', async () => {
-    let picker!: ReturnType<typeof create>
-    await act(async () => {
-      picker = create(<ComposerPicker {...{ ...props(false), tone: 'capsule' } as never} />)
-    })
-    await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
-    const labels = picker.root.findAllByType('span').flatMap(node => node.children)
+    const container = await mount(<ComposerPicker {...{ ...props(false), tone: 'capsule' } as never} />)
+    await act(async () => { trigger(container).click() })
+    const labels = [...document.querySelectorAll('span')].map(node => node.textContent)
     expect(labels).toContain('menu.model')
     expect(labels).not.toContain('menu.search')
   })
@@ -373,16 +390,12 @@ function liveVariantPicker(options: {
   }
 }
 
-async function openRadio(picker: ReturnType<typeof create>, menu: string, label: string) {
-  await act(async () => { picker.root.findByProps({ 'aria-haspopup': 'menu' }).props.onClick() })
-  const item = picker.root.findAllByProps({ role: 'menuitem' }).find(row =>
-    row.findAllByType('span').some(span => span.children.includes(menu)),
-  )
+async function openRadio(container: HTMLElement, menu: string, label: string): Promise<HTMLButtonElement> {
+  await act(async () => { trigger(container).click() })
+  const item = rowWithSpan(menuItems(), menu)
   expect(item).toBeDefined()
-  await act(async () => { item!.props.onClick() })
-  const radio = picker.root.findAllByProps({ role: 'menuitemradio' }).find(row =>
-    row.findAllByType('span').some(span => span.children.includes(label)),
-  )
+  await act(async () => { item!.click() })
+  const radio = rowWithSpan(radios(), label)
   expect(radio).toBeDefined()
   return radio!
 }
@@ -404,11 +417,10 @@ describe('ComposerPicker Fast/Context after a turn', () => {
       agentLocked: true,
       role: 'agent',
     })
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props as never} />) })
-    const off = await openRadio(picker, 'menu.fast', 'fast.off')
-    expect(off.props.disabled).toBe(false)
-    await act(async () => { off.props.onClick() })
+    const container = await mount(<ComposerPicker {...props as never} />)
+    const off = await openRadio(container, 'menu.fast', 'fast.off')
+    expect(off.disabled).toBe(false)
+    await act(async () => { off.click() })
     expect(select).toHaveBeenCalledWith({ provider: 'cursor-agent', model: 'composer-2.5' })
   })
 
@@ -420,11 +432,10 @@ describe('ComposerPicker Fast/Context after a turn', () => {
       agentLocked: true,
       role: 'agent',
     })
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props as never} />) })
-    const max = await openRadio(picker, 'menu.context', '1M')
-    expect(max.props.disabled).toBe(false)
-    await act(async () => { max.props.onClick() })
+    const container = await mount(<ComposerPicker {...props as never} />)
+    const max = await openRadio(container, 'menu.context', '1M')
+    expect(max.disabled).toBe(false)
+    await act(async () => { max.click() })
     expect(select).toHaveBeenCalledWith({ provider: 'cursor-agent', model: 'composer-2.5-1m' })
   })
 
@@ -438,11 +449,10 @@ describe('ComposerPicker Fast/Context after a turn', () => {
       ],
       agentLocked: true,
     })
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props as never} />) })
-    const off = await openRadio(picker, 'menu.fast', 'fast.off')
-    expect(off.props.disabled).toBe(false)
-    await act(async () => { off.props.onClick() })
+    const container = await mount(<ComposerPicker {...props as never} />)
+    const off = await openRadio(container, 'menu.fast', 'fast.off')
+    expect(off.disabled).toBe(false)
+    await act(async () => { off.click() })
     expect(select).toHaveBeenCalledWith({ provider: 'codex', model: 'gpt-5.6-sol' })
   })
 
@@ -456,12 +466,11 @@ describe('ComposerPicker Fast/Context after a turn', () => {
         { id: 'gpt-5.6-sol-1m-fast', name: 'GPT-5.6 Sol 1M Fast' },
       ],
     })
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props as never} />) })
-    const off = await openRadio(picker, 'menu.fast', 'fast.off')
-    expect(off.props.disabled).toBe(true)
-    expect(off.props.title).toBe('choice.unavailable')
-    await act(async () => { off.props.onClick() })
+    const container = await mount(<ComposerPicker {...props as never} />)
+    const off = await openRadio(container, 'menu.fast', 'fast.off')
+    expect(off.disabled).toBe(true)
+    expect(off.title).toBe('choice.unavailable')
+    await act(async () => { off.click() })
     expect(select).not.toHaveBeenCalled()
   })
 
@@ -475,12 +484,11 @@ describe('ComposerPicker Fast/Context after a turn', () => {
         { id: 'gpt-5.6-sol-1m-fast', name: 'GPT-5.6 Sol 1M Fast' },
       ],
     })
-    let picker!: ReturnType<typeof create>
-    await act(async () => { picker = create(<ComposerPicker {...props as never} />) })
-    const max = await openRadio(picker, 'menu.context', '1M')
-    expect(max.props.disabled).toBe(true)
-    expect(max.props.title).toBe('choice.unavailable')
-    await act(async () => { max.props.onClick() })
+    const container = await mount(<ComposerPicker {...props as never} />)
+    const max = await openRadio(container, 'menu.context', '1M')
+    expect(max.disabled).toBe(true)
+    expect(max.title).toBe('choice.unavailable')
+    await act(async () => { max.click() })
     expect(select).not.toHaveBeenCalled()
   })
 })

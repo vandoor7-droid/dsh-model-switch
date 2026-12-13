@@ -300,4 +300,26 @@ describe('adapter push order', () => {
     expect(shared.pushed[0]).toMatchObject({ distillProvider: 'xiaomi-token-plan-cn', distillModel: 'mimo-v2-pro' })
     expect(primeMemoryCompatStatus.route).toBe('xiaomi-token-plan-cn/mimo-v2-pro')
   })
+
+  it('keeps the loader/patch-context waterfall running in both dispatch shapes', () => {
+    const listeners = new Map<string, (...args: unknown[]) => unknown>()
+    const ctx = {
+      get: (): undefined => undefined,
+      logger: { info: vi.fn(), warn: vi.fn() },
+      on: (event: string, listener: (...args: unknown[]) => unknown) => {
+        listeners.set(event, listener)
+        return () => { listeners.delete(event) }
+      },
+    }
+    const row = { options: { id: 'dsh-memory', name: 'dsh-prime-memory' } }
+    installPrimeMemoryCompat(ctx as never, { entries: () => [row] } as never, () => ({ provider: 'apigoto', model: 'mimo-v2.6-flash' }))
+    const listener = listeners.get('loader/patch-context')
+    expect(listener).toBeTypeOf('function')
+    const next = vi.fn(() => 'continued')
+    // Loaders 1.1+ pass `(entry, next)` and leave `this` unset.
+    expect(listener!(row, next)).toBe('continued')
+    // Older loaders bind the entry to `this` and pass only `next`.
+    expect(listener!.call(row, next)).toBe('continued')
+    expect(next).toHaveBeenCalledTimes(2)
+  })
 })

@@ -19,8 +19,8 @@ export interface ComposerPickerSurfaceOptions {
 export interface ComposerPickerSurface {
   id: string
   open: boolean
-  triggerRef: RefObject<HTMLButtonElement>
-  menuRef: RefObject<HTMLDivElement>
+  triggerRef: RefObject<HTMLButtonElement | null>
+  menuRef: RefObject<HTMLDivElement | null>
   show: () => void
   close: (restoreFocus?: boolean) => void
   onTriggerPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void
@@ -47,7 +47,7 @@ export function useComposerPickerSurface(options: ComposerPickerSurfaceOptions):
   const [open, setOpen] = useState(false)
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const placementRef = useRef<PopupPlacementStyle>()
+  const placementRef = useRef<PopupPlacementStyle | undefined>(undefined)
   const pointerOpenIntent = useRef<{ open: boolean; until: number } | null>(null)
   const callbacks = useRef({ onOpen: options.onOpen, onClose: options.onClose })
   callbacks.current = { onOpen: options.onOpen, onClose: options.onClose }

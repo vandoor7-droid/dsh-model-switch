@@ -1,6 +1,8 @@
-import React from 'react'
-import { describe, expect, it, vi } from 'vitest'
-import { act, create } from 'react-test-renderer'
+// @vitest-environment happy-dom
+
+import { act, type ReactElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 // The primitives package pulls `clsx`, which this workspace does not install; the
 // component only needs the chevron glyph, so stub the module like the other client
@@ -11,32 +13,14 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
 
 import { GroupSwitcher } from '../../src/client/GroupSwitcher.tsx'
 
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
 const t = (key: string, params?: Record<string, string>): string =>
   params?.group === undefined ? key : `${key}:${params.group}`
 const formatWindow = (tokens: number): string => `${Math.round(tokens / 1000)}k`
 
 function view(groups: readonly unknown[]) {
   return { provider: 'codex', activeId: '', groups }
-}
-
-const textOf = (node: unknown): string =>
-  typeof node === 'string' ? node
-    : Array.isArray(node) ? node.map(textOf).join('')
-      : node !== null && typeof node === 'object' ? textOf((node as { children?: unknown[] }).children ?? [])
-        : ''
-
-function buttonsOf(tree: ReturnType<typeof create>): Array<{ props: Record<string, unknown>; children: unknown[] }> {
-  // `toJSON()` is plain data; the fiber props object is circular, so a row is
-  // located by its rendered text instead of by stringifying props.
-  const buttons: Array<{ props: Record<string, unknown>; children: unknown[] }> = []
-  const visit = (node: unknown): void => {
-    if (node === null || typeof node !== 'object') return
-    const item = node as { type?: unknown; props?: Record<string, unknown>; children?: unknown[] }
-    if (item.type === 'button' && item.props !== undefined) buttons.push({ props: item.props, children: item.children ?? [] })
-    for (const child of item.children ?? []) visit(child)
-  }
-  visit(tree.toJSON())
-  return buttons
 }
 
 interface Selection {
@@ -54,6 +38,16 @@ interface MountOptions {
   lastUsed?: Selection | null
 }
 
+const mounted: Array<{ container: HTMLDivElement, root: Root }> = []
+
+afterEach(async () => {
+  for (const entry of mounted.splice(0)) {
+    await act(async () => { entry.root.unmount() })
+    entry.container.remove()
+  }
+  document.body.replaceChildren()
+})
+
 async function mount(load: ReturnType<typeof vi.fn>, options: MountOptions = {}) {
   const switchTo = vi.fn(async () => undefined)
   const releaseStale = vi.fn()
@@ -63,35 +57,50 @@ async function mount(load: ReturnType<typeof vi.fn>, options: MountOptions = {})
   // The projection is the switcher's selection source; a stub satisfies the hook.
   const useProjection = () => ({ next, lastUsed })
   const loadLocal = vi.fn(() => options.local)
-  let tree!: ReturnType<typeof create>
-  await act(async () => {
-    tree = create(
-      <GroupSwitcher
-        sessionId={'s1' as never}
-        useProjection={useProjection as never}
-        load={load as never}
-        loadLocal={loadLocal as never}
-        switchTo={switchTo as never}
-        releaseStale={releaseStale}
-        formatWindow={formatWindow}
-        t={t as never}
-      />,
-    )
-  })
-  return { tree, switchTo, releaseStale, load, loadLocal }
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  mounted.push({ container, root })
+  const element = (): ReactElement => (
+    <GroupSwitcher
+      sessionId={'s1' as never}
+      useProjection={useProjection as never}
+      load={load as never}
+      loadLocal={loadLocal as never}
+      switchTo={switchTo as never}
+      releaseStale={releaseStale}
+      formatWindow={formatWindow}
+      t={t as never}
+    />
+  )
+  await act(async () => { root.render(element()) })
+  const buttons = (): HTMLButtonElement[] => [...container.querySelectorAll<HTMLButtonElement>('button')]
+  return { container, root, element, buttons, switchTo, releaseStale, load, loadLocal }
+}
+
+/** The switcher trigger is always the first rendered button. */
+function triggerOf(buttons: HTMLButtonElement[]): HTMLButtonElement {
+  const trigger = buttons[0]
+  if (trigger === undefined) throw new Error('switcher trigger is not rendered')
+  return trigger
+}
+
+async function open(buttons: () => HTMLButtonElement[]): Promise<void> {
+  const trigger = triggerOf(buttons())
+  await act(async () => { trigger.click() })
 }
 
 describe('GroupSwitcher', () => {
   it('renders nothing while the provider has a single group', async () => {
     const load = vi.fn(async () => view([{ id: '', label: '', active: true, blocked: 'already-active' }]))
-    const { tree } = await mount(load)
-    expect(tree.toJSON()).toBeNull()
+    const { container } = await mount(load)
+    expect(container.innerHTML).toBe('')
   })
 
   it('renders nothing before the view arrives', async () => {
     const load = vi.fn(async () => undefined)
-    const { tree } = await mount(load)
-    expect(tree.toJSON()).toBeNull()
+    const { container } = await mount(load)
+    expect(container.innerHTML).toBe('')
   })
 
   it('shows the active group label and its window', async () => {
@@ -99,8 +108,8 @@ describe('GroupSwitcher', () => {
       { id: '', label: 'Default', active: true, windowTokens: 128_000, blocked: 'already-active' },
       { id: 'deep', label: 'Deep', active: false },
     ]))
-    const { tree } = await mount(load)
-    const rendered = JSON.stringify(tree.toJSON())
+    const { container } = await mount(load)
+    const rendered = container.innerHTML
     expect(rendered).toContain('Default')
     expect(rendered).toContain('128k')
   })
@@ -110,12 +119,12 @@ describe('GroupSwitcher', () => {
       { id: '', label: 'Default', active: false },
       { id: 'deep', label: 'Deep', active: true, blocked: 'already-active', windowTokens: 128_000, mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' },
     ]))
-    const { tree } = await mount(load)
-    const trigger = buttonsOf(tree)[0]!
-    expect(textOf(trigger.children)).toContain('Deep')
-    expect(textOf(trigger.children)).toContain('128k')
-    expect(textOf(trigger.children)).toContain('gpt-6.1-sol')
-    expect(trigger.props.title).toBe('trigger.titleModel:Deep')
+    const { buttons } = await mount(load)
+    const trigger = triggerOf(buttons())
+    expect(trigger.textContent).toContain('Deep')
+    expect(trigger.textContent).toContain('128k')
+    expect(trigger.textContent).toContain('gpt-6.1-sol')
+    expect(trigger.title).toBe('trigger.titleModel:Deep')
   })
 
   it('keeps the plain title for a default row that names no model', async () => {
@@ -123,10 +132,10 @@ describe('GroupSwitcher', () => {
       { id: '', label: 'Default', active: true, blocked: 'already-active' },
       { id: 'deep', label: 'Deep', active: false, mainModel: 'gpt-6.1-sol' },
     ]))
-    const { tree } = await mount(load)
-    const trigger = buttonsOf(tree)[0]!
-    expect(trigger.props.title).toBe('trigger.title')
-    expect(textOf(trigger.children)).not.toContain('gpt-6.1-sol')
+    const { buttons } = await mount(load)
+    const trigger = triggerOf(buttons())
+    expect(trigger.title).toBe('trigger.title')
+    expect(trigger.textContent).not.toContain('gpt-6.1-sol')
   })
 
   it('lists the source model of every group in the menu', async () => {
@@ -135,9 +144,9 @@ describe('GroupSwitcher', () => {
       { id: 'deep', label: 'Deep', active: false, mainModel: 'gpt-6.1-sol' },
       { id: 'gate', label: 'Gate', active: false, mainModel: 'mimo-v2.6-pro', windowTokens: 64_000 },
     ]))
-    const { tree } = await mount(load)
-    await act(async () => { buttonsOf(tree)[0]!.props.onClick() })
-    const rows = buttonsOf(tree).map(row => textOf(row.children))
+    const { buttons } = await mount(load)
+    await open(buttons)
+    const rows = buttons().map(row => row.textContent ?? '')
     expect(rows.some(row => row.includes('Deep') && row.includes('gpt-6.1-sol'))).toBe(true)
     expect(rows.some(row => row.includes('Gate') && row.includes('mimo-v2.6-pro') && row.includes('64k'))).toBe(true)
   })
@@ -147,13 +156,14 @@ describe('GroupSwitcher', () => {
       { id: '', label: 'Default', active: true, blocked: 'already-active' },
       { id: 'deep', label: 'Deep', active: false, mainModel: 'gpt-6.1-sol' },
     ]))
-    const { tree, switchTo } = await mount(load, {
+    const { buttons, switchTo } = await mount(load, {
       next: { provider: 'apigoto', model: 'gpt-6.1-sol', reasoningEffort: 'high' },
       lastUsed: { provider: 'apigoto', model: 'gpt-6.1-sol', reasoningEffort: 'high' },
     })
-    await act(async () => { buttonsOf(tree)[0]!.props.onClick() })
-    const row = buttonsOf(tree).find(button => textOf(button.children).includes('Deep'))!
-    await act(async () => { row.props.onClick() })
+    await open(buttons)
+    const row = buttons().find(button => (button.textContent ?? '').includes('Deep'))
+    if (row === undefined) throw new Error('group row not found')
+    await act(async () => { row.click() })
     expect(switchTo).toHaveBeenCalledWith('s1', 'codex', 'deep', { provider: 'apigoto', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
   })
 
@@ -164,7 +174,7 @@ describe('GroupSwitcher', () => {
     ]))
     const switchTo = vi.fn(async () => undefined)
     const releaseStale = vi.fn()
-    const element = (lastUsed: Selection): React.ReactElement => (
+    const element = (lastUsed: Selection): ReactElement => (
       <GroupSwitcher
         sessionId={'s1' as never}
         useProjection={(() => ({ next: { provider: 'ms-deep', model: 'gpt-6.1-sol' }, lastUsed })) as never}
@@ -176,10 +186,13 @@ describe('GroupSwitcher', () => {
         t={t as never}
       />
     )
-    let tree!: ReturnType<typeof create>
-    await act(async () => { tree = create(element({ provider: 'apigoto', model: 'gpt-6.1-sol' })) })
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    mounted.push({ container, root })
+    await act(async () => { root.render(element({ provider: 'apigoto', model: 'gpt-6.1-sol' })) })
     expect(load).toHaveBeenCalledTimes(1)
-    await act(async () => { tree.update(element({ provider: 'ms-deep', model: 'gpt-6.1-sol' })) })
+    await act(async () => { root.render(element({ provider: 'ms-deep', model: 'gpt-6.1-sol' })) })
     expect(load).toHaveBeenCalledTimes(2)
     expect(releaseStale).not.toHaveBeenCalled()
   })

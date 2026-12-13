@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, subagentModeForEnabled, type ModelSwitchSettingsView } from '../src/client-contract.js'
+import { CATALOG_MOUNT_DELAY_MS, CATALOG_MOUNT_RETRIES } from '../src/client/main-row-controller.js'
 import { entryOf, type ProviderGroupConfig } from '../src/provider-group.js'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => {
@@ -40,7 +41,12 @@ function form<T>(value: T, revision = 7) {
   return { form: result, set, unset, mutate }
 }
 
-function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-main' }) {
+/** A 0.2.2-shaped Host: the model catalog lives on the session namespace. */
+function legacyRemote() {
+  return { session: { modelCatalog: vi.fn(async () => ({ ok: true, value: { groups: [{ id: 'codex', name: 'Codex', models: [] }, { id: 'new-native', name: 'Native', models: [] }], failures: [] } })) } }
+}
+
+function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-main' }, remote: unknown = legacyRemote()) {
   // The plugin now registers more than one slot, so registrations are collected
   // by name: the settings face is the one these assertions read.
   const registrations: Array<Record<string, unknown>> = []
@@ -52,7 +58,7 @@ function ctxWith(ownedValue: ModelSwitchSettingsView = { subagentMode: 'follow-m
     inject: (_deps: string[], callback: (scope: unknown) => unknown) => { directoryMounts.push(callback) },
     effect(factory: () => unknown) { factory() },
     locale: { register: vi.fn(() => vi.fn()), bind: vi.fn(() => (key: string) => key) },
-    remote: { session: { modelCatalog: vi.fn(async () => ({ ok: true, value: { groups: [{ id: 'codex', name: 'Codex', models: [] }, { id: 'new-native', name: 'Native', models: [] }], failures: [] } })) } },
+    remote,
     configForms: {
       get: vi.fn((id: string) => id === MODEL_SWITCH_CONFIG_ID ? owned.form : providers.form),
     },
@@ -175,5 +181,34 @@ describe('Client ConfigForms surface', () => {
     expect(pristine.owned.mutate).not.toHaveBeenCalled()
     expect(pristine.owned.set).not.toHaveBeenCalled()
     expect(pristine.owned.unset).not.toHaveBeenCalled()
+  })
+
+  it('reads the catalog from the models namespace when the Host mounts it', async () => {
+    const modelCatalog = vi.fn(async () => ({ ok: true as const, value: { groups: [{ id: 'legacy', name: 'Legacy', models: [] }], failures: [] } }))
+    const catalog = vi.fn(async () => ({ ok: true as const, value: { groups: [{ id: 'codex', name: 'Codex', models: [] }], failures: [] } }))
+    const { registration } = ctxWith({ subagentMode: 'follow-main' }, { models: { catalog }, session: { modelCatalog } })
+    const face = (registration!.inject as () => { loadCatalog(): Promise<{ groups: Array<{ id: string }>; failures: unknown[] }> })()
+    expect((await face.loadCatalog()).groups.map(group => group.id)).toEqual(['codex'])
+    expect(catalog).toHaveBeenCalledTimes(1)
+    expect(modelCatalog).not.toHaveBeenCalled()
+  })
+
+  it('reports the localized failure when the Host mounts no catalog namespace', async () => {
+    const { registration } = ctxWith({ subagentMode: 'follow-main' }, {})
+    const face = (registration!.inject as () => { loadCatalog(): Promise<{ groups: Array<{ id: string }>; failures: unknown[] }> })()
+    vi.useFakeTimers()
+    try {
+      // The handler is attached before time advances: a rejection nobody has
+      // subscribed to yet counts as unhandled.
+      const pending = face.loadCatalog().then(
+        () => { throw new Error('expected the catalog load to fail') },
+        (reason: unknown) => reason,
+      )
+      await vi.advanceTimersByTimeAsync((CATALOG_MOUNT_RETRIES + 1) * CATALOG_MOUNT_DELAY_MS)
+      expect(await pending).toBeInstanceOf(Error)
+      expect(((await pending) as Error).message).toBe('catalogFailed')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

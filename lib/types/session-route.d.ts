@@ -21,6 +21,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Session } from '@deepseek-ai/dsh-session';
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types';
 import { type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js';
 import { type ConfigGroup, type SessionGroupState } from './config-group.js';
 /** Capabilities whose route can be derived per session. */
@@ -181,6 +182,33 @@ export declare function capabilityGroupPins(groups: ProviderGroups | undefined, 
  * @returns The complete pair, or undefined for the capability's official default.
  */
 export declare function resolveCapabilityRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): CapabilityRoute | undefined;
+/** The `modelSelection` projection state this module reads. */
+interface ModelSelectionState {
+    readonly lastUsed?: ModelSelection | null;
+    readonly pending?: ModelSelection | null;
+}
+/**
+ * Read the state of the durable model-selection projection.
+ *
+ * Prefers the retained handle and falls back to the deprecated registry-level
+ * read while preparation runs, or on a host that never had the handle API. Both
+ * faces are synchronous, so every caller keeps its synchronous contract; a
+ * profile without the projection package resolves to undefined, which callers
+ * already treat as "no observable provider".
+ * @param ctx - context that may expose `sessionProjections`.
+ * @param session - the session whose selection is read.
+ * @returns The projection state, or undefined when none is readable.
+ */
+export declare function modelSelectionStateOf(ctx: Context, session: Session): ModelSelectionState | undefined;
+/**
+ * Start (or reuse) the handle registration behind {@link modelSelectionStateOf}.
+ *
+ * Callers may await this to install the handle before the first read; readers
+ * that do not await it simply keep using the deprecated face until it settles.
+ * @param ctx - context that may expose `sessionProjections`.
+ * @returns Whether a handle was retained once preparation settled.
+ */
+export declare function prepareModelSelectionProjection(ctx: Context): Promise<boolean>;
 /**
  * The provider one session is using, from official durable state.
  *
@@ -201,3 +229,4 @@ export declare function sessionProviderOf(ctx: Context, session: Session | undef
  * @returns The complete route, or undefined for official inherit.
  */
 export declare function sessionSubagentRouteOf(ctx: Context, session: Session | undefined, settings: RouteBearingSettings | undefined): SubagentRoute | undefined;
+export {};

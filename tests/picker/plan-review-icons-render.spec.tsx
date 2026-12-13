@@ -1,13 +1,15 @@
-import React from 'react'
-import { act, create } from 'react-test-renderer'
-import { describe, expect, it, vi } from 'vitest'
+// @vitest-environment happy-dom
+
+import { act, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PlanReviewCard } from '../../src/client/picker/PlanReviewCard.tsx'
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
-  Button: ({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon?: React.ReactNode }) => (
+  Button: ({ children, icon, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: ReactNode }) => (
     <button {...props}>{icon}{children}</button>
   ),
-  Input: (props: React.InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
+  Input: (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
   MarkdownText: ({ text }: { text: string }) => <span>{text}</span>,
   extractMarkdownPlainText: (markdown: string, options?: { mode?: string }): string => {
     const blocks = markdown.split(/\r?\n\r?\n/u).map(block => block.trim()).filter(block => block !== '')
@@ -32,6 +34,8 @@ vi.mock('../../src/client/picker/useComposerPickerSurface.ts', () => ({
     show: vi.fn(), close: vi.fn(), onTriggerPointerDown: vi.fn(), onTriggerClick: vi.fn(),
   }),
 }))
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const WHALE_VIEWBOX = '0 0 23.16 17.04'
 const AGENT_VIEWBOX = '13.4 8.4 142.1 129.9'
@@ -84,9 +88,28 @@ function propsFor(provider: string, roleOf?: (key: string) => string | undefined
   }
 }
 
-function runtimeViewBoxes(card: ReturnType<typeof create>): string[] {
-  return card.root.findAllByType('svg')
-    .map(node => node.props.viewBox as string | undefined)
+const mounted: Array<{ container: HTMLDivElement, root: Root }> = []
+
+afterEach(async () => {
+  for (const entry of mounted.splice(0)) {
+    await act(async () => { entry.root.unmount() })
+    entry.container.remove()
+  }
+  document.body.replaceChildren()
+})
+
+async function mountCard(props: Record<string, unknown>): Promise<HTMLDivElement> {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  mounted.push({ container, root })
+  await act(async () => { root.render(<PlanReviewCard {...props as never} />) })
+  return container
+}
+
+function runtimeViewBoxes(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('svg')]
+    .map(node => node.getAttribute('viewBox') ?? undefined)
     .filter((viewBox): viewBox is string => typeof viewBox === 'string')
 }
 
@@ -95,17 +118,15 @@ const llmRoleOf = (): string | undefined => 'llm'
 
 describe('PlanReview execution picker runtime icons', () => {
   it('shows the own Agent mark for the native Antigravity execution model', async () => {
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...propsFor('antigravity', agentRoleOf) as never} />) })
-    const boxes = runtimeViewBoxes(card)
+    const container = await mountCard(propsFor('antigravity', agentRoleOf))
+    const boxes = runtimeViewBoxes(container)
     expect(boxes).toContain(AGENT_VIEWBOX)
     expect(boxes).not.toContain(WHALE_VIEWBOX)
   })
 
   it('shows the DSH whale for a DSH-owned LLM execution model', async () => {
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...propsFor('codex', llmRoleOf) as never} />) })
-    const boxes = runtimeViewBoxes(card)
+    const container = await mountCard(propsFor('codex', llmRoleOf))
+    const boxes = runtimeViewBoxes(container)
     expect(boxes).toContain(WHALE_VIEWBOX)
     expect(boxes).not.toContain(AGENT_VIEWBOX)
   })
@@ -114,16 +135,13 @@ describe('PlanReview execution picker runtime icons', () => {
     const snapshot = {
       current: null, routable: null, groups: [], failures: [], status: 'ready' as const, error: null,
     }
-    let card!: ReturnType<typeof create>
-    await act(async () => {
-      card = create(<PlanReviewCard {...{
-        ...propsFor('codex'),
-        useDirectory: (selector: (value: typeof snapshot) => unknown) => selector(snapshot),
-        providerLockStore: { subscribe: () => () => undefined, getSnapshot: () => FAILED_UNBOUND_LOCK },
-        getDirectorySnapshot: () => snapshot,
-      } as never} />)
+    const container = await mountCard({
+      ...propsFor('codex'),
+      useDirectory: (selector: (value: typeof snapshot) => unknown) => selector(snapshot),
+      providerLockStore: { subscribe: () => () => undefined, getSnapshot: () => FAILED_UNBOUND_LOCK },
+      getDirectorySnapshot: () => snapshot,
     })
-    expect(card.root.findAllByProps({ 'data-provider-lock-failed': true })).toHaveLength(1)
-    expect(card.root.findAllByProps({ 'aria-haspopup': 'menu' })).toHaveLength(0)
+    expect(container.querySelectorAll('[data-provider-lock-failed]')).toHaveLength(1)
+    expect(container.querySelectorAll('[aria-haspopup="menu"]')).toHaveLength(0)
   })
 })

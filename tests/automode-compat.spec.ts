@@ -205,6 +205,30 @@ describe('installAutomodeCompat', () => {
     expect(automodeCompatStatus.hot).toBe('restart-required')
     expect(automodeCompatStatus.hotReason).toBe('vetoed')
   })
+
+  it('keeps the loader/patch-context waterfall running in both dispatch shapes', () => {
+    const listeners = new Map<string, (...args: unknown[]) => unknown>()
+    const ctx = {
+      logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      on: (event: string, listener: (...args: unknown[]) => unknown) => {
+        listeners.set(event, listener)
+        return () => { listeners.delete(event) }
+      },
+    }
+    const row = entryOf({ classifier: { provider: '', model: '' } })
+    installAutomodeCompat(ctx as never, loaderOf([row]) as never, () => settings())
+    const listener = listeners.get('loader/patch-context')
+    expect(listener).toBeTypeOf('function')
+    const next = vi.fn(() => 'continued')
+    // Loaders 1.1+ pass `(entry, next)` and leave `this` unset.
+    expect(listener!(row, next)).toBe('continued')
+    expect(row.options.config?.classifier).toMatchObject({ model: 'mimo-v2.6-flash' })
+    // Older loaders bind the entry to `this` and pass only `next`.
+    row.options.config = {}
+    expect(listener!.call(row, next)).toBe('continued')
+    expect(row.options.config?.classifier).toMatchObject({ model: 'mimo-v2.6-flash' })
+    expect(next).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('permission preset diagnosis', () => {

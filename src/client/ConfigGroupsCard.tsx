@@ -13,7 +13,7 @@
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { validateConfigGroupId, type ConfigGroup, type ConfigGroupIdRejection, type ConfigGroupMain } from '../config-group.js'
 import { DEFAULT_ENGINE_POLICY } from '../context-window-sync.js'
 import { deriveTwinCapacity } from '../twin-route.js'

@@ -50,6 +50,9 @@ function bench(options: { startedBundles?: string[] | undefined; auto?: boolean;
   ctx.provide('approval', { overrideOf: () => 'never' } as never)
   ctx.provide('sessions', { list: () => [] } as never)
   ctx.provide('tools', {} as never)
+  // The official gate's released inject list names `workingDirectory`. A bench
+  // without it leaves the gate fiber pending, so its `registerAuto` never runs.
+  ctx.provide('workingDirectory', { ensure: () => '/probe-cwd' } as never)
   if (options.startedBundles !== undefined) ctx.provide('profileContext', { name: 'lab', startedBundles: options.startedBundles } as never)
   return { ctx, stream, registerAuto, currentSettings }
 }
@@ -451,6 +454,8 @@ describe('apply', () => {
     ctx.provide('approval', { overrideOf: () => 'never' } as never)
     ctx.provide('sessions', { list: () => [session] } as never)
     ctx.provide('tools', {} as never)
+    // Same reason as `bench`: the official gate injects `workingDirectory`.
+    ctx.provide('workingDirectory', { ensure: () => '/probe-cwd' } as never)
     ctx.provide('profileContext', { name: 'lab', startedBundles: [BUNDLE] } as never)
     // A live official row whose disposal flips Auto sessions off Auto: that is
     // the official gate teardown, and the takeover must put them back.

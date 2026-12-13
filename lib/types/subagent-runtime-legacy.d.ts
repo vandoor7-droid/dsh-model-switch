@@ -1,5 +1,6 @@
-import OfficialSubagentRuntime, { type ContinuableStart, type ContinuableStartSpec, type SubagentRun, type SubagentStartRequest } from '@deepseek-ai/dsh-subagent';
-import { type SubagentActivationSpecLike } from './subagent-runtime.js';
+import OfficialSubagentRuntime, { type SubagentActivation, type SubagentActivationSpec, type SubagentRun, type SubagentStartRequest } from '@deepseek-ai/dsh-subagent';
+import type { MessageId } from '@deepseek-ai/dsh-llm';
+import { type ContinuableStartSpecLike, type SubagentActivationSpecLike } from './subagent-runtime.js';
 /** Previously published startup error; retained for consumers of this module. */
 export declare class StartupIncompatibilityError extends Error {
     readonly name = "StartupIncompatibilityError";
@@ -21,6 +22,15 @@ export declare function routedRuntimeUnavailableNotice(error: StartupIncompatibi
 /** @deprecated Only the legacy subclass needs a mirrored dependency list. */
 export declare function subagentRuntimeInject(officialInject: readonly string[] | undefined): string[];
 /**
+ * Structural stand-ins for `ContinuableStart` and `ContinuableStartSpec`, which
+ * 0.3.0's `@deepseek-ai/dsh-subagent` no longer exports. The deprecated subclass
+ * only forwards the official result, so both shapes stay opaque here.
+ */
+type ContinuableStartSpec = ContinuableStartSpecLike;
+interface ContinuableStart {
+    readonly [field: string]: unknown;
+}
+/**
  * @deprecated Kept importable for existing consumers, not mounted by the bundle.
  * Install profileSubagentRuntime around the official service instead: the
  * official Loader row must remain enabled to own its strict Typert definitions.
@@ -30,5 +40,8 @@ export declare class ModelSwitchSubagentRuntime extends OfficialSubagentRuntime 
     private routed;
     start(name: string, request: SubagentStartRequest): Promise<SubagentRun>;
     startContinuable(spec: ContinuableStartSpec): Promise<ContinuableStart>;
-    startActivation(spec: SubagentActivationSpecLike): Promise<unknown>;
+    startActivation(spec: SubagentActivationSpecLike | SubagentActivationSpec): Promise<SubagentActivation & {
+        readonly messageId: MessageId;
+    }>;
 }
+export {};

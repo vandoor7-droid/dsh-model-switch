@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { ModelCatalogFailure, ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelCatalogFailure, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { CapabilityRouteView } from '../client-contract.js'
 import { canonicalGroupProvider } from '../provider-group.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
@@ -72,6 +72,66 @@ export type CatalogFailure = ModelCatalogFailure
 export interface SettingsCatalogPayload {
   readonly groups: readonly ModelProviderGroup[]
   readonly failures: readonly CatalogFailure[]
+}
+/** One model-catalog read as a Host offers it; every namespace answers with the same result envelope. */
+export type CatalogReader = () => Promise<{ ok: boolean; value?: SettingsCatalogPayload }>
+/** How many times one read waits for a catalog namespace to mount. */
+export const CATALOG_MOUNT_RETRIES = 15
+/** Delay between mount checks: a namespace mounts during client startup, not minutes later. */
+export const CATALOG_MOUNT_DELAY_MS = 200
+/** What one read rejects with when the Host never mounts a catalog namespace. */
+export const CATALOG_UNMOUNTED = 'catalog-unavailable'
+export interface CatalogReadOptions {
+  retries?: number
+  delayMs?: number
+  sleep?: (ms: number) => Promise<void>
+}
+/** One Remote namespace object (`remote.models`, `remote.session`), when it is mounted. */
+function namespaceOf(remote: unknown, key: 'models' | 'session'): Record<string, unknown> | undefined {
+  if (typeof remote !== 'object' || remote === null) return undefined
+  const namespace = (remote as Record<string, unknown>)[key]
+  return typeof namespace === 'object' && namespace !== null ? namespace as Record<string, unknown> : undefined
+}
+/**
+ * The catalog read this Host mounts.
+ *
+ * DSH 0.2.3-alpha.3 moved the catalog from the session controller to the settings
+ * controller's `models` namespace, so one build serves both: the newer namespace
+ * wins when both are present, and each read is called on its own namespace.
+ * @param remote - the Client `remote` service.
+ * @returns The bound read, or undefined while neither namespace is mounted.
+ */
+export function catalogReaderOf(remote: unknown): CatalogReader | undefined {
+  const models = namespaceOf(remote, 'models')
+  const catalog = models?.['catalog']
+  if (typeof catalog === 'function') return () => (catalog as CatalogReader).call(models)
+  const session = namespaceOf(remote, 'session')
+  const modelCatalog = session?.['modelCatalog']
+  return typeof modelCatalog === 'function' ? () => (modelCatalog as CatalogReader).call(session) : undefined
+}
+/**
+ * Read the model catalog from whichever namespace this Host mounts.
+ *
+ * The plugin's own dependencies do not wait for `models`, so a first load can
+ * run before that namespace exists; such a read waits for it instead of failing
+ * the settings page on an empty catalog. A Host refusal is returned unchanged
+ * for the caller to localize, and a read that throws propagates to the outer
+ * retry.
+ * @param remote - the Client `remote` service.
+ * @param options - retry budget, delay and clock for tests.
+ * @returns The Host's result envelope, refusals included.
+ * @throws Error `catalog-unavailable` when no namespace mounts within the budget.
+ */
+export async function readCatalog(remote: unknown, options: CatalogReadOptions = {}): Promise<{ ok: boolean; value?: SettingsCatalogPayload }> {
+  const retries = options.retries ?? CATALOG_MOUNT_RETRIES
+  const delayMs = options.delayMs ?? CATALOG_MOUNT_DELAY_MS
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms) }))
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    if (attempt > 0) await sleep(delayMs)
+    const read = catalogReaderOf(remote)
+    if (read !== undefined) return read()
+  }
+  throw new Error(CATALOG_UNMOUNTED)
 }
 /** How many attempts one catalog load makes before the settings page gives up. */
 export const CATALOG_LOAD_ATTEMPTS = 3

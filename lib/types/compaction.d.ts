@@ -10,6 +10,23 @@ export declare const name = "model-switch-compaction";
 export declare const inject: string[];
 type EngineModule = typeof import('@deepseek-ai/dsh-compaction-basic');
 type EngineClass = EngineModule['default'];
+/** The awaited form: awaiting the plugin wrapper collapses the PromiseLike intersection to plain Fiber. */
+type MountedEngine = Awaited<ReturnType<Context['plugin']>>;
+/**
+ * How long one engine mount may stay pending before the row reports it.
+ *
+ * DSH 0.3's engine registers its Session projection from `[Service.init]`, so a
+ * profile that cannot satisfy that registration leaves the fiber loading
+ * forever (awaiting a Cordis fiber settles only when its lifecycle work does).
+ * The deadline turns that silence into a logged failure the next settings
+ * change retries, instead of a row that never activates and never explains why.
+ */
+export declare const MOUNT_TIMEOUT_MS = 30000;
+/** One engine mount that stayed pending past its deadline. */
+export declare class MountTimeoutError extends Error {
+    readonly timeoutMs: number;
+    constructor(timeoutMs: number);
+}
 /**
  * Both identifiers trimmed and non-empty; undefined means "official default".
  *
@@ -50,6 +67,42 @@ export declare function compactionRouteOf(settings: {
     readonly compactProvider?: string;
     readonly compactModel?: string;
 } | undefined): CompactionRoute | undefined;
+/** Smallest replaced span a capped retry can still summarize; below it nothing helps. */
+export declare const SHRINK_RETRY_MIN_SHADOWED = 512;
+/** Floor for a retry cap, so a retry never asks for a degenerate summary. */
+export declare const SHRINK_RETRY_MIN_CAP = 256;
+/** Share of the replaced span one retry may spend on its summary. */
+export declare const SHRINK_RETRY_RATIO = 0.5;
+/** The two token counts the official refusal reports. */
+export interface ShrinkRefusal {
+    /** Estimated tokens of the framed summary the engine rejected. */
+    readonly framed: number;
+    /** Estimated route tokens of the span the summary would have replaced. */
+    readonly shadowed: number;
+}
+/**
+ * Read the official shrink refusal out of an engine error.
+ * @param error - whatever `compactRegion` threw.
+ * @returns both token counts, or undefined for any other failure.
+ */
+export declare function shrinkRefusalOf(error: unknown): ShrinkRefusal | undefined;
+/**
+ * The summary output cap one retry may use for a refused span.
+ * @param refusal - the parsed official refusal.
+ * @returns the cap, or undefined when the span is too small to summarize usefully.
+ */
+export declare function shrinkRetryCapOf(refusal: ShrinkRefusal): number | undefined;
+/** What one shrink retry reports to the row's logger. */
+export interface ShrinkRetryEvent {
+    /** Session the retry belongs to, when the engine was handed one. */
+    readonly sessionId: string | undefined;
+    /** Estimated tokens of the rejected summary. */
+    readonly framed: number;
+    /** Estimated tokens of the span it would have replaced. */
+    readonly shadowed: number;
+    /** Summary output cap the retry runs under. */
+    readonly cap: number;
+}
 /**
  * The session id one engine call belongs to.
  * @param agent - the agent the engine was handed.
@@ -73,9 +126,10 @@ export declare function boundCompactionRoute(settings: RouteBearingSettings | un
  * the narrowing then falls back to the provider's default group instead of
  * failing, which is exactly the pre-binding behaviour.
  * @param base - the official engine class.
+ * @param onShrinkRetry - optional diagnostic sink for one capped shrink retry.
  * @returns the wrapped class, or `base` when the entry is not overridable.
  */
-export declare function sessionBoundEngine(base: EngineClass): EngineClass;
+export declare function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void): EngineClass;
 /**
  * Merge the resolved route over the official row's own config.
  * @param forwarded - config the official compaction-basic row was configured with.
@@ -161,6 +215,18 @@ export declare function compactionScope(ctx: Context, config?: PolicyBearingConf
  * @returns true when `ctx.compaction` exposes the engine's public entry points.
  */
 export declare function engineActive(ctx: Context): boolean;
+/**
+ * Await one engine fiber, or its mount deadline.
+ *
+ * Awaiting a Cordis fiber settles only when its lifecycle work does, so a
+ * `[Service.init]` that never resolves (DSH 0.3's projection registration on a
+ * profile that cannot serve it) keeps the caller waiting forever. Racing the
+ * deadline turns that silence into a failure the caller logs and retries.
+ * @param fiber - the fiber `ctx.plugin()` returned.
+ * @param timeoutMs - deadline in milliseconds.
+ * @returns once the fiber settled; rejects with {@link MountTimeoutError} on the deadline.
+ */
+export declare function awaitMount(fiber: MountedEngine, timeoutMs?: number): Promise<void>;
 /**
  * Mount the Model Switch compaction engine for this profile.
  *

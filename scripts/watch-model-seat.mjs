@@ -23,12 +23,17 @@
  *   node scripts/watch-model-seat.mjs [--host <official install root>]
  *   node scripts/watch-model-seat.mjs --self-test
  *
- * Exit code: 0 = in sync (known exemptions only); 1 = drift needs handling.
- * Run this on every compat-watch round where `latest` moves (see
+* Exit code: 0 = in sync (known exemptions only); 1 = drift needs handling.
+ * Since c4b8905 this plugin no longer takes the seat over (the official menu
+ * renders and this plugin only adds the plan-review card), so the seat
+ * declaration and seat-options.ts are gone: the watch then reports NOT
+ * APPLICABLE and exits 0, still printing what the official seat declares.
+ * Should the takeover come back without syncing this watch, it exits 1.
+* Run this on every compat-watch round where `latest` moves (see
  * docs/dsh-compat-watch.md, "模型座位插槽巡检").
  */
 
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -40,6 +45,8 @@ const KNOWN_EXEMPTIONS = new Set([
 ])
 
 const DEFAULT_HOST = 'D:/Program Files (x86)/DeepSeek Harness/resources/app/dsh'
+/** The seat the takeover used to register; its absence means the takeover is gone. */
+const OUR_SEAT_NAME = 'conversation.input.model'
 const OUR_SEAT_REGISTRATION = 'src/client/picker/install.tsx'
 const OUR_SEAT_OPTIONS = 'src/client/picker/seat-options.ts'
 const OFFICIAL_PKG = join('node_modules', '@deepseek-ai', 'dsh-client-ui-model-selection', 'src', 'client')
@@ -82,6 +89,41 @@ function ownerFieldsOf(block) {
   return fields
 }
 
+/**
+ * The field names of one slot's owner contract, inline or named.
+ *
+ * DSH 0.3 replaced the inline `owner: { ... }` body with a named alias
+ * (`owner: ModelMenuOptions`, declared as `type X = Base & { ... }`), so one
+ * contract can be split across several types. The fields are the alias body
+ * plus every base it names, each visited once; a base declared elsewhere
+ * contributes nothing.
+ * @param slotsSource - the official slots.ts.
+ * @param slotKey - the slot whose owner contract is read.
+ * @returns The owner field names, or [] when the slot declares no owner.
+ */
+function ownerContractOf(slotsSource, slotKey) {
+  const slotBlock = blockAfter(slotsSource, new RegExp("'" + slotKey.replace(/\./g, '[.]') + "'\\s*:"))
+  if (slotBlock === undefined) return []
+  const named = /\bowner:\s*([A-Za-z][\w]*)/.exec(slotBlock)
+  if (named === null) return ownerFieldsOf(blockAfter(slotBlock, /owner:\s*/))
+  const seen = new Set()
+  const fields = []
+  const visit = (name) => {
+    if (seen.has(name)) return
+    seen.add(name)
+    const declaration = new RegExp('(?:interface\\s+' + name + '\\b|type\\s+' + name + '\\s*=)')
+    const header = declaration.exec(slotsSource)
+    const body = blockAfter(slotsSource, declaration)
+    if (header === null || body === undefined) return
+    const between = slotsSource.slice(header.index + header[0].length, slotsSource.indexOf(body, header.index + header[0].length))
+    const bases = between.replace(/^\s*(?:extends|=)?/, '').split(/[&,]/).map(base => base.trim()).filter(base => /^[A-Za-z][\w]*$/.test(base))
+    for (const base of bases) visit(base)
+    fields.push(...ownerFieldsOf(body))
+  }
+  visit(named[1])
+  return fields
+}
+
 /** Keys the official ModelSelect renders through renderSlot('key', ...). */
 function renderSlotKeys(source) {
   return [...source.matchAll(/renderSlot\(\s*'([\w.]+)'/g)].map(m => m[1])
@@ -98,19 +140,30 @@ function report(title, lines) {
   return true
 }
 
-function checkOurSeat(ourRoot) {
-  const registration = read(join(ourRoot, OUR_SEAT_REGISTRATION))
-  const childrenBlock = blockAfter(registration, /\.\.\.\(\{ children:/)
-  if (childrenBlock === undefined) {
-    // Fallback: the literal children object without the type-level exemption spread.
-    const literal = registration.match(/children:\s*\{[\s\S]*?\}\s*(?:as|,|\n)/)
-    return literal === undefined ? [] : declaredChildKeys(literal[0])
-  }
+/**
+ * The child keys one registration declares for the model seat, or undefined
+ * when that source does not register the seat at all: the takeover removed in
+ * c4b8905 leaves nothing of ours to compare the official contract against.
+ * @param registration - one install source.
+ * @returns The declared child keys, or undefined without a seat registration.
+ */
+function seatChildrenOf(registration) {
+  if (!registration.includes("'" + OUR_SEAT_NAME + "'")) return undefined
+  // The type-level exemption spread first; otherwise the literal children
+  // object, parsed exactly as the official registration is.
+  const childrenBlock = blockAfter(registration, /\.\.\.\(\{ children:/) ?? blockAfter(registration, /children:\s*/)
   return declaredChildKeys(childrenBlock)
 }
 
+function checkOurSeat(ourRoot) {
+  const registrationPath = join(ourRoot, OUR_SEAT_REGISTRATION)
+  return seatChildrenOf(existsSync(registrationPath) ? read(registrationPath) : '')
+}
+
 function checkOurOwner(ourRoot) {
-  const seatOptions = read(join(ourRoot, OUR_SEAT_OPTIONS))
+  const seatOptionsPath = join(ourRoot, OUR_SEAT_OPTIONS)
+  if (!existsSync(seatOptionsPath)) throw new Error(OUR_SEAT_OPTIONS + ' is missing while ' + OUR_SEAT_REGISTRATION + ' still registers ' + OUR_SEAT_NAME + '; restore it or update this watch')
+  const seatOptions = read(seatOptionsPath)
   const block = blockAfter(seatOptions, /export interface SeatOptionsOwner\s*/)
   return ownerFieldsOf(block)
 }
@@ -124,7 +177,15 @@ function runAgainst(hostRoot, ourRoot) {
   // Check A: declared children keys.
   const officialChildren = declaredChildKeys(blockAfter(officialRegistration, /children:\s*/))
   const ourChildren = checkOurSeat(ourRoot)
-  const unknown = officialChildren.filter(key => !ourChildren.includes(key) && !KNOWN_EXEMPTIONS.has(key))
+  if (ourChildren === undefined) {
+    const officialOwner = ownerContractOf(officialSlots, 'conversation.input.model.options')
+    console.log('RESULT: NOT APPLICABLE - this plugin no longer takes over ' + OUR_SEAT_NAME + ' (removed in c4b8905)')
+    console.log('official children : [' + officialChildren.join(', ') + ']')
+    console.log('official owner     : [' + officialOwner.join(', ') + ']')
+    console.log('official rendered : [' + renderSlotKeys(officialModelSelect).join(', ') + ']')
+    return 'not-applicable'
+  }
+ const unknown = officialChildren.filter(key => !ourChildren.includes(key) && !KNOWN_EXEMPTIONS.has(key))
   const retired = ourChildren.filter(key => !officialChildren.includes(key))
   drift = report('official seat declares child slots we neither declare nor exempt (scenario A — add the children key + a render site)', unknown) || drift
   drift = report('we declare child slots the official registration no longer declares (cleanup candidate)', retired) || drift
@@ -133,8 +194,7 @@ function runAgainst(hostRoot, ourRoot) {
   console.log('known exemptions  : [' + [...KNOWN_EXEMPTIONS].join(', ') + ']')
 
   // Check B: the options owner contract.
-  const optionsBlock = blockAfter(officialSlots, /'conversation\.input\.model\.options'\s*:/)
-  const officialOwner = ownerFieldsOf(blockAfter(optionsBlock ?? '', /owner:\s*/))
+  const officialOwner = ownerContractOf(officialSlots, 'conversation.input.model.options')
   const ourOwner = checkOurOwner(ourRoot)
   const missing = officialOwner.filter(field => !ourOwner.includes(field))
   const extra = ourOwner.filter(field => !officialOwner.includes(field))
@@ -149,7 +209,7 @@ function runAgainst(hostRoot, ourRoot) {
   drift = report('official ModelSelect renders slot keys outside our declaration (scenario A variant — extend declaration + render site)', renderedUnknown) || drift
   console.log('official rendered : [' + officialRendered.join(', ') + ']')
 
-  return drift
+  return drift ? 'drift' : 'in-sync'
 }
 
 function selfTest() {
@@ -191,7 +251,7 @@ function selfTest() {
 
   const base = {
     officialChildren: declaredChildKeys(blockAfter(officialRegistration, /children:\s*/)),
-    officialOwner: ownerFieldsOf(blockAfter(blockAfter(officialSlots, /'conversation\.input\.model\.options'\s*:/) ?? '', /owner:\s*/)),
+    officialOwner: ownerContractOf(officialSlots, 'conversation.input.model.options'),
     officialRendered: renderSlotKeys(officialModelSelect),
   }
 
@@ -210,7 +270,7 @@ function selfTest() {
 
   // Scenario B drill: a gained owner field must surface as missing.
   const gainedOwnerSlots = officialSlots.replace('reportFailure: (message: string) => void', 'reportFailure: (message: string) => void\n            onBeforeSwitch: () => Promise<void>')
-  const gainedOwner = ownerFieldsOf(blockAfter(blockAfter(gainedOwnerSlots, /'conversation\.input\.model\.options'\s*:/) ?? '', /owner:\s*/))
+  const gainedOwner = ownerContractOf(gainedOwnerSlots, 'conversation.input.model.options')
   const missingB = gainedOwner.filter(field => !['locked', 'dismiss', 'reportFailure'].includes(field))
   expect('detects a gained official owner field', missingB.includes('onBeforeSwitch'))
 
@@ -221,6 +281,37 @@ function selfTest() {
   )
   const moved = renderSlotKeys(movedModelSelect).filter(key => key !== 'conversation.input.model.options' && !KNOWN_EXEMPTIONS.has(key))
   expect('detects a renderSlot key outside our declaration', moved.includes('conversation.input.model.teamwork'))
+
+  // Named-owner drill (the DSH 0.3 shape): fields split across an alias and its base.
+  const namedOwnerSlots = `
+    export interface ModelMenuControls {
+      locked: boolean
+      dismiss: () => void
+      reportFailure: (message: string) => void
+    }
+    export type ModelMenuOptions = ModelMenuControls & {
+      openPane: (pane: { key: string }) => void
+    }
+    declare module '@deepseek-ai/dsh-client-ui-slots/client' {
+      interface SlotMap {
+        'conversation.input.model.options': {
+          kind: 'list'
+          scope: 'session'
+          owner: ModelMenuOptions
+        }
+      }
+    }
+  `
+  const namedOwner = ownerContractOf(namedOwnerSlots, 'conversation.input.model.options')
+  expect('reads a named owner alias together with its base', ['locked', 'dismiss', 'reportFailure', 'openPane'].every(field => namedOwner.includes(field)))
+  expect('still reads an inline owner body', base.officialOwner.join(',') === 'locked,dismiss,reportFailure')
+
+  // Removed-takeover drill: a registration that no longer names the seat must
+  // read as NOT APPLICABLE, not as an empty declaration that would report
+  // every official child as drift.
+  const withoutSeat = officialRegistration.split("'conversation.input.model'").join("'conversation.composer'")
+  expect('reads a registration without the seat as not applicable', seatChildrenOf(withoutSeat) === undefined)
+  expect('reads a registration that still names the seat as a declaration', seatChildrenOf(officialRegistration).join(',') === 'conversation.input.model.label,conversation.input.model.options')
 
   return failures === 0 ? 0 : 1
 }
@@ -235,9 +326,13 @@ function main() {
   const hostRoot = hostIndex >= 0 ? argv[hostIndex + 1] : DEFAULT_HOST
   const ourRoot = fileURLToPath(new URL('..', import.meta.url))
   console.log('watch-model-seat: host=' + hostRoot)
-  const drift = runAgainst(hostRoot, ourRoot)
-  console.log(drift ? 'RESULT: DRIFT — follow docs/dsh-compat-watch.md "模型座位插槽巡检"' : 'RESULT: IN SYNC')
-  process.exit(drift ? 1 : 0)
+  const status = runAgainst(hostRoot, ourRoot)
+  if (status === 'drift') {
+    console.log('RESULT: DRIFT — follow docs/dsh-compat-watch.md "模型座位插槽巡检"')
+    process.exit(1)
+  }
+  if (status === 'in-sync') console.log('RESULT: IN SYNC')
+  process.exit(0)
 }
 
 main()

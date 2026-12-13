@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { deriveAutoReviewAllowlist, routePairConfigured, subagentModeForEnabled, type CapabilityRouteView, type MemoryRouteView, type ModelSwitchSettingsView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js'
@@ -152,6 +152,20 @@ function useDraft<T>(snapshot: ConfigFormSnapshot<T>): [T | undefined, (value: T
   return [draft, set, reset]
 }
 
+/**
+ * Whether the Host keeps this namespace only in memory.
+ *
+ * 0.2.x published the policy on every snapshot (`mode: 'memory'`); 0.3.0
+ * dropped the field and reports the same state as a namespace that can never
+ * be written. Reading both shapes keeps one page correct on either Host.
+ * @param form - any settings form snapshot.
+ * @returns true when the document is process-local, so no write can persist.
+ */
+function memoryOnly(form: ConfigFormSnapshot<unknown>): boolean {
+  const legacy = (form as { readonly mode?: unknown }).mode
+  if (typeof legacy === 'string') return legacy === 'memory'
+  return form.status === 'unavailable' && !form.writable
+}
 function routeName(groups: readonly ModelProviderGroup[], route: CapabilityRouteView | undefined): string {
   if (route === undefined) return ''
   const provider = groups.find(group => group.id === route.provider)
@@ -317,7 +331,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   useEffect(() => {
     resyncGroupDraft()
   }, [groupProvider, switchSettings.value, subagent.value, autoReview.value, compaction.value, sessionTitle.value, memory.value, vision.value])
-  if ([subagent, switchSettings, sessionTitle].some(form => form.mode === 'memory')) {
+  if ([subagent, switchSettings, sessionTitle].some(form => memoryOnly(form))) {
     return <main className={css.section}>
       <h1 className={css.title}>{props.t('title')}</h1>
       <p role="status" className={css.hint}>{props.t('remoteSettingsUnavailable')}</p>
@@ -782,46 +796,46 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       </RouteCard>
     </section>
 
-    <ConfigGroupsCard
-      t={props.t}
-      catalog={groups}
-      groups={configGroups}
-      enabled={switchSettings.value?.configGroupsEnabled !== false}
-      disabled={busy !== undefined || switchSettings.status !== 'ready' || !switchSettings.writable}
-      busy={configGroupBusy}
-      {...(configGroupMessage === undefined ? {} : { message: configGroupMessage })}
-      onSave={async (groupId, group) => {
-        setConfigGroupBusy(true)
-        setConfigGroupMessage(undefined)
-        try {
-          await props.saveConfigGroup(groupId, group)
-          setConfigGroupMessage(props.t('saved'))
-        } catch {
-          setConfigGroupMessage(props.t('saveRejected'))
-        } finally {
-          setConfigGroupBusy(false)
-        }
-      }}
-      onToggleEnabled={async enabled => {
-        setConfigGroupBusy(true)
-        setConfigGroupMessage(undefined)
-        try {
-          await props.setConfigGroupsEnabled(enabled)
-          setConfigGroupMessage(props.t('saved'))
-        } catch {
-          setConfigGroupMessage(props.t('saveRejected'))
-        } finally {
-          setConfigGroupBusy(false)
-        }
-      }}
-    />
-
+    <ConfigGroupsCard
+      t={props.t}
+      catalog={groups}
+      groups={configGroups}
+      enabled={switchSettings.value?.configGroupsEnabled !== false}
+      disabled={busy !== undefined || switchSettings.status !== 'ready' || !switchSettings.writable}
+      busy={configGroupBusy}
+      {...(configGroupMessage === undefined ? {} : { message: configGroupMessage })}
+      onSave={async (groupId, group) => {
+        setConfigGroupBusy(true)
+        setConfigGroupMessage(undefined)
+        try {
+          await props.saveConfigGroup(groupId, group)
+          setConfigGroupMessage(props.t('saved'))
+        } catch {
+          setConfigGroupMessage(props.t('saveRejected'))
+        } finally {
+          setConfigGroupBusy(false)
+        }
+      }}
+      onToggleEnabled={async enabled => {
+        setConfigGroupBusy(true)
+        setConfigGroupMessage(undefined)
+        try {
+          await props.setConfigGroupsEnabled(enabled)
+          setConfigGroupMessage(props.t('saved'))
+        } catch {
+          setConfigGroupMessage(props.t('saveRejected'))
+        } finally {
+          setConfigGroupBusy(false)
+        }
+      }}
+    />
+
     <section className={css.group}><h2 className={css.groupLabel}>{props.t('providerGroups')}</h2>
       <RouteCard title={props.t('providerGroupsCard')} summary={props.t('providerGroupsSummary')} hint={props.t('providerGroupsHelp')} icon="providerGroups" open={open === 'providerGroups'} onToggle={() => { toggle('providerGroups') }} {...(configuredGroupCount > 0 ? { badge: String(configuredGroupCount) } : {})}>
         <p className={css.hint}>{props.t('providerGroupsBodyHelp')}</p>
         <div className={css.formGrid}>
-          <Field label={props.t('provider')} value={groupProvider} disabled={groupControlsDisabled} choices={groupProviderChoices} onChange={(next: string) => { setGroupProvider(next) }} />
-        </div>
+          <Field label={props.t('provider')} value={groupProvider} disabled={groupControlsDisabled} choices={groupProviderChoices} onChange={(next: string) => { setGroupProvider(next) }} />
+        </div>
         {groupProvider === '' || groupDraft === undefined ? <p className={css.hint}>{props.t('providerGroupPick')}</p> : <>
           <div className={css.rowCard}>
             <div className={css.rowCopy}>
@@ -906,7 +920,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
           <Actions t={props.t} busy={busy === 'providerGroups'} disabled={groupControlsDisabled || groupProvider === ''}
             {...(message?.route === 'providerGroups' ? { message: message.text } : {})}
             extra={<button type="button" className={cx(css.button, css.secondaryButton)} disabled={groupControlsDisabled || groupOf(providerGroups, groupProvider) === undefined} onClick={deleteProviderGroupCard}>{props.t('providerGroupDelete')}</button>}
-            onCancel={() => { setMessage(undefined) }}
+            onCancel={() => { setMessage(undefined) }}
             onSave={saveProviderGroupCard} />
         </>}
       </RouteCard>

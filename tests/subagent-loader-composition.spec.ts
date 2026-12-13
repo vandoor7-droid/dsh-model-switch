@@ -1,12 +1,12 @@
-import { mkdir, rm } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir } from 'node:fs/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
-import OfficialSubagentRuntime, { type ResolvedSubagentStartRequest, type SubagentCapabilities, type SubagentProvider, type SubagentRun } from '@deepseek-ai/dsh-subagent'
+import OfficialSubagentRuntime, { type ResolvedSubagentStartRequest, type SubagentProvider, type SubagentRun } from '@deepseek-ai/dsh-subagent'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import profileSubagentRuntime from '../src/subagent-runtime.js'
 import type { Config } from '../src/host-settings.js'
@@ -14,13 +14,10 @@ import type { ModelSelection } from '../src/capabilities.js'
 
 let ctx: Context | undefined
 const LAB_TEST_ROOT = 'D:/dsh-artifacts/subagent-route-stop/tests'
-let root: string | undefined
 
 afterEach(async () => {
   await ctx?.fiber.dispose()
   ctx = undefined
-  if (root !== undefined) await rm(root, { recursive: true, force: true })
-  root = undefined
 })
 
 class TestModelSwitch extends Service {
@@ -30,20 +27,35 @@ class TestModelSwitch extends Service {
   currentSettings(): Config { return { ...this.settings } }
 }
 
+/**
+ * 0.3.0 resolves a local child's routed model against the LLM registry before
+ * creating it; core routing accepts unlisted model ids, so an adapter that
+ * advertises no catalog entry still resolves the fixed route.
+ */
+class RouteCatalogAdapter extends LlmAdapter {
+  async *stream(): AsyncIterable<never> {}
+}
+
+/** The service composition, its loop factory, then the official Subagent service. */
 async function loadComposition(): Promise<Context> {
   const context = new Context()
   ctx = context
-  await mountAgentLoopTestDependencies(context)
+  await mkdir(LAB_TEST_ROOT, { recursive: true })
+  await mountAgentLoopTestDependencies(context, { workingDirectory: true })
+  await context.plugin(AgentLoop, {})
   await context.plugin(TestModelSwitch)
   await context.plugin(OfficialSubagentRuntime)
   return context
 }
 
-function parentWithRoute(route?: ModelSelection) {
-  const session = {
-    requestHeader: () => route === undefined ? undefined : { config: route },
-  }
-  return { options: {}, session } as never
+/** Start one live parent Agent through the 0.3.0 creation seam. */
+async function createParent(context: Context, route?: ModelSelection): Promise<Agent> {
+  const handle = await context.agents.create({
+    sessionId: SessionId('parent'),
+    ...(route === undefined ? {} : { agentOptions: route }),
+    meta: { cwd: LAB_TEST_ROOT },
+  })
+  return handle.agent
 }
 
 async function registerCapture(context: Context, provider: Omit<SubagentProvider, 'name'>): Promise<void> {
@@ -56,26 +68,25 @@ async function registerCapture(context: Context, provider: Omit<SubagentProvider
 function successfulRun(_request: ResolvedSubagentStartRequest): SubagentRun {
   return {
     id: SessionId('one-shot-child') as never,
-    localAgent: undefined,
     result: Promise.resolve({ stopReason: 'completed', output: [] }),
     dispose: async () => {},
   }
 }
 
-const routingCapabilities: SubagentCapabilities = {
-  agentOptions: true,
-  outputSchema: false,
-  depthLimit: false,
-  toolFilter: false,
-  persona: false,
-}
+const routingCapabilities = { agentOptions: true, agentPreset: false, outputSchema: false, depthLimit: false }
+const processWorkerCapabilities = { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false }
 
-const processWorkerCapabilities: SubagentCapabilities = {
-  agentOptions: false,
-  outputSchema: false,
-  depthLimit: false,
-  toolFilter: false,
-  persona: false,
+/** One activation on the surviving official start entry. */
+function activationOf(parent: Agent, provider = 'capture', agentOptions?: Record<string, unknown>) {
+  return {
+    provider,
+    label: 'route me',
+    delivery: 'caller' as const,
+    signal: new AbortController().signal,
+    prompt: [{ type: 'text' as const, text: 'route me' }],
+    parent,
+    ...(agentOptions === undefined ? {} : { agentOptions }),
+  }
 }
 
 describe('official Subagent route adapter', () => {
@@ -83,19 +94,16 @@ describe('official Subagent route adapter', () => {
     const context = await loadComposition()
     await context.plugin(profileSubagentRuntime)
     expect(context.subagents).toBeInstanceOf(OfficialSubagentRuntime)
-    expect(typeof context.subagents.interruptByParent).toBe('function')
+    expect(typeof context.subagents.interrupt).toBe('function')
 
     let observed: ResolvedSubagentStartRequest | undefined
-    const provider: Omit<SubagentProvider, 'name'> = {
+    await registerCapture(context, {
       capabilities: routingCapabilities,
-      inheritsParentContext: true,
+      inheritsParentContext: false,
       start: async (request) => { observed = request; return successfulRun(request) },
-    }
-    await registerCapture(context, provider)
-    await context.subagents.start('capture', {
-      prompt: [{ type: 'text', text: 'route me' }],
-      parent: parentWithRoute({ provider: 'parent-provider', model: 'parent-model' }),
     })
+    const parent = await createParent(context, { provider: 'parent-provider', model: 'parent-model' })
+    await context.subagents.startActivation(activationOf(parent))
     expect(observed?.agentOptions).toBeUndefined()
   })
 
@@ -108,13 +116,11 @@ describe('official Subagent route adapter', () => {
     let observed: ResolvedSubagentStartRequest | undefined
     await registerCapture(context, {
       capabilities: routingCapabilities,
-      inheritsParentContext: true,
+      inheritsParentContext: false,
       start: async (request) => { observed = request; return successfulRun(request) },
     })
-    await context.subagents.start('capture', {
-      prompt: [{ type: 'text', text: 'route me' }],
-      parent: parentWithRoute({ provider: 'parent-provider', model: 'parent-model' }),
-    })
+    const parent = await createParent(context, { provider: 'parent-provider', model: 'parent-model' })
+    await context.subagents.startActivation(activationOf(parent))
     expect(observed?.agentOptions).toMatchObject({ provider: 'fixed-provider', model: 'fixed-model' })
   })
 
@@ -123,7 +129,8 @@ describe('official Subagent route adapter', () => {
     const binding = context.subagents.typertRemote
     expect(context.subagents).toBeInstanceOf(OfficialSubagentRuntime)
     expect(typeof context.subagents.resolveMaxDepth).toBe('function')
-    expect(typeof context.subagents.interruptByParent).toBe('function')
+    expect(typeof context.subagents.interrupt).toBe('function')
+    expect(typeof context.subagents.interruptByUser).toBe('function')
     expect(binding?.serviceKey).toBe('subagents')
     expect(context.subagents.resolveMaxDepth('provider-managed')).toBeUndefined()
     expect(context.subagents.resolveMaxDepth(3)).toBe(3)
@@ -131,7 +138,7 @@ describe('official Subagent route adapter', () => {
     const adapter = await context.plugin(profileSubagentRuntime)
     expect(context.subagents.typertRemote?.serviceKey).toBe(binding?.serviceKey)
     await adapter.dispose()
-    expect(typeof context.subagents.interruptByParent).toBe('function')
+    expect(typeof context.subagents.interrupt).toBe('function')
     expect(context.subagents.typertRemote?.serviceKey).toBe(binding?.serviceKey)
   })
 
@@ -144,14 +151,13 @@ describe('official Subagent route adapter', () => {
     let observed: ResolvedSubagentStartRequest | undefined
     await registerCapture(context, {
       capabilities: routingCapabilities,
-      inheritsParentContext: true,
+      inheritsParentContext: false,
       start: async (request) => { observed = request; return successfulRun(request) },
     })
-    await context.subagents.start('capture', {
-      prompt: [{ type: 'text', text: 'workflow route' }],
-      parent: parentWithRoute(),
-      agentOptions: { provider: 'workflow-provider', model: 'workflow-model', maxTokens: 123 },
-    })
+    const parent = await createParent(context, { provider: 'parent-provider', model: 'parent-model' })
+    await context.subagents.startActivation(activationOf(parent, 'capture', {
+      provider: 'workflow-provider', model: 'workflow-model', maxTokens: 123,
+    }))
     expect(observed?.agentOptions).toMatchObject({ provider: 'workflow-provider', model: 'workflow-model', maxTokens: 123 })
   })
 
@@ -164,39 +170,21 @@ describe('official Subagent route adapter', () => {
       inheritsParentContext: false,
       start: async (request) => { observed = request; return successfulRun(request) },
     })
-    await context.subagents.start('capture', {
-      prompt: [{ type: 'text', text: 'external worker' }],
-      parent: parentWithRoute({ provider: 'parent-provider', model: 'parent-model' }),
-    })
+    const parent = await createParent(context, { provider: 'parent-provider', model: 'parent-model' })
+    await context.subagents.startActivation(activationOf(parent))
     expect(observed?.agentOptions).toBeUndefined()
   })
 
   it('routes a continuable child before official descriptor and Agent creation', async () => {
-    const context = new Context()
-    ctx = context
-    await mkdir(LAB_TEST_ROOT, { recursive: true })
-    root = join(LAB_TEST_ROOT, 'continuable-home')
-    await rm(root, { recursive: true, force: true })
-    await mkdir(root, { recursive: true })
-    await mountAgentLoopTestDependencies(context)
-    // SessionProjectionRegistry is mounted by the 0.1.5-rc.1 testkit; a second mount double-registers sessionProjections.
-    await context.plugin(JsonlSessionPersistence, { root })
-    await context.plugin(AgentLoop, { agents: [] })
-    await context.plugin(TestModelSwitch)
-    await context.plugin(OfficialSubagentRuntime)
+    const context = await loadComposition()
+    context.llm.registerAdapter(['fixed-provider'], new RouteCatalogAdapter())
     await context.plugin(profileSubagentRuntime)
     await context.plugin(SubagentSpawn, { providerName: 'spawn' })
-    // AgentLoop.create is async on the 0.1.5-rc.1 host; an unawaited call hands startContinuable a Promise without .session.
-    const parent = await context.agentLoop.create(SessionId('parent'), { provider: 'parent-provider', model: 'parent-model' })
+    const parent = await createParent(context, { provider: 'parent-provider', model: 'parent-model' })
     ;(context.modelSwitch as unknown as TestModelSwitch).settings = {
       subagentMode: 'fixed', subagentProvider: 'fixed-provider', subagentModel: 'fixed-model',
     }
-    const started = await context.subagents.startContinuable({
-      provider: 'spawn',
-      label: 'continuable child',
-      request: { prompt: [{ type: 'text', text: 'route child' }], parent },
-      signal: new AbortController().signal,
-    })
+    const started = await context.subagents.startActivation(activationOf(parent, 'spawn'))
     expect(context.agents.get(started.childId)?.options).toMatchObject({ provider: 'fixed-provider', model: 'fixed-model' })
   })
 })

@@ -1,8 +1,12 @@
-import React from 'react'
-import { describe, expect, it, vi } from 'vitest'
-import { act, create } from 'react-test-renderer'
+// @vitest-environment happy-dom
+
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ConfigGroupsCard } from '../../src/client/ConfigGroupsCard.tsx'
 import type { ConfigGroup } from '../../src/config-group.js'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const t = (key: string): string => key
 
@@ -22,21 +26,31 @@ const DEEP: ConfigGroup = {
   routes: { compactProvider: 'apigoto', compactModel: 'probe-memory' },
 }
 
-interface Mounted {
-  readonly tree: ReturnType<typeof create>
-  readonly onSave: ReturnType<typeof vi.fn>
-  readonly onToggleEnabled: ReturnType<typeof vi.fn>
-  text(): string
-  button(needle: string): { props: Record<string, unknown> }
-  click(needle: string): Promise<void>
+let mounted: { container: HTMLDivElement, root: Root } | undefined
+
+afterEach(async () => {
+  if (mounted !== undefined) await act(async () => { mounted?.root.unmount() })
+  mounted?.container.remove()
+  mounted = undefined
+  document.body.replaceChildren()
+})
+
+/** Drive a controlled input the way a user does: native setter, then the input event React listens to. */
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
 }
 
-async function mount(groups: readonly ConfigGroup[] = [DEEP]): Promise<Mounted> {
+async function mount(groups: readonly ConfigGroup[] = [DEEP]) {
   const onSave = vi.fn(async () => undefined)
   const onToggleEnabled = vi.fn(async () => undefined)
-  let tree!: ReturnType<typeof create>
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  mounted = { container, root }
   await act(async () => {
-    tree = create(
+    root.render(
       <ConfigGroupsCard
         t={t as never}
         catalog={CATALOG}
@@ -49,36 +63,31 @@ async function mount(groups: readonly ConfigGroup[] = [DEEP]): Promise<Mounted> 
       />,
     )
   })
-  const textOf = (node: unknown): string =>
-    typeof node === 'string' ? node
-      : Array.isArray(node) ? node.map(textOf).join(' ')
-        : node !== null && typeof node === 'object' ? textOf((node as { children?: unknown[] }).children ?? [])
-          : ''
-  const buttons = (): Array<{ props: Record<string, unknown>; children: unknown[] }> => {
-    const out: Array<{ props: Record<string, unknown>; children: unknown[] }> = []
-    const visit = (node: unknown): void => {
-      if (node === null || typeof node !== 'object') return
-      const item = node as { type?: unknown; props?: Record<string, unknown>; children?: unknown[] }
-      if (item.type === 'button' && item.props !== undefined) out.push({ props: item.props, children: item.children ?? [] })
-      for (const child of item.children ?? []) visit(child)
-    }
-    visit(tree.toJSON())
-    return out
+  const buttons = (): HTMLButtonElement[] => [...container.querySelectorAll<HTMLButtonElement>('button')]
+  const findButton = (needle: string): HTMLButtonElement => {
+    const hit = buttons().find(button => (button.textContent ?? '').includes(needle))
+    if (hit === undefined) throw new Error('button not found: ' + needle + ' in ' + buttons().map(button => button.textContent).join(' | '))
+    return hit
+  }
+  const field = (placeholder: string): HTMLInputElement => {
+    const hit = container.querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)
+    if (hit === null) throw new Error('input not found: ' + placeholder)
+    return hit
   }
   return {
-    tree,
+    container,
+    root,
     onSave,
     onToggleEnabled,
-    text: () => textOf(tree.toJSON()),
-    button: needle => {
-      const hit = buttons().find(row => textOf(row.children).includes(needle))
-      if (hit === undefined) throw new Error('button not found: ' + needle + ' in ' + buttons().map(row => textOf(row.children)).join(' | '))
-      return hit
+    text: (): string => container.textContent ?? '',
+    button: findButton,
+    click: async (needle: string): Promise<void> => {
+      const hit = findButton(needle)
+      await act(async () => { hit.click() })
     },
-    click: async needle => {
-      const hit = buttons().find(row => textOf(row.children).includes(needle))
-      if (hit === undefined) throw new Error('button not found: ' + needle)
-      await act(async () => { (hit.props.onClick as () => void)() })
+    type: async (placeholder: string, value: string): Promise<void> => {
+      const input = field(placeholder)
+      await act(async () => { typeInto(input, value) })
     },
   }
 }
@@ -99,8 +108,7 @@ describe('ConfigGroupsCard', () => {
   it('refuses a reserved group id before anything is staged', async () => {
     const card = await mount()
     await card.click('configGroupsNew')
-    const input = card.tree.root.findAllByProps({ placeholder: 'deep' })[0]!
-    await act(async () => { (input.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'deep-vision' } }) })
+    await card.type('deep', 'deep-vision')
     await card.click('configGroupsCreate')
     expect(card.text()).toContain('configGroupsIdReserved')
     expect(card.onSave).not.toHaveBeenCalled()
@@ -109,8 +117,7 @@ describe('ConfigGroupsCard', () => {
   it('stages a new group and saves it with empty routes', async () => {
     const card = await mount()
     await card.click('configGroupsNew')
-    const input = card.tree.root.findAllByProps({ placeholder: 'deep' })[0]!
-    await act(async () => { (input.props.onChange as (event: { target: { value: string } }) => void)({ target: { value: 'wide' } }) })
+    await card.type('deep', 'wide')
     await card.click('configGroupsCreate')
     expect(card.text()).toContain('configGroupsMain')
     await card.click('save')

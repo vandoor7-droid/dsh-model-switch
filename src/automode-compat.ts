@@ -450,9 +450,12 @@ export function installAutomodeCompat(
   }
   refreshPreset(true)
 
-  const dispose = ctx.on('loader/patch-context', function (this: unknown, first: unknown, second?: unknown) {
-    // Waterfall listeners receive `(entry, next)`; accept a `this`-bound entry too.
-    const nextFn = (typeof first === 'function' ? first : second) as (() => unknown) | undefined
+  // `loader/patch-context` is a waterfall. Loaders 1.1+ call `(entry, next)`
+  // with `this` unset; the older `this`-bound entry shape is still accepted so
+  // a 1.0.x Host keeps working. Returning `next()` is what lets the loader
+  // refresh this entry's context and apply its config.
+  const dispose = ctx.on('loader/patch-context', function (this: unknown, first: unknown, second?: unknown): void | Promise<void> {
+    const nextFn = (typeof first === 'function' ? first : second) as (() => void | Promise<void>) | undefined
     const candidate = typeof first === 'function' ? this : first
     if (isAutomodeEntry(candidate)) applying(candidate as Entry, false)
     return nextFn === undefined ? undefined : nextFn()

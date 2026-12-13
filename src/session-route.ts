@@ -291,9 +291,168 @@ export function resolveCapabilityRoute(
   return groupRoute(settings, provider, capability, sessionId) ?? deploymentRoute(settings, capability)
 }
 
-/** The subset of the projection registry this module reads; structural so a missing package never breaks a build. */
+/** The `modelSelection` projection state this module reads. */
+interface ModelSelectionState {
+  readonly lastUsed?: ModelSelection | null
+  readonly pending?: ModelSelection | null
+}
+
+/**
+ * The subset of the projection registry this module reads.
+ *
+ * Both faces are optional: a registry without the handle API keeps the
+ * deprecated registry-level read, and a profile without the projection package
+ * exposes no registry at all.
+ */
 interface ModelSelectionReader {
-  stateOf(session: Session, key: 'modelSelection'): { readonly lastUsed?: ModelSelection | null; readonly pending?: ModelSelection | null } | undefined
+  /** Handle API: an awaitable yielding one reader for this unit. */
+  register?(definition: unknown): unknown
+  /** Deprecated registry-level read; the only face before the handle is ready. */
+  stateOf?(session: Session, key: 'modelSelection'): unknown
+}
+
+/** The awaited registration: reads this unit's state for one Session. */
+interface ModelSelectionHandle {
+  stateOf(session: Session): unknown
+}
+
+/** One registry's retained handle and the preparation that yields it. */
+interface ProjectionBinding {
+  /** Retained handle; absent while preparation runs or after it gave up. */
+  handle?: ModelSelectionHandle
+  /** Preparation result; false when this host has no usable handle API. */
+  ready: Promise<boolean>
+}
+
+/** Per-registry bindings, keyed by the registry object so one process registers once. */
+const projectionBindings = new WeakMap<object, ProjectionBinding>()
+
+/**
+ * Whether a value is awaitable.
+ *
+ * Cordis registration results are callable thenables rather than native
+ * promises, so `instanceof Promise` would miss them.
+ * @param value - the value a registration returned.
+ * @returns whether awaiting it yields a result.
+ */
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false
+  return typeof (value as { then?: unknown }).then === 'function'
+}
+
+/**
+ * Load the durable model-selection definition from its owning package.
+ *
+ * The definition is the owner's own fold, so registering it joins the existing
+ * unit instead of defining a second one; the import stays optional because a
+ * profile that does not mount the owning package keeps the legacy read.
+ * @returns The definition, or undefined when no installed package exports one.
+ */
+async function loadModelSelectionDefinition(): Promise<unknown> {
+  try {
+    const module = await import('@deepseek-ai/dsh-agent')
+    const exported = module as unknown as Record<string, unknown>
+    return exported['modelSelectionProjectionDefinition'] ?? exported['modelSelectionProjection']
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Retain one handle for the model-selection projection of one registry.
+ *
+ * DSH deprecated `registry.stateOf(session, key)`: it answers nothing once no
+ * plugin holds the key and warns on first use. Registering the owner's own
+ * definition shares the unit (registrations are reference counted), so the
+ * retained handle reads the same fold the Agent writes. A host whose `register`
+ * is absent, not awaitable (an old disposer-shaped API), or that rejects keeps
+ * the deprecated read, so both are feature probes rather than requirements.
+ * @param registry - the `sessionProjections` service.
+ * @returns The binding; its `ready` settles once preparation finished.
+ */
+function bindingOf(registry: object): ProjectionBinding {
+  const existing = projectionBindings.get(registry)
+  if (existing !== undefined) return existing
+  const reader = registry as ModelSelectionReader
+  const binding: ProjectionBinding = { ready: Promise.resolve(false) }
+  projectionBindings.set(registry, binding)
+  if (typeof reader.register !== 'function') return binding
+  binding.ready = (async (): Promise<boolean> => {
+    try {
+      const definition = await loadModelSelectionDefinition()
+      if (definition === undefined) return false
+      const registration = reader.register!(definition)
+      if (!isThenable(registration)) return false
+      const handle = await registration
+      if (handle === null || typeof handle !== 'object') return false
+      if (typeof (handle as { stateOf?: unknown }).stateOf !== 'function') return false
+      binding.handle = handle as ModelSelectionHandle
+      return true
+    } catch {
+      return false
+    }
+  })()
+  return binding
+}
+
+/** Narrow one untrusted projection read to the shape this module reads. */
+function asModelSelectionState(value: unknown): ModelSelectionState | undefined {
+  if (value === null || typeof value !== 'object') return undefined
+  return value as ModelSelectionState
+}
+
+/**
+ * Read the state of the durable model-selection projection.
+ *
+ * Prefers the retained handle and falls back to the deprecated registry-level
+ * read while preparation runs, or on a host that never had the handle API. Both
+ * faces are synchronous, so every caller keeps its synchronous contract; a
+ * profile without the projection package resolves to undefined, which callers
+ * already treat as "no observable provider".
+ * @param ctx - context that may expose `sessionProjections`.
+ * @param session - the session whose selection is read.
+ * @returns The projection state, or undefined when none is readable.
+ */
+export function modelSelectionStateOf(ctx: Context, session: Session): ModelSelectionState | undefined {
+  let registry: object | undefined
+  try {
+    registry = ctx.get('sessionProjections', false) as unknown as object | undefined
+  } catch {
+    registry = undefined
+  }
+  if (registry === undefined || registry === null) return undefined
+  const binding = bindingOf(registry)
+  if (binding.handle !== undefined) {
+    try {
+      return asModelSelectionState(binding.handle.stateOf(session))
+    } catch {
+      return undefined
+    }
+  }
+  try {
+    return asModelSelectionState((registry as ModelSelectionReader).stateOf?.(session, 'modelSelection'))
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Start (or reuse) the handle registration behind {@link modelSelectionStateOf}.
+ *
+ * Callers may await this to install the handle before the first read; readers
+ * that do not await it simply keep using the deprecated face until it settles.
+ * @param ctx - context that may expose `sessionProjections`.
+ * @returns Whether a handle was retained once preparation settled.
+ */
+export function prepareModelSelectionProjection(ctx: Context): Promise<boolean> {
+  let registry: object | undefined
+  try {
+    registry = ctx.get('sessionProjections', false) as unknown as object | undefined
+  } catch {
+    registry = undefined
+  }
+  if (registry === undefined || registry === null) return Promise.resolve(false)
+  return bindingOf(registry).ready
 }
 
 /**
@@ -303,13 +462,7 @@ interface ModelSelectionReader {
  * @returns The pending provider, else the last-used provider, else undefined.
  */
 function projectionProvider(ctx: Context, session: Session): string | undefined {
-  let state: { readonly lastUsed?: ModelSelection | null; readonly pending?: ModelSelection | null } | undefined
-  try {
-    const registry = ctx.get('sessionProjections', false) as unknown as ModelSelectionReader | undefined
-    state = registry?.stateOf(session, 'modelSelection')
-  } catch {
-    state = undefined
-  }
+  const state = modelSelectionStateOf(ctx, session)
   if (state === undefined) return undefined
   if (present(state.pending?.provider)) return state.pending.provider
   if (present(state.lastUsed?.provider)) return state.lastUsed.provider

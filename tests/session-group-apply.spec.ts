@@ -12,6 +12,7 @@ import {
   type GroupSelection,
 } from '../src/session-group-apply.js'
 import type { GroupProviderRuntime } from '../src/twin-adapter.js'
+import { prepareModelSelectionProjection } from '../src/session-route.js'
 
 const DEEP: ConfigGroup = {
   groupId: 'deep',
@@ -60,6 +61,8 @@ function host(options: {
   sessionObjects?: Record<string, unknown>
   /** What the model-selection projection reports for any session. */
   projections?: unknown
+  /** A registry object used instead of the legacy projection fixture. */
+  projectionRegistry?: unknown
   /** The settings seam the Host writes through. */
   settingsForm?: { update(name: string, patch: unknown): Promise<void> }
 } = {}) {
@@ -71,6 +74,7 @@ function host(options: {
     agents: { get: (id: string) => options.agents?.[id] },
     ...(options.defaultSelection === undefined ? {} : { agentDefaultModel: { currentSelection: () => options.defaultSelection } }),
     ...(options.projections === undefined ? {} : { sessionProjections: { stateOf: () => options.projections } }),
+    ...(options.projectionRegistry === undefined ? {} : { sessionProjections: options.projectionRegistry }),
     ...(options.settingsForm === undefined ? {} : { settings: options.settingsForm }),
   }
   const ctx = {
@@ -306,6 +310,28 @@ describe('installSessionGroupApply', () => {
     const { agent, selections } = fakeAgent({ provider: 'ms-deep', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
     const h = host({ projections: { lastUsed: { provider: 'ms-deep', model: 'gpt-6.1-sol' }, pending: null } })
     installSessionGroupApply(h.ctx, () => settings({ groupId: 'deep' }), h.runtime)
+    const session = (agent as { session: object }).session
+    ;(h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, {
+      type: 'model/selection',
+      data: { provider: 'apigoto', model: 'home-model' },
+    })
+    h.handlers.get('agent/status')!({ agent })
+    expect(selections).toEqual([])
+  })
+
+  it('reads the consumed route through the awaited projection handle', async () => {
+    const { agent, selections } = fakeAgent({ provider: 'ms-deep', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
+    // This registry refuses the deprecated face, so a read that bypassed the
+    // handle would leave the session unmarked and the group re-applied below.
+    const registry = {
+      register: () => Promise.resolve({ stateOf: () => ({ lastUsed: { provider: 'ms-deep' }, pending: null }) }),
+      stateOf: () => { throw new Error('deprecated registry read') },
+    }
+    const h = host({ projectionRegistry: registry })
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'deep' }), h.runtime)
+    // The installer warms this same registration; awaiting it makes the test
+    // independent of module-loading timing.
+    await prepareModelSelectionProjection(h.ctx)
     const session = (agent as { session: object }).session
     ;(h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, {
       type: 'model/selection',

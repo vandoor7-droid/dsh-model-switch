@@ -12,9 +12,6 @@ import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader'
  */
 export const PRESET_ROW_IDS = ['preset-standard', 'preset-ptc', 'preset-cordis'] as const
 
-/** The preset ids those rows declare (`preset-…` is only the row id). */
-const PRESET_IDS = ['standard', 'ptc', 'cordis'] as const
-
 /** The presentation row every preset uses for its child plugin list. */
 const PRESET_PACKAGE = '@deepseek-ai/dsh-agent-preset'
 /** DSH's own compaction engine inside a preset's compaction group. */
@@ -95,15 +92,33 @@ export function bridgePresetConfig(config: unknown): { config: unknown; changed:
 }
 
 /**
+ * Every agent-preset declaring row in the loader tree.
+ *
+ * DSH 0.3 mounts its roster from the composition instead of a fixed list this
+ * plugin knows: `standard`, `chat`, `ptc`, `minimal`, and `cordis` all declare
+ * the same package, and a deployment can add or rename one. Matching on the
+ * declaring package rather than on the row id keeps every present and future
+ * preset on the routed engine.
+ * @param loader - the host loader.
+ * @returns The declaring entries in tree order; empty without a loader.
+ */
+export function presetEntries(loader: Loader | undefined): Entry[] {
+  if (!loader) return []
+  const entries: Entry[] = []
+  for (const entry of loader.entries()) {
+    if (entry.options?.name === PRESET_PACKAGE) entries.push(entry)
+  }
+  return entries
+}
+
+/**
  * Locate one preset row in the loader tree.
  * @param loader - the host loader.
- * @param id - the preset id (`standard`, `ptc`, `cordis`).
+ * @param id - the preset id (`standard`, `ptc`, `cordis`, `chat`, `minimal`).
  * @returns The declaring entry, or undefined when this profile has no such preset.
  */
 export function presetEntry(loader: Loader | undefined, id: string): Entry | undefined {
-  if (!loader) return undefined
-  for (const entry of loader.entries()) {
-    if (entry.options?.name !== PRESET_PACKAGE) continue
+  for (const entry of presetEntries(loader)) {
     const config = entry.options?.config
     if (isRecord(config) && config.id === id) return entry
   }
@@ -111,7 +126,73 @@ export function presetEntry(loader: Loader | undefined, id: string): Entry | und
 }
 
 /**
- * Bridge every shipped preset in the running composition.
+ * The preset id one declaring row names, for logs and reports.
+ * @param entry - one declaring entry.
+ * @returns The preset id its config names, else the loader row id.
+ */
+function presetIdOf(entry: Entry): string {
+  const config = entry.options?.config
+  if (isRecord(config) && typeof config.id === 'string') return config.id
+  return String(entry.options?.id ?? 'unknown')
+}
+
+/**
+ * Swap one declaring row's nested official engine for the routed one, in place.
+ *
+ * The Loader reads `entry.options.config` when it mounts or reloads the row, and
+ * a preset registry keeps that same object as its registered definition, so
+ * rewriting the raw config is enough to make the next mount carry the bridge.
+ * The transform is idempotent, so a second pass changes nothing.
+ * @param entry - one loader entry; a row declaring another package is ignored.
+ * @returns Whether the row's stored config changed.
+ */
+export function bridgePresetEntry(entry: Entry): boolean {
+  if (entry.options?.name !== PRESET_PACKAGE) return false
+  const { config, changed } = bridgePresetConfig(entry.options?.config)
+  if (!changed) return false
+  entry.options.config = config
+  return true
+}
+
+/** Contexts whose Loader listeners are already installed. */
+const bridgeInstalled = new WeakSet<object>()
+
+/**
+ * Keep every declaration bridged as the Loader creates and mounts it.
+ *
+ * The waterfall listener runs before the Loader starts the row (prepended, so
+ * the raw config is rewritten before any other listener reads it), which covers
+ * a session mounting its preset subtree and a profile edit reloading the
+ * declaration. The entry-init listener covers an entry the Loader has just
+ * constructed: its constructor fires before the options are assigned, so that
+ * bridge runs on the next microtask, still ahead of the entry's own import.
+ * @param ctx - the Host plugin context that owns the listeners.
+ */
+export function installPresetBridge(ctx: Context): void {
+  if (typeof (ctx as { on?: unknown }).on !== 'function') return
+  if (bridgeInstalled.has(ctx)) return
+  bridgeInstalled.add(ctx)
+  const bridge = (entry: Entry): void => {
+    try {
+      bridgePresetEntry(entry)
+    } catch (cause) {
+      ctx.logger.warn(`model-switch: failed to bridge agent preset ${presetIdOf(entry)}`)
+      ctx.logger.warn(cause)
+    }
+  }
+  ctx.on('loader/patch-context', async (entry, next) => {
+    bridge(entry)
+    await next()
+  }, { prepend: true })
+  ctx.on('loader/entry-init', entry => {
+    // The constructor fires before the Loader assigns `options`; bridge once
+    // they are stored, which is still before the entry imports its plugin.
+    void Promise.resolve().then(() => bridge(entry))
+  })
+}
+
+/**
+ * Bridge every agent-preset declaration in the running composition.
  *
  * Runs at Host startup, before any session can use a preset, so the wrapped
  * engine is in place for the first session. An entry that has not started yet
@@ -119,6 +200,11 @@ export function presetEntry(loader: Loader | undefined, id: string): Entry | und
  * bridge); a started entry is reloaded through the public loader update. A
  * preset without a compaction group is skipped, and a bridge failure is logged
  * without failing the row: the official presets keep working.
+ *
+ * The same call installs the Loader listeners that keep the bridge in place
+ * afterwards: DSH 0.3 mounts a preset subtree per session and a profile edit
+ * rewrites the declaration, so a startup-only pass would be bypassed by the
+ * next mount.
  * @param ctx - the Host plugin context.
  * @returns The preset ids that were bridged.
  */
@@ -130,13 +216,13 @@ export async function bridgeAgentPresets(ctx: Context): Promise<readonly string[
     loader = undefined
   }
   if (loader === undefined) return []
+  installPresetBridge(ctx)
   const bridged: string[] = []
-  for (const id of PRESET_IDS) {
-    const entry = presetEntry(loader, id)
-    if (entry === undefined) continue
-    const { config, changed } = bridgePresetConfig(entry.options.config)
-    if (!changed) continue
+  for (const entry of presetEntries(loader)) {
+    const id = presetIdOf(entry)
     try {
+      const { config, changed } = bridgePresetConfig(entry.options?.config)
+      if (!changed) continue
       if (entry.fiber === undefined) {
         // Not activated yet: replace the raw config so the first mount uses it.
         entry.options.config = config

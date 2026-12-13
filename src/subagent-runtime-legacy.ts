@@ -1,10 +1,15 @@
 import OfficialSubagentRuntime, {
-  type ContinuableStart,
-  type ContinuableStartSpec,
+  type SubagentActivation,
+  type SubagentActivationSpec,
   type SubagentRun,
   type SubagentStartRequest,
 } from '@deepseek-ai/dsh-subagent'
-import { routeSubagentRequest, type SubagentActivationSpecLike } from './subagent-runtime.js'
+import type { MessageId } from '@deepseek-ai/dsh-llm'
+import {
+  routeSubagentRequest,
+  type ContinuableStartSpecLike,
+  type SubagentActivationSpecLike,
+} from './subagent-runtime.js'
 import { sessionSubagentRouteOf } from './session-route.js'
 
 /** Previously published startup error; retained for consumers of this module. */
@@ -99,12 +104,20 @@ function publicMethod(method: string): (this: unknown, ...args: unknown[]) => un
 }
 
 /**
+ * Structural stand-ins for `ContinuableStart` and `ContinuableStartSpec`, which
+ * 0.3.0's `@deepseek-ai/dsh-subagent` no longer exports. The deprecated subclass
+ * only forwards the official result, so both shapes stay opaque here.
+ */
+type ContinuableStartSpec = ContinuableStartSpecLike
+interface ContinuableStart { readonly [field: string]: unknown }
+
+/**
  * @deprecated Kept importable for existing consumers, not mounted by the bundle.
  * Install profileSubagentRuntime around the official service instead: the
  * official Loader row must remain enabled to own its strict Typert definitions.
  */
 export class ModelSwitchSubagentRuntime extends OfficialSubagentRuntime {
-  static inject = subagentRuntimeInject((OfficialSubagentRuntime as unknown as { inject?: readonly string[] }).inject)
+  static override inject = subagentRuntimeInject((OfficialSubagentRuntime as unknown as { inject?: readonly string[] }).inject)
 
   private routed<T extends Pick<SubagentStartRequest, 'parent' | 'agentOptions'>>(name: string, request: T): T {
     const provider = this.ctx.subagents.getProvider(name)
@@ -112,14 +125,18 @@ export class ModelSwitchSubagentRuntime extends OfficialSubagentRuntime {
     return routeSubagentRequest(request, sessionSubagentRouteOf(this.ctx, request.parent.session, this.ctx.modelSwitch.currentSettings()))
   }
 
-  override start(name: string, request: SubagentStartRequest): Promise<SubagentRun> {
+  // `start` and `startContinuable` belong to the pre-0.3.0 official surface.
+  // 0.3.0's class no longer declares them, so they stay plain methods whose
+  // forwarded `publicMethod()` lookup feature-detects the installed host.
+  start(name: string, request: SubagentStartRequest): Promise<SubagentRun> {
     return Reflect.apply(publicMethod('start'), this, [name, this.routed(name, request)]) as Promise<SubagentRun>
   }
-  override startContinuable(spec: ContinuableStartSpec): Promise<ContinuableStart> {
+  startContinuable(spec: ContinuableStartSpec): Promise<ContinuableStart> {
     return Reflect.apply(publicMethod('startContinuable'), this, [{ ...spec, request: this.routed(spec.provider, spec.request) }]) as Promise<ContinuableStart>
   }
-  startActivation(spec: SubagentActivationSpecLike): Promise<unknown> {
-    const request = spec.request ?? spec
-    return Reflect.apply(publicMethod('startActivation'), this, [{ ...spec, request: this.routed(spec.provider, request) }]) as Promise<unknown>
+  override startActivation(spec: SubagentActivationSpecLike | SubagentActivationSpec): Promise<SubagentActivation & { readonly messageId: MessageId }> {
+    const routed = spec as SubagentActivationSpecLike
+    const request = routed.request ?? routed
+    return Reflect.apply(publicMethod('startActivation'), this, [{ ...spec, request: this.routed(routed.provider, request) }]) as Promise<SubagentActivation & { readonly messageId: MessageId }>
   }
 }

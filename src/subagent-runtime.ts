@@ -358,8 +358,16 @@ export function installSubagentDiscoveryHint(ctx: Context): () => void {
   if (registerRestore !== undefined) restores.push(registerRestore)
   // A host-plane registration may predate this row (or land while it loads):
   // sweep the global view for it, retrying briefly and on registry changes.
+  // 0.3.0 throws `ToolRegistryUnavailableError` from `get()` until a native or
+  // PTC registry root resolves for this scope; an unavailable registry ends
+  // this round only, and the interval and `tools/change` retry once it lands.
   const sweep = (): void => {
-    const definition = tools.get(SUBAGENT_MODEL_DISCOVERY_TOOL)
+    let definition: { readonly execute?: unknown } | undefined
+    try {
+      definition = tools.get(SUBAGENT_MODEL_DISCOVERY_TOOL)
+    } catch {
+      return
+    }
     if (definition !== undefined && wrapExecute(definition as object)) announce()
   }
   sweep()

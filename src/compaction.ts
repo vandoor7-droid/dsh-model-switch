@@ -27,6 +27,25 @@ type EngineClass = EngineModule['default']
 type MountedEngine = Awaited<ReturnType<Context['plugin']>>
 
 /**
+ * How long one engine mount may stay pending before the row reports it.
+ *
+ * DSH 0.3's engine registers its Session projection from `[Service.init]`, so a
+ * profile that cannot satisfy that registration leaves the fiber loading
+ * forever (awaiting a Cordis fiber settles only when its lifecycle work does).
+ * The deadline turns that silence into a logged failure the next settings
+ * change retries, instead of a row that never activates and never explains why.
+ */
+export const MOUNT_TIMEOUT_MS = 30_000
+
+/** One engine mount that stayed pending past its deadline. */
+export class MountTimeoutError extends Error {
+  constructor(readonly timeoutMs: number) {
+    super(`the compaction engine did not activate within ${timeoutMs} ms`)
+    this.name = 'MountTimeoutError'
+  }
+}
+
+/**
  * Both identifiers trimmed and non-empty; undefined means "official default".
  *
  * Each summarization call derives its route per session (the session's provider
@@ -108,6 +127,74 @@ export function compactionRouteOf(settings: {
  */
 const compactionSession = new AsyncLocalStorage<string | undefined>()
 
+/**
+ * Summarization output cap for one shrink retry; undefined outside a retry.
+ *
+ * The official engine refuses a checkpoint that is not smaller than the span it
+ * replaces (`summary is not smaller than the shadowed content`). A retry with a
+ * capped summary is the only way to land a smaller checkpoint without changing
+ * the engine, so this binding carries the cap from the wrapper that caught the
+ * refusal down to the `ctx.llm` proxy that shapes the summarization request.
+ */
+const compactionRetryCap = new AsyncLocalStorage<number | undefined>()
+
+/** The official refusal when a framed summary is not smaller than the span it replaces. */
+const SHRINK_REFUSAL = /summary is not smaller than the shadowed content \((\d+) estimated framed tokens >= (\d+)\)/
+
+/** Smallest replaced span a capped retry can still summarize; below it nothing helps. */
+export const SHRINK_RETRY_MIN_SHADOWED = 512
+
+/** Floor for a retry cap, so a retry never asks for a degenerate summary. */
+export const SHRINK_RETRY_MIN_CAP = 256
+
+/** Share of the replaced span one retry may spend on its summary. */
+export const SHRINK_RETRY_RATIO = 0.5
+
+/** The two token counts the official refusal reports. */
+export interface ShrinkRefusal {
+  /** Estimated tokens of the framed summary the engine rejected. */
+  readonly framed: number
+  /** Estimated route tokens of the span the summary would have replaced. */
+  readonly shadowed: number
+}
+
+/**
+ * Read the official shrink refusal out of an engine error.
+ * @param error - whatever `compactRegion` threw.
+ * @returns both token counts, or undefined for any other failure.
+ */
+export function shrinkRefusalOf(error: unknown): ShrinkRefusal | undefined {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : ''
+  const match = SHRINK_REFUSAL.exec(message)
+  if (match === null) return undefined
+  const framed = Number(match[1])
+  const shadowed = Number(match[2])
+  if (!Number.isSafeInteger(framed) || !Number.isSafeInteger(shadowed)) return undefined
+  return { framed, shadowed }
+}
+
+/**
+ * The summary output cap one retry may use for a refused span.
+ * @param refusal - the parsed official refusal.
+ * @returns the cap, or undefined when the span is too small to summarize usefully.
+ */
+export function shrinkRetryCapOf(refusal: ShrinkRefusal): number | undefined {
+  if (refusal.shadowed < SHRINK_RETRY_MIN_SHADOWED) return undefined
+  return Math.max(SHRINK_RETRY_MIN_CAP, Math.floor(refusal.shadowed * SHRINK_RETRY_RATIO))
+}
+
+/** What one shrink retry reports to the row's logger. */
+export interface ShrinkRetryEvent {
+  /** Session the retry belongs to, when the engine was handed one. */
+  readonly sessionId: string | undefined
+  /** Estimated tokens of the rejected summary. */
+  readonly framed: number
+  /** Estimated tokens of the span it would have replaced. */
+  readonly shadowed: number
+  /** Summary output cap the retry runs under. */
+  readonly cap: number
+}
+
 
 /** The agent slice the session binding reads; everything else is the engine's. */
 interface AgentLike {
@@ -150,9 +237,10 @@ export function boundCompactionRoute(
  * the narrowing then falls back to the provider's default group instead of
  * failing, which is exactly the pre-binding behaviour.
  * @param base - the official engine class.
+ * @param onShrinkRetry - optional diagnostic sink for one capped shrink retry.
  * @returns the wrapped class, or `base` when the entry is not overridable.
  */
-export function sessionBoundEngine(base: EngineClass): EngineClass {
+export function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void): EngineClass {
   const proto = base.prototype as unknown as Record<string, unknown>
   if (typeof proto['compactIfNeeded'] !== 'function') return base
   /** The official signature, so the override stays interchangeable. */
@@ -167,7 +255,45 @@ export function sessionBoundEngine(base: EngineClass): EngineClass {
       return compactionSession.run(session, () => super.compactIfNeeded(agent, trigger, signal))
     }
   }
-  return SessionBoundEngine as unknown as EngineClass
+  const wrapped = SessionBoundEngine as unknown as EngineClass
+  wrapCompactRegion(wrapped, onShrinkRetry)
+  return wrapped
+}
+
+/** One `compactRegion` call, as the engine dispatches it on `this`. */
+type RegionCall = (this: unknown, start: unknown, end: unknown, agent: unknown, signal?: AbortSignal) => Promise<unknown>
+
+/**
+ * Retry one refused region once with a capped summary.
+ *
+ * `compactRegion` is the entry every automatic trigger funnels through (step
+ * pressure, model switch, context overflow), so wrapping it on the subclass
+ * prototype covers all of them without touching the engine. The manual
+ * `compactNow` path calls the region helper directly and keeps the official
+ * behaviour. The engine refuses a checkpoint that is not smaller than the span
+ * it replaces; when that span is small the model's own summary length decides,
+ * and one retry with the summary capped below the span is the only way to land
+ * a smaller checkpoint. Every other failure, an aborted signal and a second
+ * refusal stay exactly as the engine raised them.
+ * @param wrapped - the session-bound engine class.
+ * @param onShrinkRetry - optional diagnostic sink for the retry.
+ */
+function wrapCompactRegion(wrapped: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void): void {
+  const proto = wrapped.prototype as unknown as Record<string, unknown>
+  const official = proto['compactRegion']
+  if (typeof official !== 'function') return
+  const call = official as RegionCall
+  proto['compactRegion'] = async function (this: unknown, start: unknown, end: unknown, agent: unknown, signal?: AbortSignal): Promise<unknown> {
+    try {
+      return await call.call(this, start, end, agent, signal)
+    } catch (error) {
+      const refusal = shrinkRefusalOf(error)
+      const cap = refusal === undefined ? undefined : shrinkRetryCapOf(refusal)
+      if (refusal === undefined || cap === undefined || signal?.aborted === true) throw error
+      onShrinkRetry?.({ sessionId: sessionIdOfAgent(agent), framed: refusal.framed, shadowed: refusal.shadowed, cap })
+      return await compactionRetryCap.run(cap, () => call.call(this, start, end, agent, signal))
+    }
+  }
 }
 
 /**
@@ -308,23 +434,27 @@ export function compactionLlm<T extends CompactionLlm>(
     get(target, property, _receiver) {
       if (property === 'stream') {
         return (options: GenerateOptions): AsyncIterable<StreamChunk> => {
+          let route: CompactionRoute | undefined
           if (options.purpose === 'compaction' && typeof options.sessionId === 'string' && options.sessionId.trim() !== '') {
-            let route: CompactionRoute | undefined
             try {
               route = resolve(options.sessionId)
             } catch (cause) {
               onError?.(cause)
               route = undefined
             }
-            if (route !== undefined) {
-              if (Object.isFrozen(options)) {
-                return target.stream({ ...options, provider: route.provider, model: route.model })
-              }
-              options.provider = route.provider
-              options.model = route.model
-            }
           }
-          return target.stream(options)
+          // One shrink retry runs under a summary cap; nothing else is shaped.
+          const cap = options.purpose === 'compaction' ? compactionRetryCap.getStore() : undefined
+          if (route === undefined && cap === undefined) return target.stream(options)
+          // A frozen envelope is copied; anything else is shaped in place, so the
+          // engine still records the exact route that wrote the summary.
+          const shaped: GenerateOptions = Object.isFrozen(options) ? { ...options } : options
+          if (route !== undefined) {
+            shaped.provider = route.provider
+            shaped.model = route.model
+          }
+          if (cap !== undefined && typeof shaped.maxTokens === 'number' && shaped.maxTokens > cap) shaped.maxTokens = cap
+          return target.stream(shaped)
         }
       }
       if (property === 'resolveModelInfo' && narrowing !== undefined) {
@@ -517,6 +647,66 @@ export function engineActive(ctx: Context): boolean {
   }
 }
 
+/** Read one service by a name this module only learns at runtime. */
+function serviceByName(ctx: Context, name: string): unknown {
+  try {
+    return (ctx as unknown as { get(name: string, strict?: boolean): unknown }).get(name, false)
+  } catch {
+    return undefined
+  }
+}
+
+/** Declared service names this context cannot resolve right now. */
+function missingServices(ctx: Context, names: readonly string[]): string[] {
+  return names.filter(name => serviceByName(ctx, name) === undefined)
+}
+
+/** Required service names one engine class declares, when it declares any. */
+function requiredServicesOf(engine: EngineClass): readonly string[] {
+  const declared = (engine as unknown as { inject?: unknown }).inject
+  if (Array.isArray(declared)) return declared.filter((name): name is string => typeof name === 'string')
+  if (declared !== null && typeof declared === 'object') return Object.keys(declared)
+  return []
+}
+
+/** Services one fiber is still waiting for, read from its resolved injections. */
+function pendingServicesOf(ctx: Context, fiber: MountedEngine): string[] {
+  const inject = (fiber as unknown as { inject?: unknown }).inject
+  if (inject === null || typeof inject !== 'object') return []
+  return missingServices(ctx, Object.keys(inject))
+}
+
+/**
+ * Await one engine fiber, or its mount deadline.
+ *
+ * Awaiting a Cordis fiber settles only when its lifecycle work does, so a
+ * `[Service.init]` that never resolves (DSH 0.3's projection registration on a
+ * profile that cannot serve it) keeps the caller waiting forever. Racing the
+ * deadline turns that silence into a failure the caller logs and retries.
+ * @param fiber - the fiber `ctx.plugin()` returned.
+ * @param timeoutMs - deadline in milliseconds.
+ * @returns once the fiber settled; rejects with {@link MountTimeoutError} on the deadline.
+ */
+export async function awaitMount(fiber: MountedEngine, timeoutMs: number = MOUNT_TIMEOUT_MS): Promise<void> {
+  let timer: NodeJS.Timeout | undefined
+  const deadline = new Promise<'timeout'>(resolve => {
+    timer = setTimeout(() => { resolve('timeout') }, timeoutMs)
+    timer.unref()
+  })
+  try {
+    const outcome = await Promise.race([
+      (async (): Promise<'settled'> => {
+        await fiber
+        return 'settled'
+      })(),
+      deadline,
+    ])
+    if (outcome === 'timeout') throw new MountTimeoutError(timeoutMs)
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 /**
  * Load and mount the official basic compaction engine under `config`.
  * @param ctx - this row's context; the engine mounts unisolated so `/compact` sees it.
@@ -537,13 +727,23 @@ async function mountEngine(
     ctx.logger.error(cause)
     return undefined
   }
+  const engine = loaded.default as EngineClass
   let fiber: MountedEngine | undefined
   try {
     // The session binding wraps the official class so its pressure pricing can see which
     // session is compacting; a line that drops `compactIfNeeded` gets the official class.
-    fiber = compactionScope(ctx, config).plugin(sessionBoundEngine(loaded.default as EngineClass), config)
-    await fiber
+    fiber = compactionScope(ctx, config).plugin(sessionBoundEngine(engine, event => {
+      ctx.logger.warn(
+        'model-switch: the compaction summary was not smaller than the span it replaces'
+        + ` (${event.framed} >= ${event.shadowed} estimated tokens)`
+        + `${event.sessionId === undefined ? '' : ` for session ${event.sessionId}`}`
+        + `; retrying once with the summary capped at ${event.cap} tokens`,
+      )
+    }), config)
+    await awaitMount(fiber, MOUNT_TIMEOUT_MS)
   } catch (cause) {
+    // Read the pending set before unloading: disposal clears the fiber's injections.
+    const pending = cause instanceof MountTimeoutError && fiber !== undefined ? pendingServicesOf(ctx, fiber) : []
     if (fiber) {
       try {
         await fiber.dispose()
@@ -551,8 +751,21 @@ async function mountEngine(
         // The failed fiber is already reported through the original cause.
       }
     }
+    if (cause instanceof MountTimeoutError) {
+      ctx.logger.error(
+        `model-switch: the compaction engine did not activate within ${MOUNT_TIMEOUT_MS} ms with ${label}`
+        + `${pending.length === 0 ? '' : `; still waiting for ${pending.join(', ')}`}`
+        + '; unloading it so the next settings change retries',
+      )
+      return undefined
+    }
     ctx.logger.error(`model-switch: failed to mount the compaction engine with ${label}`)
     ctx.logger.error(cause)
+    // Name the services this composition never provided, when that is the reason.
+    const absent = missingServices(ctx, requiredServicesOf(engine))
+    if (absent.length > 0) {
+      ctx.logger.error(`model-switch: the compaction engine requires ${absent.join(', ')}, which this profile does not provide`)
+    }
     return undefined
   }
   if (engineActive(ctx)) return fiber

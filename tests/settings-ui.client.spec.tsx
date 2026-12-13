@@ -1,7 +1,11 @@
+// @vitest-environment happy-dom
+
 import { readFile } from 'node:fs/promises'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { resolve } from 'node:path'
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModelSwitchSettings } from '../src/client/ModelSwitchSettings.js'
 import { en, zh } from '../src/client/locales.js'
 import { entryOf, type ProviderGroupConfig, type ProviderGroupsStorage } from '../src/provider-group.js'
@@ -25,7 +29,8 @@ const catalogState = {
 const catalogReload = vi.fn()
 
 vi.mock('../src/client/main-row-controller.js', () => ({
-  deriveRouteChoices: () => ({ providers: [{ id: 'codex', name: 'Codex' }], models: [{ id: 'gpt-subagent', name: 'GPT Subagent' }] }),
+  // Two models so a row's model select offers a real second choice to edit to.
+  deriveRouteChoices: () => ({ providers: [{ id: 'codex', name: 'Codex' }], models: [{ id: 'gpt-subagent', name: 'GPT Subagent' }, { id: 'gpt-main', name: 'GPT Main' }] }),
   groupProviderChoices: (groups: readonly { id: string; name: string }[], configured: readonly string[], current: string | undefined) => {
     const choices: { id: string; name: string; unavailable?: true }[] = groups.map(group => ({ id: group.id, name: group.name }))
     const seen = new Set(choices.map(choice => choice.id))
@@ -109,30 +114,78 @@ function renderSettings(options?: Parameters<typeof face>[0]) {
   return renderToStaticMarkup(<ModelSwitchSettings {...face(options)} />)
 }
 
-function instanceText(node: { children?: readonly unknown[] }): string {
-  return (node.children ?? []).map(child => typeof child === 'string' ? child : instanceText(child as { children?: readonly unknown[] })).join('')
+const mounted: Array<{ container: HTMLDivElement, root: Root }> = []
+
+afterEach(async () => {
+  for (const entry of mounted.splice(0)) {
+    await act(async () => { entry.root.unmount() })
+    entry.container.remove()
+  }
+  document.body.replaceChildren()
+})
+
+function buttonsOf(container: HTMLElement): HTMLButtonElement[] {
+  return [...container.querySelectorAll<HTMLButtonElement>('button')]
+}
+function spansOf(container: HTMLElement): HTMLSpanElement[] {
+  return [...container.querySelectorAll<HTMLSpanElement>('span')]
+}
+function selectsOf(container: HTMLElement): HTMLSelectElement[] {
+  return [...container.querySelectorAll<HTMLSelectElement>('select')]
+}
+function paragraphsOf(container: HTMLElement): HTMLParagraphElement[] {
+  return [...container.querySelectorAll<HTMLParagraphElement>('p')]
+}
+/** The card switch with this aria-label (role=switch is rendered as a button). */
+function switchByLabel(container: HTMLElement, label: string): HTMLButtonElement | undefined {
+  return container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? undefined
+}
+/** The collapsible card header whose summary text names `label`. */
+function headerOf(container: HTMLElement, label: string): HTMLButtonElement | undefined {
+  return buttonsOf(container).find(button => button.getAttribute('aria-expanded') === 'false' && (button.textContent ?? '').includes(label))
+}
+function buttonByText(container: HTMLElement, label: string): HTMLButtonElement | undefined {
+  return buttonsOf(container).find(button => button.textContent === label)
+}
+/** Drive a controlled input the way a user does: native setter, then the input event React listens to. */
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+/** Drive a controlled select the way a user does. */
+function pickOption(select: HTMLSelectElement, value: string): void {
+  select.value = value
+  select.dispatchEvent(new Event('change', { bubbles: true }))
 }
 
-function mountSettings(options?: Parameters<typeof face>[0]) {
+interface Bench {
+  container: HTMLDivElement
+  rerender: (next?: Parameters<typeof face>[0]) => Promise<void>
+  saveSubagent: ReturnType<typeof vi.fn>
+  saveCapability: ReturnType<typeof vi.fn>
+  saveProviderGroup: ReturnType<typeof vi.fn>
+}
+
+async function mountSettings(options?: Parameters<typeof face>[0]): Promise<Bench> {
   const saveSubagent = options?.saveSubagent ?? vi.fn(async () => undefined)
   const saveCapability = options?.saveCapability ?? vi.fn()
   const saveProviderGroup = options?.saveProviderGroup ?? vi.fn(async () => undefined)
   const props = face({ ...options, saveSubagent, saveCapability, saveProviderGroup })
-  let renderer!: ReactTestRenderer
-  act(() => {
-    renderer = create(<ModelSwitchSettings {...props} />)
-  })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  mounted.push({ container, root })
+  await act(async () => { root.render(<ModelSwitchSettings {...props} />) })
   /**
    * Render again with a fresh face, the way an accepted snapshot from the Host
    * (or another tab) reaches the mounted component.
    */
-  const rerender = (next: Parameters<typeof face>[0] = {}): void => {
+  const rerender = async (next: Parameters<typeof face>[0] = {}): Promise<void> => {
     const nextProps = face({ ...options, saveSubagent, saveCapability, saveProviderGroup, ...next })
-    act(() => {
-      renderer.update(<ModelSwitchSettings {...nextProps} />)
-    })
+    await act(async () => { root.render(<ModelSwitchSettings {...nextProps} />) })
   }
-  return { renderer, rerender, saveSubagent, saveCapability, saveProviderGroup }
+  return { container, rerender, saveSubagent, saveCapability, saveProviderGroup }
 }
 
 /**
@@ -150,7 +203,6 @@ function subagentOps(mock: ReturnType<typeof vi.fn>): readonly { field: string; 
 function capabilityOps(mock: ReturnType<typeof vi.fn>): readonly { field: string; value?: unknown }[] {
   return (mock.mock.calls.at(-1)?.[1] ?? []) as readonly { field: string; value?: unknown }[]
 }
-
 describe('Model Switch settings menu', () => {
   it('no longer renders the removed Web search and image generation cards', () => {
     const markup = renderSettings({ providerGroups: [entryOf('codex', {})] })
@@ -163,7 +215,8 @@ describe('Model Switch settings menu', () => {
   // Structural assertion: the rows only render once a provider is picked, which an
   // SSR snapshot cannot do, so the order is pinned on the component source instead.
   it('orders provider-group rows like the capability cards, both three-column rows last', async () => {
-    const source = await readFile(new URL('../src/client/ModelSwitchSettings.tsx', import.meta.url), 'utf8')
+    // happy-dom serves modules under its own origin, so `import.meta.url` is not a file:// URL here.
+    const source = await readFile(resolve(process.cwd(), 'src/client/ModelSwitchSettings.tsx'), 'utf8')
     const start = source.indexOf("props.t('providerGroupsCard')")
     expect(start).toBeGreaterThanOrEqual(0)
     const section = source.slice(start)
@@ -213,37 +266,34 @@ describe('Model Switch settings menu', () => {
   })
 
   it('shows the memory adapter status line after a tool scan', async () => {
-    const { renderer } = mountSettings({ scanTools: async () => ({ rows: [], status: { held: false, allowedCalls: 0, skippedReadOnly: 0, primeMemory: { installed: false, routeSkipped: 'live-unavailable' } } }) })
-    const allowlistHeader = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('reviewAllowlist'))
-    act(() => { allowlistHeader?.props.onClick() })
-    const scan = renderer.root.findAllByType('button').find(button => instanceText(button) === 'reviewAllowlistScan')
+    const { container } = await mountSettings({ scanTools: async () => ({ rows: [], status: { held: false, allowedCalls: 0, skippedReadOnly: 0, primeMemory: { installed: false, routeSkipped: 'live-unavailable' } } }) })
+    const allowlistHeader = headerOf(container, 'reviewAllowlist')
+    await act(async () => { allowlistHeader?.click() })
+    const scan = buttonByText(container, 'reviewAllowlistScan')
     await act(async () => {
-      scan?.props.onClick()
+      scan?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     // The scan result survives the card switch; the memory card names the state.
-    const memoryHeader = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('memoryFollow'))
-    act(() => { memoryHeader?.props.onClick() })
-    const json = JSON.stringify(renderer.toJSON())
-    expect(json).toContain('memoryLinkedUnavailable')
+    const memoryHeader = headerOf(container, 'memoryFollow')
+    await act(async () => { memoryHeader?.click() })
+    expect(container.innerHTML).toContain('memoryLinkedUnavailable')
   })
 
-  it('offers a reasoning-effort field on the memory card', () => {
-    const { renderer } = mountSettings({})
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('memoryFollow'))
-    act(() => { header?.props.onClick() })
-    const json = JSON.stringify(renderer.toJSON())
-    expect(json).toContain('memoryEffort')
-    expect(json).toContain('effortAuto')
+  it('offers a reasoning-effort field on the memory card', async () => {
+    const { container } = await mountSettings({})
+    const header = headerOf(container, 'memoryFollow')
+    await act(async () => { header?.click() })
+    expect(container.innerHTML).toContain('memoryEffort')
+    expect(container.innerHTML).toContain('effortAuto')
   })
 
-  it('lists the vision row in the provider-group editor', () => {
-    const { renderer } = mountSettings({ providerGroups: [entryOf('codex', {})] })
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-    act(() => { header?.props.onClick() })
-    const json = JSON.stringify(renderer.toJSON())
-    expect(json).toContain('visionFollow')
-    expect(json).toContain('subagentOff')
+  it('lists the vision row in the provider-group editor', async () => {
+    const { container } = await mountSettings({ providerGroups: [entryOf('codex', {})] })
+    const header = headerOf(container, 'providerGroupsCard')
+    await act(async () => { header?.click() })
+    expect(container.innerHTML).toContain('visionFollow')
+    expect(container.innerHTML).toContain('subagentOff')
   })
 
 
@@ -270,11 +320,11 @@ describe('Model Switch settings menu', () => {
   })
 
   it('writes follow-main on Subagent off without clearing the stored route', async () => {
-    const { renderer, saveSubagent } = mountSettings({ subagent: { mode: 'fixed', provider: 'codex', model: 'gpt-subagent' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'subagent')
-    expect(toggle?.props['aria-checked']).toBe(true)
+    const { container, saveSubagent } = await mountSettings({ subagent: { mode: 'fixed', provider: 'codex', model: 'gpt-subagent' } })
+    const toggle = switchByLabel(container, 'subagent')
+    expect(toggle?.getAttribute('aria-checked')).toBe('true')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
     })
     // Turning the capability off writes the mode alone: the stored pair stays
     // as the row left it, ready for the next switch-on.
@@ -282,27 +332,27 @@ describe('Model Switch settings menu', () => {
   })
 
   it('writes fixed on Subagent on and keeps last provider/model', async () => {
-    const { renderer, saveSubagent } = mountSettings({ subagent: { mode: 'follow-main', provider: 'codex', model: 'gpt-subagent' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'subagent')
-    expect(toggle?.props['aria-checked']).toBe(false)
+    const { container, saveSubagent } = await mountSettings({ subagent: { mode: 'follow-main', provider: 'codex', model: 'gpt-subagent' } })
+    const toggle = switchByLabel(container, 'subagent')
+    expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
     })
     expect(subagentOps(saveSubagent)).toEqual([{ field: 'mode', value: 'fixed' }])
   })
 
-  it('expands provider, model, and effort when the Default Subagent route is on', () => {
-    const { renderer } = mountSettings({ subagent: { mode: 'fixed', provider: 'codex', model: 'gpt-subagent' } })
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('subagent'))
-    act(() => {
-      header?.props.onClick()
+  it('expands provider, model, and effort when the Default Subagent route is on', async () => {
+    const { container } = await mountSettings({ subagent: { mode: 'fixed', provider: 'codex', model: 'gpt-subagent' } })
+    const header = headerOf(container, 'subagent')
+    await act(async () => {
+      header?.click()
     })
-    const labels = renderer.root.findAllByType('span').map(node => instanceText(node))
+    const labels = spansOf(container).map(node => node.textContent)
     expect(labels).toContain('provider')
     expect(labels).toContain('model')
     expect(labels).toContain('effort')
-    expect(renderer.root.findAllByType('select').length).toBeGreaterThanOrEqual(3)
-    expect(JSON.stringify(renderer.toJSON())).not.toContain('follow-main')
+    expect(selectsOf(container).length).toBeGreaterThanOrEqual(3)
+    expect(container.innerHTML).not.toContain('follow-main')
   })
 
   it('shows the Auto review card collapsed and following the session model by default', () => {
@@ -316,29 +366,29 @@ describe('Model Switch settings menu', () => {
     expect(markup).not.toContain('aria-expanded="true"')
   })
 
-  it('expands the pinned reviewer route when the Auto review route is set', () => {
-    const { renderer } = mountSettings({ autoReview: { provider: 'codex', model: 'gpt-main' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'autoReview')
-    expect(toggle?.props['aria-checked']).toBe(true)
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('autoReview'))
-    act(() => {
-      header?.props.onClick()
+  it('expands the pinned reviewer route when the Auto review route is set', async () => {
+    const { container } = await mountSettings({ autoReview: { provider: 'codex', model: 'gpt-main' } })
+    const toggle = switchByLabel(container, 'autoReview')
+    expect(toggle?.getAttribute('aria-checked')).toBe('true')
+    const header = headerOf(container, 'autoReview')
+    await act(async () => {
+      header?.click()
     })
-    const labels = renderer.root.findAllByType('span').map(node => instanceText(node))
+    const labels = spansOf(container).map(node => node.textContent)
     expect(labels).toContain('provider')
     expect(labels).toContain('model')
     // The expanded body carries the takeover note (official component replaced
     // and re-disabled when toggled).
-    expect(JSON.stringify(renderer.toJSON())).toContain('autoReviewTakeoverNote')
-    const selects = renderer.root.findAllByType('select')
-    expect(selects.some(select => String(select.props.value) === 'codex')).toBe(true)
+    expect(container.innerHTML).toContain('autoReviewTakeoverNote')
+    const selects = selectsOf(container)
+    expect(selects.some(select => select.value === 'codex')).toBe(true)
   })
 
   it('unsets both reviewer fields on Auto review off', async () => {
-    const { renderer, saveCapability } = mountSettings({ autoReview: { provider: 'codex', model: 'gpt-main' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'autoReview')
+    const { container, saveCapability } = await mountSettings({ autoReview: { provider: 'codex', model: 'gpt-main' } })
+    const toggle = switchByLabel(container, 'autoReview')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(saveCapability.mock.calls.at(-1)?.[0]).toBe('autoReview')
@@ -346,11 +396,11 @@ describe('Model Switch settings menu', () => {
   })
 
   it('seeds the reviewer route to the catalog head when Auto review is switched on', async () => {
-    const { renderer, saveCapability } = mountSettings()
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'autoReview')
-    expect(toggle?.props['aria-checked']).toBe(false)
+    const { container, saveCapability } = await mountSettings()
+    const toggle = switchByLabel(container, 'autoReview')
+    expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(saveCapability.mock.calls.at(-1)?.[0]).toBe('autoReview')
@@ -373,7 +423,6 @@ describe('Model Switch settings menu', () => {
     expect(zh.autoReviewTakeoverNote).toContain('插件管理')
     expect(en.autoReviewTakeoverNote).toContain('plugin manager')
   })
-
   it('shows the Compaction card collapsed and following the conversation model by default', () => {
     const markup = renderSettings()
     expect(markup).toContain('>compaction<')
@@ -385,26 +434,26 @@ describe('Model Switch settings menu', () => {
     expect(markup).not.toContain('aria-expanded="true"')
   })
 
-  it('expands the pinned compaction route when the Compaction route is set', () => {
-    const { renderer } = mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'compaction')
-    expect(toggle?.props['aria-checked']).toBe(true)
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('compaction'))
-    act(() => {
-      header?.props.onClick()
+  it('expands the pinned compaction route when the Compaction route is set', async () => {
+    const { container } = await mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' } })
+    const toggle = switchByLabel(container, 'compaction')
+    expect(toggle?.getAttribute('aria-checked')).toBe('true')
+    const header = headerOf(container, 'compaction')
+    await act(async () => {
+      header?.click()
     })
-    const labels = renderer.root.findAllByType('span').map(node => instanceText(node))
+    const labels = spansOf(container).map(node => node.textContent)
     expect(labels).toContain('provider')
     expect(labels).toContain('model')
-    const selects = renderer.root.findAllByType('select')
-    expect(selects.some(select => String(select.props.value) === 'codex')).toBe(true)
+    const selects = selectsOf(container)
+    expect(selects.some(select => select.value === 'codex')).toBe(true)
   })
 
   it('unsets both compaction fields on Compaction off', async () => {
-    const { renderer, saveCapability } = mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'compaction')
+    const { container, saveCapability } = await mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' } })
+    const toggle = switchByLabel(container, 'compaction')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(saveCapability.mock.calls.at(-1)?.[0]).toBe('compaction')
@@ -412,11 +461,11 @@ describe('Model Switch settings menu', () => {
   })
 
   it('seeds the compaction route to the catalog head when Compaction is switched on', async () => {
-    const { renderer, saveCapability } = mountSettings()
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'compaction')
-    expect(toggle?.props['aria-checked']).toBe(false)
+    const { container, saveCapability } = await mountSettings()
+    const toggle = switchByLabel(container, 'compaction')
+    expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(saveCapability.mock.calls.at(-1)?.[0]).toBe('compaction')
@@ -425,20 +474,21 @@ describe('Model Switch settings menu', () => {
     expect(saveCapability).toHaveBeenCalledTimes(1)
   })
 
-  it('gates Compaction save on a complete route', () => {
-    const { renderer } = mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' } })
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('compaction'))
-    act(() => {
-      header?.props.onClick()
+  it('gates Compaction save on a complete route', async () => {
+    const { container } = await mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' } })
+    const header = headerOf(container, 'compaction')
+    await act(async () => {
+      header?.click()
     })
-    const save = () => renderer.root.findAllByType('button').find(button => instanceText(button) === 'save')
-    expect(save()?.props.disabled).toBe(false)
-    const providerSelect = renderer.root.findAllByType('select')[0]
-    act(() => {
-      providerSelect.props.onChange({ target: { value: '' } })
+    const save = () => buttonByText(container, 'save')
+    expect(save()?.disabled).toBe(false)
+    const providerSelect = selectsOf(container)[0]
+    if (providerSelect === undefined) throw new Error('provider select is not rendered')
+    await act(async () => {
+      pickOption(providerSelect, '')
     })
     // An incomplete pair cannot save; the pin stays as stored until a full route exists.
-    expect(save()?.props.disabled).toBe(true)
+    expect(save()?.disabled).toBe(true)
   })
 
   it('keeps zh/en copy for the Compaction card', () => {
@@ -462,28 +512,28 @@ describe('Model Switch settings menu', () => {
     expect(markup).not.toContain('aria-expanded="true"')
   })
 
-  it('expands the pinned naming route when the Session title route is set', () => {
-    const { renderer } = mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'sessionTitle')
-    expect(toggle?.props['aria-checked']).toBe(true)
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('sessionTitle'))
-    act(() => {
-      header?.props.onClick()
+  it('expands the pinned naming route when the Session title route is set', async () => {
+    const { container } = await mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
+    const toggle = switchByLabel(container, 'sessionTitle')
+    expect(toggle?.getAttribute('aria-checked')).toBe('true')
+    const header = headerOf(container, 'sessionTitle')
+    await act(async () => {
+      header?.click()
     })
-    const labels = renderer.root.findAllByType('span').map(node => instanceText(node))
+    const labels = spansOf(container).map(node => node.textContent)
     expect(labels).toContain('provider')
     expect(labels).toContain('model')
     // Naming carries no reasoning effort field.
     expect(labels).not.toContain('effort')
-    const selects = renderer.root.findAllByType('select')
-    expect(selects.some(select => String(select.props.value) === 'codex')).toBe(true)
+    const selects = selectsOf(container)
+    expect(selects.some(select => select.value === 'codex')).toBe(true)
   })
 
   it('unsets both naming fields on Session title off', async () => {
-    const { renderer, saveCapability } = mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'sessionTitle')
+    const { container, saveCapability } = await mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
+    const toggle = switchByLabel(container, 'sessionTitle')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(saveCapability.mock.calls.at(-1)?.[0]).toBe('title')
@@ -491,11 +541,11 @@ describe('Model Switch settings menu', () => {
   })
 
   it('seeds the naming route to the catalog head when Session title is switched on', async () => {
-    const { renderer, saveCapability } = mountSettings()
-    const toggle = renderer.root.findAllByType('button').find(button => button.props['aria-label'] === 'sessionTitle')
-    expect(toggle?.props['aria-checked']).toBe(false)
+    const { container, saveCapability } = await mountSettings()
+    const toggle = switchByLabel(container, 'sessionTitle')
+    expect(toggle?.getAttribute('aria-checked')).toBe('false')
     await act(async () => {
-      toggle?.props.onClick()
+      toggle?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(saveCapability.mock.calls.at(-1)?.[0]).toBe('title')
@@ -514,7 +564,6 @@ describe('Model Switch settings menu', () => {
     expect(zh.titleRouteHelp).toContain('Provider')
     expect(en.titleRouteHelp).toContain('no reasoning effort')
   })
-
   it('renders the provider groups section with a configured-count badge', () => {
     const markup = renderSettings({ providerGroups: [entryOf('codex', { compactProvider: 'codex', compactModel: 'gpt' })] })
     expect(markup).toContain('>providerGroups<')
@@ -527,20 +576,20 @@ describe('Model Switch settings menu', () => {
   })
 
   it('opens the group editor on the first configured provider and saves the draft as one storage write', async () => {
-    const { renderer, saveProviderGroup } = mountSettings()
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
+    const { container, saveProviderGroup } = await mountSettings()
+    const header = headerOf(container, 'providerGroupsCard')
     expect(header).toBeDefined()
-    act(() => {
-      header?.props.onClick()
+    await act(async () => {
+      header?.click()
     })
     // The editor opens pre-filled: first saved group, else the catalog head.
-    const providerSelect = renderer.root.findAllByType('select').find(select => String(select.props.value) === 'codex')
+    const providerSelect = selectsOf(container).find(select => select.value === 'codex')
     expect(providerSelect).toBeDefined()
-    expect(JSON.stringify(renderer.toJSON())).toContain('providerGroupsBodyHelp')
-    const save = () => renderer.root.findAllByType('button').find(button => instanceText(button) === 'save')
-    expect(save()?.props.disabled).toBe(false)
+    expect(container.innerHTML).toContain('providerGroupsBodyHelp')
+    const save = () => buttonByText(container, 'save')
+    expect(save()?.disabled).toBe(false)
     await act(async () => {
-      save?.()?.props.onClick()
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(saveProviderGroup).toHaveBeenCalledTimes(1)
@@ -551,25 +600,25 @@ describe('Model Switch settings menu', () => {
   })
 
   it('toggles a capability row off to the default and back on with the live route', async () => {
-    const { renderer, saveProviderGroup } = mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-    act(() => {
-      header?.props.onClick()
+    const { container, saveProviderGroup } = await mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
+    const header = headerOf(container, 'providerGroupsCard')
+    await act(async () => {
+      header?.click()
     })
-    const rowToggles = () => renderer.root.findAllByType('button').filter(button => button.props['aria-label'] === 'sessionTitle')
+    const rowToggles = () => buttonsOf(container).filter(button => button.getAttribute('aria-label') === 'sessionTitle')
     // First is the Session title card switch, second is the group row switch.
     // The row opens seeded from the active naming route.
     expect(rowToggles()).toHaveLength(2)
-    expect(rowToggles()[1]?.props['aria-checked']).toBe(true)
-    const save = () => renderer.root.findAllByType('button').find(button => instanceText(button) === 'save')
+    expect(rowToggles()[1]?.getAttribute('aria-checked')).toBe('true')
+    const save = () => buttonByText(container, 'save')
 
     // Switch the row off: both halves clear to the capability default.
     await act(async () => {
-      rowToggles()[1]?.props.onClick()
+      rowToggles()[1]?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await act(async () => {
-      save?.()?.props.onClick()
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     let [provider, group] = (saveProviderGroup as ReturnType<typeof vi.fn>).mock.calls[0]
@@ -578,11 +627,11 @@ describe('Model Switch settings menu', () => {
 
     // Switch it back on: the row re-seeds from the live naming route.
     await act(async () => {
-      rowToggles()[1]?.props.onClick()
+      rowToggles()[1]?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await act(async () => {
-      save?.()?.props.onClick()
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     ;[, group] = (saveProviderGroup as ReturnType<typeof vi.fn>).mock.calls[1]
@@ -590,29 +639,29 @@ describe('Model Switch settings menu', () => {
   })
 
   it('gates the delete button on a saved group and removes it on click', async () => {
-    const { renderer, saveProviderGroup } = mountSettings({ providerGroups: [entryOf('codex', { compactProvider: 'codex', compactModel: 'gpt' })] })
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-    act(() => {
-      header?.props.onClick()
-    })
-    const remove = () => renderer.root.findAllByType('button').find(button => instanceText(button) === 'providerGroupDelete')
-    expect(remove()?.props.disabled).toBe(false)
+    const { container, saveProviderGroup } = await mountSettings({ providerGroups: [entryOf('codex', { compactProvider: 'codex', compactModel: 'gpt' })] })
+    const header = headerOf(container, 'providerGroupsCard')
     await act(async () => {
-      remove?.()?.props.onClick()
+      header?.click()
+    })
+    const remove = () => buttonByText(container, 'providerGroupDelete')
+    expect(remove()?.disabled).toBe(false)
+    await act(async () => {
+      remove()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     // The card now names the group it deletes; blank means the provider's default.
     expect(saveProviderGroup).toHaveBeenCalledWith('codex', undefined)
   })
 
-  it('disables the delete button when the selected provider has no group', () => {
-    const { renderer } = mountSettings()
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-    act(() => {
-      header?.props.onClick()
+  it('disables the delete button when the selected provider has no group', async () => {
+    const { container } = await mountSettings()
+    const header = headerOf(container, 'providerGroupsCard')
+    await act(async () => {
+      header?.click()
     })
-    const remove = renderer.root.findAllByType('button').find(button => instanceText(button) === 'providerGroupDelete')
-    expect(remove?.props.disabled).toBe(true)
+    const remove = buttonByText(container, 'providerGroupDelete')
+    expect(remove?.disabled).toBe(true)
   })
 
   it('shows the loading hint while the catalog has never loaded', () => {
@@ -631,13 +680,13 @@ describe('Model Switch settings menu', () => {
     catalogState.catalogError = 'catalogFailed'
     catalogReload.mockClear()
     try {
-      const { renderer } = mountSettings()
-      expect(JSON.stringify(renderer.toJSON())).toContain('catalogFailed')
-      const retry = renderer.root.findAllByType('button').find(button => instanceText(button).includes('catalogRetry'))
+      const { container } = await mountSettings()
+      expect(container.innerHTML).toContain('catalogFailed')
+      const retry = buttonsOf(container).find(button => (button.textContent ?? '').includes('catalogRetry'))
       expect(retry).toBeDefined()
-      expect(retry?.props.disabled ?? false).toBe(false)
-      act(() => {
-        retry?.props.onClick()
+      expect(retry?.disabled ?? false).toBe(false)
+      await act(async () => {
+        retry?.click()
       })
       expect(catalogReload).toHaveBeenCalledTimes(1)
     } finally {
@@ -646,7 +695,7 @@ describe('Model Switch settings menu', () => {
     }
   })
 
-  it('keeps stale groups editable with the unavailable hint instead of the raw failure', () => {
+  it('keeps stale groups editable with the unavailable hint instead of the raw failure', async () => {
     catalogState.catalogError = 'catalogFailed'
     try {
       const markup = renderSettings({ providerGroups: [entryOf('codex', { compactProvider: 'codex', compactModel: 'gpt' })] })
@@ -655,78 +704,79 @@ describe('Model Switch settings menu', () => {
       expect(markup).toContain('catalogRetry')
       expect(markup).not.toContain('catalogFailed')
       // …and the configured group stays reachable for edits and deletion.
-      const { renderer } = mountSettings({ providerGroups: [entryOf('codex', { compactProvider: 'codex', compactModel: 'gpt' })] })
-      const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-      act(() => {
-        header?.props.onClick()
+      const { container } = await mountSettings({ providerGroups: [entryOf('codex', { compactProvider: 'codex', compactModel: 'gpt' })] })
+      const header = headerOf(container, 'providerGroupsCard')
+      await act(async () => {
+        header?.click()
       })
-      const remove = renderer.root.findAllByType('button').find(button => instanceText(button) === 'providerGroupDelete')
-      expect(remove?.props.disabled).toBe(false)
+      const remove = buttonByText(container, 'providerGroupDelete')
+      expect(remove?.disabled).toBe(false)
     } finally {
       catalogState.catalogError = undefined
     }
   })
 
-  it('keeps a host-reported failed provider selectable instead of marking it deleted', () => {
+  it('keeps a host-reported failed provider selectable instead of marking it deleted', async () => {
     catalogState.failures = [{ id: 'apigoto', name: 'Apigoto', message: 'boom' }]
     try {
-      const { renderer } = mountSettings({ providerGroups: [entryOf('apigoto', { titleProvider: 'apigoto', titleModel: 'm-title' })] })
-      const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-      act(() => {
-        header?.props.onClick()
+      const { container } = await mountSettings({ providerGroups: [entryOf('apigoto', { titleProvider: 'apigoto', titleModel: 'm-title' })] })
+      const header = headerOf(container, 'providerGroupsCard')
+      await act(async () => {
+        header?.click()
       })
       // The editor opens on the configured (failed) provider, listed without ⚠.
-      const providerSelect = renderer.root.findAllByType('select').find(select => String(select.props.value) === 'apigoto')
+      const providerSelect = selectsOf(container).find(select => select.value === 'apigoto')
       expect(providerSelect).toBeDefined()
-      const options = providerSelect?.findAllByType('option') ?? []
+      const options = providerSelect?.querySelectorAll('option') ?? []
       // "—" placeholder + live groups in catalog order, then the failed provider
       // (✓ = it has a stored group) — and, decisively, no "⚠" anywhere.
-      expect(options.map(option => instanceText(option as unknown as { children?: readonly unknown[] }))).toEqual(['—', 'Codex', 'Apigoto ✓'])
-      expect(options.some(option => instanceText(option as unknown as { children?: readonly unknown[] }).includes('⚠'))).toBe(false)
-      const remove = renderer.root.findAllByType('button').find(button => instanceText(button) === 'providerGroupDelete')
-      expect(remove?.props.disabled).toBe(false)
+      expect([...options].map(option => option.textContent)).toEqual(['—', 'Codex', 'Apigoto ✓'])
+      expect([...options].some(option => (option.textContent ?? '').includes('⚠'))).toBe(false)
+      const remove = buttonByText(container, 'providerGroupDelete')
+      expect(remove?.disabled).toBe(false)
     } finally {
       catalogState.failures = []
     }
   })
-
-  it('follows an accepted snapshot only while the row draft is pristine', () => {
-    const { renderer, rerender } = mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
-    const header = () => renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('sessionTitle'))
-    act(() => {
-      header()?.props.onClick()
+  it('follows an accepted snapshot only while the row draft is pristine', async () => {
+    const { container, rerender } = await mountSettings({ title: { provider: 'codex', model: 'gpt-main' } })
+    const header = () => headerOf(container, 'sessionTitle')
+    await act(async () => {
+      header()?.click()
     })
-    const selectWith = (value: string) => renderer.root.findAllByType('select').find(select => String(select.props.value) === value)
+    const selectWith = (value: string) => selectsOf(container).find(select => select.value === value)
 
     // A pristine draft adopts whatever the Host accepted.
-    rerender({ title: { provider: 'codex', model: 'gpt-subagent' } })
+    await rerender({ title: { provider: 'codex', model: 'gpt-subagent' } })
     expect(selectWith('gpt-subagent')).toBeDefined()
 
     // Once the user has edited the row, an incoming snapshot must not discard it.
-    act(() => {
-      selectWith('gpt-subagent')?.props.onChange({ target: { value: 'gpt-main' } })
+    await act(async () => {
+      const modelSelect = selectWith('gpt-subagent')
+      if (modelSelect === undefined) throw new Error('model select is not rendered')
+      pickOption(modelSelect, 'gpt-main')
     })
-    rerender({ title: { provider: 'codex', model: 'gpt-subagent' } })
+    await rerender({ title: { provider: 'codex', model: 'gpt-subagent' } })
     expect(selectWith('gpt-main')).toBeDefined()
     expect(selectWith('gpt-subagent')).toBeUndefined()
   })
 
   it('clears the busy latch and reports a refused row save', async () => {
     const refused = vi.fn(async () => { throw new Error('requestFailed') })
-    const { renderer } = mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' }, saveCapability: refused })
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('compaction'))
-    act(() => {
-      header?.props.onClick()
-    })
-    const save = () => renderer.root.findAllByType('button').find(button => instanceText(button) === 'save')
+    const { container } = await mountSettings({ compaction: { provider: 'codex', model: 'gpt-main' }, saveCapability: refused })
+    const header = headerOf(container, 'compaction')
     await act(async () => {
-      save?.()?.props.onClick()
+      header?.click()
+    })
+    const save = () => buttonByText(container, 'save')
+    await act(async () => {
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect(refused).toHaveBeenCalledTimes(1)
     // The page is not latched on "保存中…", and the failure is visible.
-    expect(renderer.root.findAllByType('button').some(button => instanceText(button) === 'saving')).toBe(false)
-    expect(renderer.root.findAllByType('p').some(node => instanceText(node) === 'requestFailed')).toBe(true)
+    expect(buttonsOf(container).some(button => button.textContent === 'saving')).toBe(false)
+    expect(paragraphsOf(container).some(node => node.textContent === 'requestFailed')).toBe(true)
   })
 
   it('keeps zh/en copy for the provider groups card across all four capabilities', () => {
@@ -752,29 +802,29 @@ describe('Model Switch settings menu', () => {
   })
 
   it('edits all four capability rows (compaction, autoReview, sessionTitle, subagent) inside a provider group and seeds from active cards', async () => {
-    const { renderer, saveProviderGroup } = mountSettings({
+    const { container, saveProviderGroup } = await mountSettings({
       compaction: { provider: 'codex', model: 'gpt-compact' },
       autoReview: { provider: 'codex', model: 'gpt-review' },
       title: { provider: 'codex', model: 'gpt-title' },
       subagent: { mode: 'fixed', provider: 'codex', model: 'gpt-subagent', reasoningEffort: 'high' },
     })
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-    act(() => {
-      header?.props.onClick()
+    const header = headerOf(container, 'providerGroupsCard')
+    await act(async () => {
+      header?.click()
     })
-    const togglesFor = (label: string) => renderer.root.findAllByType('button').filter(button => button.props['aria-label'] === label)
+    const togglesFor = (label: string) => buttonsOf(container).filter(button => button.getAttribute('aria-label') === label)
     expect(togglesFor('compaction')).toHaveLength(2)
     expect(togglesFor('autoReview')).toHaveLength(2)
     expect(togglesFor('sessionTitle')).toHaveLength(2)
     expect(togglesFor('subagent')).toHaveLength(2)
-    expect(togglesFor('compaction')[1]?.props['aria-checked']).toBe(true)
-    expect(togglesFor('autoReview')[1]?.props['aria-checked']).toBe(true)
-    expect(togglesFor('sessionTitle')[1]?.props['aria-checked']).toBe(true)
-    expect(togglesFor('subagent')[1]?.props['aria-checked']).toBe(true)
+    expect(togglesFor('compaction')[1]?.getAttribute('aria-checked')).toBe('true')
+    expect(togglesFor('autoReview')[1]?.getAttribute('aria-checked')).toBe('true')
+    expect(togglesFor('sessionTitle')[1]?.getAttribute('aria-checked')).toBe('true')
+    expect(togglesFor('subagent')[1]?.getAttribute('aria-checked')).toBe('true')
 
-    const save = () => renderer.root.findAllByType('button').find(button => instanceText(button) === 'save')
+    const save = () => buttonByText(container, 'save')
     await act(async () => {
-      save?.()?.props.onClick()
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect((saveProviderGroup as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]).toEqual<ProviderGroupConfig>({
@@ -791,12 +841,12 @@ describe('Model Switch settings menu', () => {
 
     // Toggle compaction and autoReview off, then save.
     await act(async () => {
-      togglesFor('compaction')[1]?.props.onClick()
-      togglesFor('autoReview')[1]?.props.onClick()
+      togglesFor('compaction')[1]?.click()
+      togglesFor('autoReview')[1]?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await act(async () => {
-      save?.()?.props.onClick()
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     expect((saveProviderGroup as ReturnType<typeof vi.fn>).mock.calls[1]?.[1]).toMatchObject<ProviderGroupConfig>({
@@ -812,26 +862,26 @@ describe('Model Switch settings menu', () => {
   it('disables off capability switches while the model catalog is still loading and enables them once loaded', async () => {
     catalogState.emptyCatalog = true
     try {
-      const { renderer, rerender, saveCapability } = mountSettings()
-      const findSwitch = (label: string) => renderer.root.findAllByType('button').find(button => button.props['aria-label'] === label)
-      expect(findSwitch('sessionTitle')?.props.disabled).toBe(true)
-      expect(findSwitch('autoReview')?.props.disabled).toBe(true)
-      expect(findSwitch('compaction')?.props.disabled).toBe(true)
+      const { container, rerender, saveCapability } = await mountSettings()
+      const findSwitch = (label: string) => switchByLabel(container, label)
+      expect(findSwitch('sessionTitle')?.disabled).toBe(true)
+      expect(findSwitch('autoReview')?.disabled).toBe(true)
+      expect(findSwitch('compaction')?.disabled).toBe(true)
 
       await act(async () => {
-        findSwitch('sessionTitle')?.props.onClick()
+        findSwitch('sessionTitle')?.click()
         await new Promise(resolve => setTimeout(resolve, 0))
       })
       expect(saveCapability).not.toHaveBeenCalled()
 
       catalogState.emptyCatalog = false
-      rerender()
-      expect(findSwitch('sessionTitle')?.props.disabled).toBe(false)
-      expect(findSwitch('autoReview')?.props.disabled).toBe(false)
-      expect(findSwitch('compaction')?.props.disabled).toBe(false)
+      await rerender()
+      expect(findSwitch('sessionTitle')?.disabled).toBe(false)
+      expect(findSwitch('autoReview')?.disabled).toBe(false)
+      expect(findSwitch('compaction')?.disabled).toBe(false)
 
       await act(async () => {
-        findSwitch('sessionTitle')?.props.onClick()
+        findSwitch('sessionTitle')?.click()
         await new Promise(resolve => setTimeout(resolve, 0))
       })
       expect(saveCapability).toHaveBeenCalledWith('title', [
@@ -846,44 +896,44 @@ describe('Model Switch settings menu', () => {
   it('disables other card switches while any save is in flight', async () => {
     let resolveSave!: () => void
     const pendingSave = vi.fn(() => new Promise<void>(resolve => { resolveSave = resolve }))
-    const { renderer } = mountSettings({ saveCapability: pendingSave })
-    const findSwitch = (label: string) => renderer.root.findAllByType('button').find(button => button.props['aria-label'] === label)
+    const { container } = await mountSettings({ saveCapability: pendingSave })
+    const findSwitch = (label: string) => switchByLabel(container, label)
 
-    act(() => {
-      findSwitch('autoReview')?.props.onClick()
+    await act(async () => {
+      findSwitch('autoReview')?.click()
     })
-    expect(findSwitch('sessionTitle')?.props.disabled).toBe(true)
-    expect(findSwitch('compaction')?.props.disabled).toBe(true)
-    expect(findSwitch('subagent')?.props.disabled).toBe(true)
+    expect(findSwitch('sessionTitle')?.disabled).toBe(true)
+    expect(findSwitch('compaction')?.disabled).toBe(true)
+    expect(findSwitch('subagent')?.disabled).toBe(true)
 
     await act(async () => {
       resolveSave()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
-    expect(findSwitch('sessionTitle')?.props.disabled).toBe(false)
-    expect(findSwitch('compaction')?.props.disabled).toBe(false)
-    expect(findSwitch('subagent')?.props.disabled).toBe(false)
+    expect(findSwitch('sessionTitle')?.disabled).toBe(false)
+    expect(findSwitch('compaction')?.disabled).toBe(false)
+    expect(findSwitch('subagent')?.disabled).toBe(false)
   })
 
   it('edits the naming row inside a provider group and clears it back to the default', async () => {
-    const { renderer, saveProviderGroup } = mountSettings()
-    const header = renderer.root.findAllByType('button').find(button => button.props['aria-expanded'] === false && instanceText(button).includes('providerGroupsCard'))
-    act(() => {
-      header?.props.onClick()
+    const { container, saveProviderGroup } = await mountSettings()
+    const header = headerOf(container, 'providerGroupsCard')
+    await act(async () => {
+      header?.click()
     })
-    const rows = () => renderer.root.findAllByType('button').filter(button => button.props['aria-label'] === 'sessionTitle')
+    const rows = () => buttonsOf(container).filter(button => button.getAttribute('aria-label') === 'sessionTitle')
     // First is the Session title card switch, second is the group row switch.
     expect(rows()).toHaveLength(2)
-    expect(rows()[1]?.props['aria-checked']).toBe(false)
-    const save = () => renderer.root.findAllByType('button').find(button => instanceText(button) === 'save')
+    expect(rows()[1]?.getAttribute('aria-checked')).toBe('false')
+    const save = () => buttonByText(container, 'save')
 
     // Switch the row on: it seeds to the catalog head because no naming route is pinned.
     await act(async () => {
-      rows()[1]?.props.onClick()
+      rows()[1]?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await act(async () => {
-      save?.()?.props.onClick()
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     let [, group] = (saveProviderGroup as ReturnType<typeof vi.fn>).mock.calls[0]
@@ -891,11 +941,11 @@ describe('Model Switch settings menu', () => {
 
     // Switch the row off: both halves clear so naming falls back to the session model.
     await act(async () => {
-      rows()[1]?.props.onClick()
+      rows()[1]?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     await act(async () => {
-      save?.()?.props.onClick()
+      save()?.click()
       await new Promise(resolve => setTimeout(resolve, 0))
     })
     ;[, group] = (saveProviderGroup as ReturnType<typeof vi.fn>).mock.calls[1]

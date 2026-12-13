@@ -6,7 +6,9 @@ import {
   PRESET_ROW_IDS,
   bridgeAgentPresets,
   bridgePresetConfig,
+  bridgePresetEntry,
   bridgePresetPlugins,
+  presetEntries,
   presetEntry,
 } from '../src/preset-sync.js'
 
@@ -89,11 +91,45 @@ function loaderOf(entries: readonly Entry[]): Loader {
   return { entries: () => entries.values() } as unknown as Loader
 }
 
-function ctxOf(loader: unknown, warns: string[]): Context {
+/** One captured Loader listener. */
+interface Listener {
+  readonly handler: (...args: any[]) => unknown
+  readonly options?: unknown
+}
+
+function ctxOf(loader: unknown, warns: string[], listeners = new Map<string, Listener>()): Context {
   return {
     get: (name: string, fallback?: unknown) => name === 'loader' ? loader : fallback,
     logger: { info: () => {}, warn: (line: string) => { warns.push(String(line)) }, error: () => {} },
+    on: (name: string, handler: (...args: any[]) => unknown, options?: unknown) => {
+      listeners.set(name, { handler, options })
+      return () => {}
+    },
   } as unknown as Context
+}
+
+/**
+ * One DSH 0.3 declaration: `standard`, `chat`, `ptc`, `minimal`, and `cordis`
+ * all name the same presentation package and carry their own compaction group.
+ */
+function preset(id: string, order: number): Record<string, unknown> {
+  return {
+    id,
+    order,
+    plugins: [
+      { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: '' } },
+      {
+        id: 'compaction',
+        name: 'cordis:group',
+        group: true,
+        isolate: { compaction: true, toolResultPruner: true },
+        config: [
+          { id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' },
+          { id: 'command-compact', name: '@deepseek-ai/dsh-command-compact' },
+        ],
+      },
+    ],
+  }
 }
 
 describe('bridgePresetPlugins', () => {
@@ -240,5 +276,104 @@ describe('shipped cordis.patch.yml after the preset bridge', () => {
     const patch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
     expect(patch.match(/- id: model-switch-compaction/g) ?? []).toHaveLength(1)
     expect(patch).toMatch(/- id: compaction-basic\r?\n {2}name: '@deepseek-ai\/dsh-compaction-basic'\r?\n {2}disabled: true/)
+  })
+})
+
+describe('presetEntries across the 0.3 roster', () => {
+  it('matches every agent-preset declaration, not just the three historical ids', () => {
+    const ids = ['standard', 'chat', 'ptc', 'minimal', 'cordis']
+    const declarations = ids.map((id, index) => entryOf({ id: `preset-${id}`, config: preset(id, index + 1) }))
+    const unrelated = entryOf({ id: 'tool-todo', name: '@deepseek-ai/dsh-tool-todo', config: {} })
+    expect(presetEntries(loaderOf([...declarations, unrelated]))).toEqual(declarations)
+    expect(presetEntries(undefined)).toEqual([])
+  })
+
+  it('finds one declaration by preset id across the wider roster', () => {
+    const chat = entryOf({ id: 'preset-chat', config: preset('chat', 2) })
+    expect(presetEntry(loaderOf([chat]), 'chat')).toBe(chat)
+    expect(presetEntry(loaderOf([chat]), 'standard')).toBeUndefined()
+  })
+})
+
+describe('bridgeAgentPresets across the 0.3 roster', () => {
+  it('bridges every shipped preset, including the ids this plugin never names', async () => {
+    const ids = ['standard', 'chat', 'ptc', 'minimal', 'cordis']
+    const declarations = ids.map((id, index) => entryOf({ id: `preset-${id}`, config: preset(id, index + 1) }))
+    const warns: string[] = []
+    expect(await bridgeAgentPresets(ctxOf(loaderOf(declarations), warns))).toEqual(ids)
+    for (const entry of declarations) {
+      const config = entry.options.config as { plugins: readonly any[] }
+      expect(compactionGroup(config).config.map(row => row.id))
+        .toEqual(['compaction-basic', 'model-switch-compaction', 'command-compact'])
+    }
+    expect(warns).toEqual([])
+  })
+})
+
+describe('bridgePresetEntry', () => {
+  it('bridges one declaration in place and is idempotent', () => {
+    const chat = entryOf({ id: 'preset-chat', config: preset('chat', 2) })
+    expect(bridgePresetEntry(chat)).toBe(true)
+    expect(compactionGroup(chat.options.config as { plugins: readonly any[] }).config.map(row => row.id))
+      .toEqual(['compaction-basic', 'model-switch-compaction', 'command-compact'])
+    expect(bridgePresetEntry(chat)).toBe(false)
+  })
+
+  it('ignores rows that are not agent-preset declarations', () => {
+    const tool = entryOf({ id: 'tool-todo', name: '@deepseek-ai/dsh-tool-todo', config: {} })
+    expect(bridgePresetEntry(tool)).toBe(false)
+  })
+})
+
+describe('installPresetBridge', () => {
+  /** Bridge an empty tree, which installs the listeners without bridging anything. */
+  async function listenersOf(): Promise<{ listeners: Map<string, Listener>; warns: string[] }> {
+    const warns: string[] = []
+    const listeners = new Map<string, Listener>()
+    expect(await bridgeAgentPresets(ctxOf(loaderOf([]), warns, listeners))).toEqual([])
+    return { listeners, warns }
+  }
+
+  it('rewrites a declaration on loader/patch-context before the Loader reads it', async () => {
+    const { listeners } = await listenersOf()
+    const patchContext = listeners.get('loader/patch-context')
+    expect(patchContext?.options).toEqual({ prepend: true })
+    const chat = entryOf({ id: 'preset-chat', config: preset('chat', 2) })
+    let seenAtNext: unknown
+    await patchContext!.handler(chat, async () => { seenAtNext = chat.options.config })
+    expect(compactionGroup(seenAtNext as { plugins: readonly any[] }).config.map(row => row.id))
+      .toEqual(['compaction-basic', 'model-switch-compaction', 'command-compact'])
+  })
+
+  it('rewrites a declaration on loader/entry-init before its import', async () => {
+    const { listeners } = await listenersOf()
+    const chat = entryOf({ id: 'preset-chat', config: preset('chat', 2) })
+    // The constructor fires before the Loader assigns the options; the bridge
+    // runs on the next microtask, still ahead of the entry's own import.
+    listeners.get('loader/entry-init')!.handler(chat)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(compactionGroup(chat.options.config as { plugins: readonly any[] }).config.map(row => row.id))
+      .toEqual(['compaction-basic', 'model-switch-compaction', 'command-compact'])
+  })
+
+  it('keeps a broken declaration from failing the Loader', async () => {
+    const { listeners, warns } = await listenersOf()
+    const broken = { options: { id: 'preset-broken', name: '@deepseek-ai/dsh-agent-preset', config: { plugins: [null] } } }
+    let reached = false
+    await listeners.get('loader/patch-context')!.handler(broken, async () => { reached = true })
+    expect(reached).toBe(true)
+    expect(warns.join('\n')).toContain('failed to bridge agent preset preset-broken')
+  })
+
+  it('installs its listeners once per context', async () => {
+    let registrations = 0
+    const ctx = {
+      get: () => loaderOf([]),
+      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      on: () => { registrations += 1; return () => {} },
+    } as unknown as Context
+    await bridgeAgentPresets(ctx)
+    await bridgeAgentPresets(ctx)
+    expect(registrations).toBe(2)
   })
 })

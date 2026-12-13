@@ -39,7 +39,7 @@ function captureRuntime() {
     startActivation: vi.fn(async function (this: unknown, value: ReturnType<typeof spec>, extra?: unknown) { return { value, receiver: this, extra } }),
     start: vi.fn(async (provider: string, request: unknown) => ({ provider, request })),
     startContinuable: vi.fn(async (value: ReturnType<typeof spec>) => value),
-    prompt: vi.fn(), interrupt: vi.fn(), interruptByParent: vi.fn(),
+    prompt: vi.fn(), interrupt: vi.fn(), interruptByUser: vi.fn(),
     typertRemote: { serviceKey: 'subagents' },
   }
 }
@@ -55,27 +55,29 @@ async function bench(withSettings = true) {
 describe('official Subagent service route adapter', () => {
   it('keeps the exact official instance, prototype, Typert binding and all stop descriptors', async () => {
     const ctx = context()
-    await mountAgentLoopTestDependencies(ctx)
+    await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
     await ctx.plugin(ModelSwitchStub)
     await ctx.plugin(OfficialSubagentRuntime)
     const service = raw(ctx.subagents)
     const prototype = Object.getPrototypeOf(service)
     const binding = service.typertRemote
-    const descriptors = ['prompt', 'interrupt', 'interruptByParent'].map(key => [key, Object.getOwnPropertyDescriptor(service, key), Reflect.get(service, key)] as const)
-    const originalStart = service.start
+    const descriptors = ['prompt', 'interrupt', 'interruptByUser'].map(key => [key, Object.getOwnPropertyDescriptor(service, key), Reflect.get(service, key)] as const)
+    // 0.3.0's class no longer declares start/startContinuable; startActivation is
+    // the surviving public start entry the adapter must wrap and restore.
+    const originalStart = service.startActivation
     const adapter = await ctx.plugin(profileSubagentRuntime)
 
     expect(raw(ctx.subagents) === service).toBe(true)
     expect(Object.getPrototypeOf(service) === prototype).toBe(true)
     expect(service.typertRemote === binding).toBe(true)
     expect(binding.serviceKey).toBe('subagents')
-    expect(service.start === originalStart).toBe(false)
+    expect(service.startActivation === originalStart).toBe(false)
     for (const [key, descriptor, value] of descriptors) {
       expect(Object.getOwnPropertyDescriptor(service, key)).toEqual(descriptor)
       expect(Reflect.get(service, key) === value).toBe(true)
     }
     await adapter.dispose()
-    expect(service.start === originalStart).toBe(true)
+    expect(service.startActivation === originalStart).toBe(true)
     expect(raw(ctx.subagents) === service).toBe(true)
   })
 
@@ -83,10 +85,10 @@ describe('official Subagent service route adapter', () => {
     const ctx = context()
     const adapter = await ctx.plugin(profileSubagentRuntime)
     expect(adapter.state).toBe(2)
-    await mountAgentLoopTestDependencies(ctx)
+    await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
     await ctx.plugin(OfficialSubagentRuntime)
     expect(raw(ctx.subagents) instanceof OfficialSubagentRuntime).toBe(true)
-    expect(typeof ctx.subagents.interruptByParent).toBe('function')
+    expect(typeof ctx.subagents.interrupt).toBe('function')
   })
 
   it('preserves receiver, arguments and metadata, then restores exact method descriptors', async () => {

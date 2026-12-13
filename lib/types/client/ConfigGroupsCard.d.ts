@@ -12,7 +12,7 @@
  * saving.
  */
 import { type ReactNode } from 'react';
-import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import { type ConfigGroup } from '../config-group.js';
 import type { ModelSwitchLocaleKey } from './locales.js';
 /** What the card reads and writes. */

@@ -3,7 +3,10 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import {
+  MOUNT_TIMEOUT_MS,
+  MountTimeoutError,
   apply,
+  awaitMount,
   compactionLlm,
   compactionRouteOf,
   compactionScope,
@@ -577,5 +580,35 @@ describe('compactionScope window narrowing policy', () => {
     await probe.compactIfNeeded({ session: { id: 'session-hdr' } })
     // Mismatch: the header belongs to another model, so the adapter default rules.
     expect((await llm.resolveModelInfo('hdr2', 'hdr2-main')).context?.contextWindow).toBe(128_000)
+  })
+})
+
+/**
+ * DSH 0.3 mounts the engine whose `[Service.init]` awaits a Session-projection
+ * registration. Awaiting a Cordis fiber only settles when its lifecycle work
+ * does, so that registration failing to resolve used to leave the row loading
+ * forever with no error; the mount deadline bounds it.
+ */
+describe('awaitMount', () => {
+  it('settles with a mount that activates', async () => {
+    const fiber = { then: (resolve: (value: unknown) => void) => { resolve(undefined) } }
+    await expect(awaitMount(fiber as never, 20)).resolves.toBeUndefined()
+  })
+
+  it('fails with a MountTimeoutError when the fiber never settles', async () => {
+    const fiber = { then: () => new Promise(() => {}) }
+    await expect(awaitMount(fiber as never, 10)).rejects.toBeInstanceOf(MountTimeoutError)
+    await expect(awaitMount(fiber as never, 10)).rejects.toThrow('within 10 ms')
+  })
+
+  it('rethrows a startup error instead of masking it as a timeout', async () => {
+    const fiber = {
+      then: (_resolve: unknown, reject: (reason: unknown) => void) => { reject(new Error('config rejected')) },
+    }
+    await expect(awaitMount(fiber as never, 50)).rejects.toThrow('config rejected')
+  })
+
+  it('reports the deadline of the shipped mount', () => {
+    expect(MOUNT_TIMEOUT_MS).toBe(30_000)
   })
 })

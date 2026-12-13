@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { CATALOG_LOAD_ATTEMPTS, deriveRouteChoices, groupProviderChoices, loadCatalogWithRetry, selectRouteModel, withCatalogFailures } from '../src/client/main-row-controller.js'
+import { CATALOG_LOAD_ATTEMPTS, CATALOG_MOUNT_DELAY_MS, CATALOG_MOUNT_RETRIES, CATALOG_UNMOUNTED, catalogReaderOf, deriveRouteChoices, groupProviderChoices, loadCatalogWithRetry, readCatalog, selectRouteModel, withCatalogFailures } from '../src/client/main-row-controller.js'
 
 describe('groupProviderChoices vision-twin dedupe', () => {
   const groups = [
@@ -160,5 +160,74 @@ describe('catalog load retry', () => {
     let cancelled = false
     await expect(loadCatalogWithRetry(load, { attempts: 5, sleep: async () => { cancelled = true }, cancelled: () => cancelled })).rejects.toThrow('down')
     expect(load).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('catalog namespace resolution', () => {
+  const payload = { groups: [{ id: 'codex', name: 'Codex', models: [] }], failures: [] }
+  const ok = async () => ({ ok: true as const, value: payload })
+  const noSleep = async () => {}
+  it('prefers the models namespace when the Host mounts both', async () => {
+    const catalog = vi.fn(ok)
+    const modelCatalog = vi.fn(ok)
+    await expect(readCatalog({ models: { catalog }, session: { modelCatalog } }, { sleep: noSleep })).resolves.toEqual({ ok: true, value: payload })
+    expect(catalog).toHaveBeenCalledTimes(1)
+    expect(modelCatalog).not.toHaveBeenCalled()
+  })
+  it('falls back to the session namespace on a Host without models', async () => {
+    const modelCatalog = vi.fn(ok)
+    await expect(readCatalog({ session: { modelCatalog } }, { sleep: noSleep })).resolves.toEqual({ ok: true, value: payload })
+    expect(modelCatalog).toHaveBeenCalledTimes(1)
+  })
+  it('falls back when the models namespace exposes no catalog read', async () => {
+    const modelCatalog = vi.fn(ok)
+    await expect(readCatalog({ models: {}, session: { modelCatalog } }, { sleep: noSleep })).resolves.toEqual({ ok: true, value: payload })
+    expect(modelCatalog).toHaveBeenCalledTimes(1)
+  })
+  it('calls each read on its own namespace', async () => {
+    const remote = {
+      models: {
+        name: 'models',
+        catalog(this: { name: string }) {
+          return Promise.resolve({ ok: true, value: { groups: [{ id: this.name, name: this.name, models: [] }], failures: [] } })
+        },
+      },
+    }
+    await expect(readCatalog(remote, { sleep: noSleep })).resolves.toEqual({ ok: true, value: { groups: [{ id: 'models', name: 'models', models: [] }], failures: [] } })
+  })
+  it('returns a Host refusal unchanged', async () => {
+    const response = { ok: false, error: { code: 'denied' } }
+    await expect(readCatalog({ models: { catalog: async () => response } }, { sleep: noSleep })).resolves.toBe(response)
+  })
+  it('waits for a namespace that mounts late and stops waiting once it is there', async () => {
+    const catalog = vi.fn(ok)
+    const remote: Record<string, unknown> = {}
+    const sleeps: number[] = []
+    const pending = readCatalog(remote, { sleep: async ms => { sleeps.push(ms); remote['models'] = { catalog } } })
+    await expect(pending).resolves.toEqual({ ok: true, value: payload })
+    expect(sleeps).toEqual([CATALOG_MOUNT_DELAY_MS])
+    expect(catalog).toHaveBeenCalledTimes(1)
+  })
+  it('gives up with the unmounted error after the documented budget', async () => {
+    const sleeps: number[] = []
+    await expect(readCatalog({}, { sleep: async ms => { sleeps.push(ms) } })).rejects.toThrow(CATALOG_UNMOUNTED)
+    expect(sleeps).toHaveLength(CATALOG_MOUNT_RETRIES)
+    expect(sleeps.every(ms => ms === CATALOG_MOUNT_DELAY_MS)).toBe(true)
+  })
+  it('honours a custom retry budget', async () => {
+    const sleeps: number[] = []
+    await expect(readCatalog({}, { retries: 2, delayMs: 5, sleep: async ms => { sleeps.push(ms) } })).rejects.toThrow(CATALOG_UNMOUNTED)
+    expect(sleeps).toEqual([5, 5])
+  })
+  it('propagates a read that throws instead of waiting for another namespace', async () => {
+    const catalog = vi.fn(async () => { throw new Error('offline') })
+    await expect(readCatalog({ models: { catalog } }, { sleep: noSleep })).rejects.toThrow('offline')
+    expect(catalog).toHaveBeenCalledTimes(1)
+  })
+  it('reports no reader for a remote without either namespace', () => {
+    expect(catalogReaderOf(undefined)).toBeUndefined()
+    expect(catalogReaderOf(null)).toBeUndefined()
+    expect(catalogReaderOf({})).toBeUndefined()
+    expect(catalogReaderOf({ models: { catalog: 1 }, session: { modelCatalog: 'x' } })).toBeUndefined()
   })
 })

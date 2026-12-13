@@ -1,3 +1,18 @@
+## v0.10.0
+
+- **DSH 0.3.0-rc.1 兼容。** 构建输入钉到 0.3.0-rc.1（overrides 89 条、loader/include 1.2.0、React 19.3.1，移除没有 0.3.0 的 `react-test-renderer` 等 devDep）；子代理运行时 sweep 加护栏并给 legacy 结构替身；loader 连接三处回调返回类型放宽到 `void | Promise<void>`；预设桥接改用 `loader/patch-context` + `loader/entry-init` 按包名枚举 5 个预设；压缩引擎挂载加 30s 超时与诊断（0.3.0 的 `[Service.init]` 注册 `sessionProjections`，不满足时 fiber 永不结算）；模型选择投影改用 thenable 探测；7 个客户端测试迁到 `createRoot` + `act`；模型座位巡检脚本在座位接管被官方删除后改报 `NOT APPLICABLE` 并支持命名别名 owner。
+- **压缩失败兜底（本版重点）。** 真机会话出现 `summary is not smaller than the shadowed content`：官方引擎在 `region.ts` 判定「框架化摘要 ≥ 被替换区间」即抛错，两版一字未改，0.2.x 上也发生过（取证见 `docs/compaction-shrink-failure.md`）。现在 `sessionBoundEngine` 在子类原型上包住 `compactRegion`：捕获该拒绝、被替换区间 ≥ 512 且信号未中止时，用 `cap = max(256, floor(区间 × 0.5))` 重试一次；cap 经 `AsyncLocalStorage` 传给 `compactionLlm` 代理，由代理把摘要请求的 `maxTokens` 压到 cap。其它错误、已中止的信号与第二次失败原样抛出，并写一条 warn 日志。压力、模型切换、上下文溢出三条自动触发都覆盖；手动 `/compact`（`compactNow`）不经过该入口，保持官方行为。
+- **兼容声明。** `dsh.compatibility.dshReleases["0.3.0-rc.1"] = "compatible"`（lab 验收全绿后写入）。
+- **验证（分层，勿混读）**：
+  - ✅ **单测**：`pnpm run check` 全绿——89 文件 / **1030** 测试 + pack 闸门（0.9.0 为 88 文件 / 1015 测试）。新增 `tests/compaction-shrink-retry.spec.ts`（15 项）：重试一次且 cap 生效、路由改写与 cap 同时生效、首次成功不改动、其它错误不重试、中止不重试、区间过小不重试、二次失败抛出、无会话 id、冻结请求走拷贝、无 `compactRegion` 的宿主保持官方类。
+  - ✅ **lab 端到端（无头浏览器，virtual / 零真实额度，3086 宿主 + 探针 4719 + CDP 9336）**：lab 平面 `rc3-lab/evidence/report-compat-030.json`（`stamp 2026-12-13T09:04:30Z`，探针日志 `probe-compat-030.jsonl`，截图 `compat-030-switcher.png` / `compat-030-in-group.png` / `compat-030-settings-card.png`，宿主 stderr 为空），`checks.pass = true`。断言：插件挂载且兼容行全部激活、设置卡渲染、默认路由生效、写一个组后切换器渲染、进组后线上走组路由（`inGroupProvider = ms-deep`、`groupWire = 2`）、标题请求走标题路由、离组恢复原模型、重启后不回到已离的组。
+  - ⚠️ **手段与 lab 改动**：本会话没有注册 `bcdp_*` 工具，按 AGENTS 的回退条款用 CDP + 无头 Edge，没有另开可见窗口。lab profile 里的插件副本由 `dsh-model-switch-0.10.0.tgz` 解包覆盖（120 个文件哈希与工件逐一一致），未改动桌面 profile；跑完端口全部释放。
+- **已知问题（本版未修）**：
+  - 0.3.0 上设置卡顶部显示「无法加载模型目录。」：插件客户端的 `inject` 没有声明 `remote.models`，而 0.3.0 已删除 `session.modelCatalog`。修复（软注入 `ctx.inject(['remote.models'], …)`）留到下一版。
+  - 桌面 profile 的 `cordis.patch.yml` 每分钟被 `dsh-od-quota` 改写（`quotaJson` 刷新），会触发 loader 重组；2026-12-13 16:07 出现过一次 `no adapter registered for provider "magpie"`。只做只读取证，未改动桌面 profile。
+  - 压缩兜底不覆盖手动 `/compact`；切换路径的 `compactPressure` 是官方私有方法，插件只能在 `compactRegion` 介入。
+  - 0.2.2-rc.5 回归按用户指示挂起，本版未在旧宿主上复跑。
+- **回滚**：去掉 `sessionBoundEngine` 的 `compactRegion` 包裹与 `compactionLlm` 代理里的 cap 分支（两处可各自单独回退）；或把插件降回 0.9.0。
 ## v0.9.0
 
 - **组路由输出档位重排。** 组路由主模型的单次输出上限改为固定四档：≥500K→128K、256–500K→64K、160–256K→32K、100–160K→16K（原为 ≥500K→128K、200–500K→64K、100–200K→32K）。100K 以下不设档位，仍只受引擎安全上界约束。

@@ -1,11 +1,22 @@
-import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { describe, expect, it, vi } from 'vitest'
+// @vitest-environment happy-dom
 
-const composerStub = vi.hoisted(() => ({ crash: false }))
+/**
+ * Plan Review takeover card: approvals, keeps, withdrawals, goal handoff and
+ * the sidebar preview. Migrated from react-test-renderer to a real DOM root;
+ * every original behavior assertion is preserved.
+ */
+
+import { act, type ButtonHTMLAttributes, type ReactElement, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const composerStub = vi.hoisted(() => ({
+  crash: false,
+  onDraftChange: undefined as undefined | ((selection: { provider: string, model: string }) => void),
+}))
 
 vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
-  Button: ({ children, icon, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon?: React.ReactNode }) => <button {...props}>{icon}{children}</button>,
+  Button: ({ children, icon, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { icon?: ReactNode }) => <button {...props}>{icon}{children}</button>,
   MarkdownText: ({ text }: { text: string }) => <span>{text}</span>,
   IconEditOutlineRegular: () => <span data-icon-edit />,
   extractMarkdownPlainText: (markdown: string, options?: { mode?: string }): string => {
@@ -17,15 +28,21 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   },
 }))
 vi.mock('../../src/client/picker/ComposerPicker.tsx', () => ({
-  ComposerPicker: (props: { tone?: string; embedded?: boolean }) => {
+  ComposerPicker: (props: {
+    tone?: string
+    embedded?: boolean
+    onDraftChange?: (selection: { provider: string, model: string }) => void
+  }) => {
     if (composerStub.crash) throw new Error('directory exploded')
+    composerStub.onDraftChange = props.onDraftChange
     return <div data-composer-picker data-tone={props.tone} data-embedded={props.embedded === true ? 'true' : undefined} />
   },
 }))
 
 import { PlanReviewCard } from '../../src/client/picker/PlanReviewCard.tsx'
-import { ComposerPicker } from '../../src/client/picker/ComposerPicker.tsx'
 import { en, zh, type PickerKey } from '../../src/client/picker/locales.ts'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const selection = { provider: 'codex', model: 'gpt-5.6-sol' }
 const executionSelection = { provider: 'codex', model: 'gpt-5.6-luna' }
@@ -95,29 +112,73 @@ function props(overrides: Record<string, unknown> = {}) {
     ...overrides,
   }
 }
-function chooseExecution(card: ReturnType<typeof create>) {
-  card.root.findByType(ComposerPicker).props.onDraftChange(executionSelection)
+
+const mounted: Array<{ container: HTMLDivElement, root: Root }> = []
+
+afterEach(async () => {
+  for (const entry of mounted.splice(0)) {
+    await act(async () => { entry.root.unmount() })
+    entry.container.remove()
+  }
+  composerStub.crash = false
+  document.body.replaceChildren()
+})
+
+interface Bench {
+  container: HTMLDivElement
+  update: (element: ReactElement) => Promise<void>
+  unmount: () => Promise<void>
 }
 
-/** Plain rendered text of one subtree (fiber-safe, unlike JSON.stringify). */
-function textContent(node: { children: ReadonlyArray<unknown> }): string {
-  return node.children.map(child => {
-    if (typeof child === 'string') return child
-    if (child === null || typeof child !== 'object') return ''
-    return textContent(child as { children: ReadonlyArray<unknown> })
-  }).join('')
+async function mountCard(fixture: Record<string, unknown>): Promise<Bench> {
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  mounted.push({ container, root })
+  await act(async () => { root.render(<PlanReviewCard {...fixture as never} />) })
+  return {
+    container,
+    update: async (element: ReactElement) => { await act(async () => { root.render(element) }) },
+    unmount: async () => { await act(async () => { root.unmount() }) },
+  }
 }
 
-function approve(card: ReturnType<typeof create>, label = 'plan.approve') {
-  return card.root.findAllByType('button').find(button => button.children.includes(label))!
+function buttons(container: HTMLElement): HTMLButtonElement[] {
+  return [...container.querySelectorAll<HTMLButtonElement>('button')]
+}
+
+function buttonWithText(container: HTMLElement, label: string): HTMLButtonElement {
+  const hit = buttons(container).find(button => (button.textContent ?? '').includes(label))
+  if (hit === undefined) throw new Error('button not found: ' + label)
+  return hit
+}
+
+/** Every inline status line the card renders (empty ones included). */
+function statusTexts(container: HTMLElement): string[] {
+  return [...container.querySelectorAll('[role="status"]')].map(node => node.textContent ?? '')
+}
+
+/** Type into the controlled feedback field the way a user does. */
+function typeInto(input: HTMLInputElement, value: string): void {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+  setter?.call(input, value)
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+async function chooseExecution(next = executionSelection): Promise<void> {
+  await act(async () => { composerStub.onDraftChange?.(next) })
+}
+
+function approve(card: Bench, label = 'plan.approve'): HTMLButtonElement {
+  return buttonWithText(card.container, label)
 }
 /** The Keep (decline) action; the plan review's non-terminal exit. */
-function keep(card: ReturnType<typeof create>, label = 'plan.keep') {
-  return card.root.findAllByType('button').find(button => button.children.includes(label))!
+function keep(card: Bench, label = 'plan.keep'): HTMLButtonElement {
+  return buttonWithText(card.container, label)
 }
 /** The Discuss (withdraw) action; interrupts the turn instead of answering. */
-function discuss(card: ReturnType<typeof create>, label = 'plan.discuss') {
-  return card.root.findAllByType('button').find(button => button.children.includes(label))!
+function discuss(card: Bench, label = 'plan.discuss'): HTMLButtonElement {
+  return buttonWithText(card.container, label)
 }
 function locale(dictionary: Record<PickerKey, string>) {
   return (key: PickerKey, params?: Record<string, string>) => {
@@ -130,46 +191,41 @@ describe('PlanReviewCard', () => {
   it('answers a same-model approval without any execution-model switch', async () => {
     const answer = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer), t: locale(en) })
-    let card!: ReactTestRenderer
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    expect(approve(card, en['plan.approve']).props.disabled).toBe(false)
-    await act(async () => { approve(card, en['plan.approve']).props.onClick() })
+    const card = await mountCard(fixture)
+    expect(approve(card, en['plan.approve']).disabled).toBe(false)
+    await act(async () => { approve(card, en['plan.approve']).click() })
     expect(answer).toHaveBeenCalledOnce()
     expect(fixture.select).not.toHaveBeenCalled()
-    await act(async () => { card.unmount() })
+    await card.unmount()
   })
 
   it('keeps a localized Plan picker diagnostic mounted and retries the failed subtree', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     composerStub.crash = true
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...props({ t: locale(zh) }) as never} />) })
-    const diagnostic = card.root.findByProps({ 'data-dsh-ms-plan-picker-error': true })
-    expect(diagnostic.findByType('span').children.join('')).toBe('执行模型选择器出错：directory exploded')
+    const card = await mountCard(props({ t: locale(zh) }))
+    const diagnostic = card.container.querySelector<HTMLElement>('[data-dsh-ms-plan-picker-error]')
+    expect(diagnostic).not.toBeNull()
+    expect(diagnostic?.querySelector('span')?.textContent).toBe('执行模型选择器出错：directory exploded')
     composerStub.crash = false
-    await act(async () => { diagnostic.findByType('button').props.onClick() })
-    expect(card.root.findByProps({ 'data-composer-picker': true })).toBeDefined()
+    await act(async () => { diagnostic?.querySelector<HTMLButtonElement>('button')?.click() })
+    expect(card.container.querySelector('[data-composer-picker]')).not.toBeNull()
     error.mockRestore()
   })
 
   it('puts a capsule execution picker on the left of the action row', async () => {
-    const fixture = props({ t: locale(zh) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    const picker = card.root.findByProps({ 'data-composer-picker': true })
-    expect(picker.props['data-tone']).toBe('capsule')
-    expect(picker.props['data-embedded']).toBe('true')
-    expect(card.root.findByProps({ 'aria-label': zh['plan.execution'] })).toBeDefined()
-    expect(card.root.findAllByType('button').some(button => button.children.includes(zh['plan.discuss']))).toBe(true)
-    expect(card.root.findAllByType('button').some(button => button.children.includes(zh['plan.keep']))).toBe(true)
-    expect(card.root.findAllByType('button').some(button => button.children.includes(zh['plan.approve']))).toBe(true)
+    const card = await mountCard(props({ t: locale(zh) }))
+    const picker = card.container.querySelector<HTMLElement>('[data-composer-picker]')
+    expect(picker?.getAttribute('data-tone')).toBe('capsule')
+    expect(picker?.getAttribute('data-embedded')).toBe('true')
+    expect(card.container.querySelector(`[aria-label="${zh['plan.execution']}"]`)).not.toBeNull()
+    expect(buttons(card.container).some(button => (button.textContent ?? '').includes(zh['plan.discuss']))).toBe(true)
+    expect(buttons(card.container).some(button => (button.textContent ?? '').includes(zh['plan.keep']))).toBe(true)
+    expect(buttons(card.container).some(button => (button.textContent ?? '').includes(zh['plan.approve']))).toBe(true)
   })
 
   it('refreshes the native binding on mount', async () => {
     const fixture = props({ t: locale(zh) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    expect(card).toBeDefined()
+    await mountCard(fixture)
     expect(fixture.refreshProviderLock).toHaveBeenCalled()
   })
 
@@ -181,11 +237,10 @@ describe('PlanReviewCard', () => {
         getSnapshot: () => failedLockSnapshot,
       },
     })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    const alert = card.root.findByProps({ 'data-provider-lock-failed': true })
-    expect(alert.props.role).toBe('alert')
-    const copy = alert.findAllByType('span').map(span => span.children.join('')).join('')
+    const card = await mountCard(fixture)
+    const alert = card.container.querySelector<HTMLElement>('[data-provider-lock-failed]')
+    expect(alert?.getAttribute('role')).toBe('alert')
+    const copy = [...(alert?.querySelectorAll('span') ?? [])].map(span => span.textContent ?? '').join('')
     expect(copy).toContain(zh['lock.readFailed'])
   })
 
@@ -196,10 +251,9 @@ describe('PlanReviewCard', () => {
         getSnapshot: () => lockedLockSnapshot,
       },
     })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    expect(approve(card).props.disabled).toBe(true)
+    expect(approve(card).disabled).toBe(true)
   })
 
   it('does not treat a drafted Agent as current when the directory has no provider', async () => {
@@ -207,12 +261,9 @@ describe('PlanReviewCard', () => {
       roleOf: (key: string) => key === 'antigravity' ? 'agent' : 'llm',
     })
     fixture.setSnapshot({ ...baseSnapshot, current: null })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => {
-      card.root.findByType(ComposerPicker).props.onDraftChange({ provider: 'antigravity', model: 'gemini' })
-    })
-    expect(approve(card).props.disabled).toBe(true)
+    const card = await mountCard(fixture)
+    await chooseExecution({ provider: 'antigravity', model: 'gemini' })
+    expect(approve(card).disabled).toBe(true)
   })
 
   it('allows Approve for the current Agent after history', async () => {
@@ -221,22 +272,20 @@ describe('PlanReviewCard', () => {
       roleOf: (key: string) => key === 'cursor-agent' ? 'agent' : 'llm',
     })
     fixture.setSnapshot({ ...baseSnapshot, current })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    expect(approve(card).props.disabled).toBe(false)
+    const card = await mountCard(fixture)
+    expect(approve(card).disabled).toBe(false)
   })
 
   it('keeps Approve disabled until the rendered execution picker is ready', async () => {
     const fixture = props()
     fixture.setSnapshot({ ...baseSnapshot, current: null })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    expect(card.root.findByProps({ 'data-composer-picker': true })).toBeDefined()
-    expect(approve(card).props.disabled).toBe(true)
+    const card = await mountCard(fixture)
+    expect(card.container.querySelector('[data-composer-picker]')).not.toBeNull()
+    expect(approve(card).disabled).toBe(true)
 
     fixture.setSnapshot(baseSnapshot)
-    await act(async () => { card.update(<PlanReviewCard {...fixture as never} />) })
-    expect(approve(card).props.disabled).toBe(false)
+    await card.update(<PlanReviewCard {...fixture as never} />)
+    expect(approve(card).disabled).toBe(false)
   })
 
   it('keeps a rejected approval visible, shows a localized error, and retries it', async () => {
@@ -246,20 +295,17 @@ describe('PlanReviewCard', () => {
       .mockResolvedValueOnce(COMMITTED)
     const fixture = props({ matched: wait(answer), select, t: locale(zh) })
     fixture.setSnapshot({ ...baseSnapshot, error: null })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
     expect(select).not.toHaveBeenCalled()
 
-    await act(async () => { approve(card, zh['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
-    expect(card.root.findByProps({ 'data-plan-review-key': 'plan-1' })).toBeDefined()
-    expect(card.root.findAllByProps({ role: 'status' }).some(node =>
-      node.children.includes(zh['plan.modelFailed']),
-    )).toBe(true)
-    expect(approve(card, zh['plan.approve']).props.disabled).toBe(false)
+    await act(async () => { approve(card, zh['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
+    expect(card.container.querySelector('[data-plan-review-key="plan-1"]')).not.toBeNull()
+    expect(statusTexts(card.container).some(text => text.includes(zh['plan.modelFailed']))).toBe(true)
+    expect(approve(card, zh['plan.approve']).disabled).toBe(false)
     expect(answer).not.toHaveBeenCalled()
 
-    await act(async () => { approve(card, zh['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { approve(card, zh['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
     expect(select).toHaveBeenNthCalledWith(1, executionSelection)
     expect(select).toHaveBeenNthCalledWith(2, executionSelection)
     expect(select).toHaveBeenCalledTimes(2)
@@ -270,25 +316,23 @@ describe('PlanReviewCard', () => {
     const answer = vi.fn(async () => undefined)
     const select = vi.fn(async () => false)
     const fixture = props({ matched: wait(answer), select })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    await act(async () => { approve(card).props.onClick() })
+    await act(async () => { approve(card).click() })
     expect(select).not.toHaveBeenCalled()
     expect(answer).toHaveBeenCalledOnce()
-    expect(approve(card).props.disabled).toBe(true)
+    expect(approve(card).disabled).toBe(true)
   })
 
   it('commits the model picked on the card even when the plan is kept', async () => {
     const answer = vi.fn(async () => undefined)
     const select = vi.fn(async () => COMMITTED)
     const fixture = props({ matched: wait(answer), select, t: locale(zh) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
     expect(select).not.toHaveBeenCalled()
 
-    await act(async () => { keep(card, zh['plan.keep']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { keep(card, zh['plan.keep']).click(); await Promise.resolve(); await Promise.resolve() })
     expect(select).toHaveBeenCalledWith(executionSelection)
     expect(select).toHaveBeenCalledTimes(1)
     expect(answer).toHaveBeenCalledOnce()
@@ -298,18 +342,15 @@ describe('PlanReviewCard', () => {
     const answer = vi.fn(async () => undefined)
     const select = vi.fn(async () => REFUSED)
     const fixture = props({ matched: wait(answer), select, t: locale(zh) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
 
-    await act(async () => { keep(card, zh['plan.keep']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { keep(card, zh['plan.keep']).click(); await Promise.resolve(); await Promise.resolve() })
     // The review stays pending and says why; the stale model is never answered.
-    expect(card.root.findByProps({ 'data-plan-review-key': 'plan-1' })).toBeDefined()
-    expect(card.root.findAllByProps({ role: 'status' }).some(node =>
-      node.children.includes(zh['plan.modelFailed']),
-    )).toBe(true)
+    expect(card.container.querySelector('[data-plan-review-key="plan-1"]')).not.toBeNull()
+    expect(statusTexts(card.container).some(text => text.includes(zh['plan.modelFailed']))).toBe(true)
     expect(answer).not.toHaveBeenCalled()
-    expect(keep(card, zh['plan.keep']).props.disabled).toBe(false)
+    expect(keep(card, zh['plan.keep']).disabled).toBe(false)
   })
 
   it('commits the model picked on the card before withdrawing to the composer', async () => {
@@ -317,29 +358,28 @@ describe('PlanReviewCard', () => {
     const select = vi.fn(async () => COMMITTED)
     const cancel = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer), select, cancelTurn: cancel, t: locale(zh) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
 
-    await act(async () => { discuss(card, zh['plan.discuss']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { discuss(card, zh['plan.discuss']).click(); await Promise.resolve(); await Promise.resolve() })
     expect(select).toHaveBeenCalledWith(executionSelection)
     expect(cancel).toHaveBeenCalledWith('session-1')
   })
 
-  it('uses PendingQuestion.answer as a one-way local settlement', async () => {    const answer = vi.fn(async () => undefined)
+  it('uses PendingQuestion.answer as a one-way local settlement', async () => {
+    const answer = vi.fn(async () => undefined)
     const select = vi.fn(async () => COMMITTED)
     const fixture = props({ matched: wait(answer), select, t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
     expect(select).not.toHaveBeenCalled()
 
-    await act(async () => { approve(card, en['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { approve(card, en['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
     expect(select).toHaveBeenCalledWith(executionSelection)
     expect(select).toHaveBeenCalledOnce()
     expect(answer).toHaveBeenCalledOnce()
-    expect(card.root.findAllByProps({ role: 'status' }).every(node => node.children.length === 0)).toBe(true)
-    expect(approve(card, en['plan.approve']).props.disabled).toBe(true)
+    expect(statusTexts(card.container).every(text => text === '')).toBe(true)
+    expect(approve(card, en['plan.approve']).disabled).toBe(true)
   })
 
   it('fails closed when another client wins the non-atomic response race after commit', async () => {
@@ -347,32 +387,28 @@ describe('PlanReviewCard', () => {
     const select = vi.fn(async () => COMMITTED)
     const dismiss = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer, 'plan-1', undefined, dismiss), select, t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
     expect(select).not.toHaveBeenCalled()
 
-    await act(async () => { approve(card, en['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { approve(card, en['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
     expect(select).toHaveBeenCalledWith(executionSelection)
     expect(select).toHaveBeenCalledTimes(1)
     expect(answer).toHaveBeenCalledTimes(1)
-    expect(approve(card, en['plan.approve']).props.disabled).toBe(true)
+    expect(approve(card, en['plan.approve']).disabled).toBe(true)
     // A settled request closes the answering actions, but never the takeover
     // itself: the withdrawal action and the reload affordance stay reachable.
-    expect(approve(card, en['plan.approve']).props.disabled).toBe(true)
-    const buttons = card.root.findAllByType('button')
-    const discuss = buttons.find(button => button.children.includes(en['plan.discuss']))!
-    expect(discuss.props.disabled).toBe(false)
-    expect(buttons.some(button => button.children.includes(en['action.reload']))).toBe(true)
-    expect(card.root.findAllByProps({ role: 'status' }).some(node =>
-      node.children.includes(en['plan.responseRejected']),
-    )).toBe(true)
+    expect(approve(card, en['plan.approve']).disabled).toBe(true)
+    const discussButton = buttonWithText(card.container, en['plan.discuss'])
+    expect(discussButton.disabled).toBe(false)
+    expect(buttons(card.container).some(button => (button.textContent ?? '').includes(en['action.reload']))).toBe(true)
+    expect(statusTexts(card.container).some(text => text.includes(en['plan.responseRejected']))).toBe(true)
 
-    await act(async () => { approve(card, en['plan.approve']).props.onClick(); await Promise.resolve() })
+    await act(async () => { approve(card, en['plan.approve']).click(); await Promise.resolve() })
     expect(select).toHaveBeenCalledTimes(1)
     expect(answer).toHaveBeenCalledTimes(1)
 
-    await act(async () => { discuss.props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await act(async () => { discussButton.click(); await Promise.resolve(); await Promise.resolve() })
     expect(dismiss).toHaveBeenCalledOnce()
   })
 
@@ -381,45 +417,38 @@ describe('PlanReviewCard', () => {
       throw Object.assign(new Error('writer held'), { code: 'session/writer-held' })
     })
     const fixture = props({ matched: wait(answer), t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { approve(card, en['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
-    expect(card.root.findAllByProps({ role: 'status' }).some(node =>
-      node.children.join('').includes('session/writer-held'),
-    )).toBe(true)
+    const card = await mountCard(fixture)
+    await act(async () => { approve(card, en['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
+    expect(statusTexts(card.container).some(text => text.includes('session/writer-held'))).toBe(true)
   })
 
   it('resets terminal action state when the registered boundary receives a different wait', async () => {
     const first = vi.fn(async () => { throw new Error('already-settled') })
     const second = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(first, 'plan-1'), t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { approve(card, en['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
-    expect(approve(card, en['plan.approve']).props.disabled).toBe(true)
+    const card = await mountCard(fixture)
+    await act(async () => { approve(card, en['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
+    expect(approve(card, en['plan.approve']).disabled).toBe(true)
 
     const replacement = { ...fixture, matched: wait(second, 'plan-2') }
-    await act(async () => { card.update(<PlanReviewCard {...replacement as never} />) })
-    expect(card.root.findByProps({ 'data-plan-review-key': 'plan-2' })).toBeDefined()
-    expect(approve(card, en['plan.approve']).props.disabled).toBe(false)
-    expect(card.root.findAllByProps({ role: 'status' }).some(node => node.children.includes(en['plan.responseRejected']))).toBe(false)
-    await act(async () => { approve(card, en['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    await card.update(<PlanReviewCard {...replacement as never} />)
+    expect(card.container.querySelector('[data-plan-review-key="plan-2"]')).not.toBeNull()
+    expect(approve(card, en['plan.approve']).disabled).toBe(false)
+    expect(statusTexts(card.container).some(text => text.includes(en['plan.responseRejected']))).toBe(false)
+    await act(async () => { approve(card, en['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
     expect(second).toHaveBeenCalledOnce()
   })
 
   it('renders localized cancellation rejection and leaves the uncommitted action retryable', async () => {
     const cancel = vi.fn(async () => { throw new Error('already-settled') })
     const fixture = props({ matched: wait(undefined, 'plan-1', cancel), t: locale(zh) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    const discuss = card.root.findAllByType('button').find(button => button.children.includes(zh['plan.discuss']))!
-    await act(async () => { discuss.props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    const discussButton = buttonWithText(card.container, zh['plan.discuss'])
+    await act(async () => { discussButton.click(); await Promise.resolve(); await Promise.resolve() })
     expect(cancel).toHaveBeenCalledOnce()
-    expect(card.root.findAllByProps({ role: 'status' }).some(node =>
-      node.children.includes(zh['plan.cancelRejected']),
-    )).toBe(true)
-    expect(approve(card, zh['plan.approve']).props.disabled).toBe(false)
+    expect(statusTexts(card.container).some(text => text.includes(zh['plan.cancelRejected']))).toBe(true)
+    expect(approve(card, zh['plan.approve']).disabled).toBe(false)
   })
 
   it('starts at most one approval operation for same-tick gestures', async () => {
@@ -427,13 +456,12 @@ describe('PlanReviewCard', () => {
     const select = vi.fn(() => new Promise<{ committed: boolean }>(resolve => { resolveCommit = resolve }))
     const answer = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer), select })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
     expect(select).not.toHaveBeenCalled()
 
     const button = approve(card)
-    await act(async () => { button.props.onClick(); button.props.onClick(); await Promise.resolve() })
+    await act(async () => { button.click(); button.click(); await Promise.resolve() })
     expect(select).toHaveBeenCalledWith(executionSelection)
     expect(select).toHaveBeenCalledTimes(1)
     expect(answer).not.toHaveBeenCalled()
@@ -446,13 +474,12 @@ describe('PlanReviewCard', () => {
     const select = vi.fn(() => new Promise<{ committed: boolean }>(resolve => { resolveCommit = resolve }))
     const answer = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer), select })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
+    const card = await mountCard(fixture)
+    await chooseExecution()
     expect(select).not.toHaveBeenCalled()
 
-    await act(async () => { approve(card).props.onClick(); await Promise.resolve() })
-    expect(approve(card).props.disabled).toBe(true)
+    await act(async () => { approve(card).click(); await Promise.resolve() })
+    expect(approve(card).disabled).toBe(true)
     expect(answer).not.toHaveBeenCalled()
 
     await act(async () => { resolveCommit(COMMITTED); await Promise.resolve(); await Promise.resolve() })
@@ -464,43 +491,40 @@ describe('PlanReviewCard', () => {
     const cancel = vi.fn(async () => undefined)
     const dismiss = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer, 'plan-1', cancel, dismiss), t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    const discuss = card.root.findAllByType('button').find(button => button.children.includes(en['plan.discuss']))!
-    await act(async () => { discuss.props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    const discussButton = buttonWithText(card.container, en['plan.discuss'])
+    await act(async () => { discussButton.click(); await Promise.resolve(); await Promise.resolve() })
 
     expect(dismiss).toHaveBeenCalledOnce()
     expect(cancel).not.toHaveBeenCalled()
-    expect(card.root.findAllByProps({ role: 'status' }).every(node => node.children.length === 0)).toBe(true)
+    expect(statusTexts(card.container).every(text => text === '')).toBe(true)
     // A settled withdrawal leaves the card inert until the Host withdraws it.
-    expect(approve(card, en['plan.approve']).props.disabled).toBe(true)
+    expect(approve(card, en['plan.approve']).disabled).toBe(true)
   })
 
   it('names a Host that exposes no withdrawal verb instead of guessing one', async () => {
     const fixture = props({ matched: wait(undefined, 'plan-1'), t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    const discuss = card.root.findAllByType('button').find(button => button.children.includes(en['plan.discuss']))!
-    await act(async () => { discuss.props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    const discussButton = buttonWithText(card.container, en['plan.discuss'])
+    await act(async () => { discussButton.click(); await Promise.resolve(); await Promise.resolve() })
 
-    expect(card.root.findAllByProps({ role: 'status' }).some(node =>
-      node.children.includes(en['plan.dismissUnsupported']),
-    )).toBe(true)
+    expect(statusTexts(card.container).some(text => text.includes(en['plan.dismissUnsupported']))).toBe(true)
   })
 
   it('sends typed feedback with a declined Plan instead of a bare option label', async () => {
     const answer = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer), t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
     await act(async () => {
-      card.root.findByProps({ 'aria-label': en['plan.feedback'] }).props.onChange({ target: { value: '  split the migration  ' } })
+      const field = card.container.querySelector<HTMLInputElement>(`input[aria-label="${en['plan.feedback']}"]`)
+      if (field === null) throw new Error('feedback field is not rendered')
+      typeInto(field, '  split the migration  ')
     })
-    const keep = card.root.findAllByType('button').find(button => button.children.includes(en['plan.keep']))!
-    await act(async () => { keep.props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    const keepButton = buttonWithText(card.container, en['plan.keep'])
+    await act(async () => { keepButton.click(); await Promise.resolve(); await Promise.resolve() })
 
     // Official single-select convention: custom text replaces the option list,
     // and plan mode reads it as the feedback it reports to the model.
@@ -512,11 +536,10 @@ describe('PlanReviewCard', () => {
   it('declines without feedback text exactly as a bare option answer', async () => {
     const answer = vi.fn(async () => undefined)
     const fixture = props({ matched: wait(answer), t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    const keep = card.root.findAllByType('button').find(button => button.children.includes(en['plan.keep']))!
-    await act(async () => { keep.props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    const keepButton = buttonWithText(card.container, en['plan.keep'])
+    await act(async () => { keepButton.click(); await Promise.resolve(); await Promise.resolve() })
 
     expect(answer).toHaveBeenCalledWith({
       answers: [{ id: 'approve-plan', selected: ['Keep planning'] }],
@@ -528,10 +551,9 @@ describe('PlanReviewCard', () => {
     const answer = vi.fn(async () => undefined)
     const select = vi.fn(async () => COMMITTED)
     const fixture = props({ matched: wait(answer), select, t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    await act(async () => { chooseExecution(card) })
-    await act(async () => { approve(card, en['plan.approve']).props.onClick(); await Promise.resolve(); await Promise.resolve() })
+    const card = await mountCard(fixture)
+    await chooseExecution()
+    await act(async () => { approve(card, en['plan.approve']).click(); await Promise.resolve(); await Promise.resolve() })
 
     expect(answer).toHaveBeenCalledOnce()
     expect(warn).not.toHaveBeenCalled()
@@ -540,19 +562,17 @@ describe('PlanReviewCard', () => {
 
   it('arms the goal with the plan before approving', async () => {
     const answer = vi.fn(async () => undefined)
-    // Named goalCreate: a local `create` would shadow react-test-renderer's.
     const goalCreate = vi.fn(async () => ({ ok: true, value: { ref: { id: 'goal-1', revision: 1 } } }))
     const fixture = props({
       matched: wait(answer),
       goalRemote: () => ({ create: goalCreate, get: acceptingGoalRemote().get, clear: acceptingGoalRemote().clear }),
       t: locale(zh),
     })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    const goalButton = card.root.findAllByType('button').find(button => button.children.includes(zh['plan.goalRun']))!
-    expect(goalButton.props.disabled).toBe(false)
-    await actClick(() => goalButton.props.onClick())
+    const goalButton = buttonWithText(card.container, zh['plan.goalRun'])
+    expect(goalButton.disabled).toBe(false)
+    await actClick(() => goalButton.click())
 
     // The objective must NOT carry the plan body: the round driver injects it into
     // every round, so a body is re-billed per round. This fixture injects no
@@ -570,7 +590,7 @@ describe('PlanReviewCard', () => {
     // The goal is armed first: an approved Plan with no goal would leave the
     // round driver with nothing to carry.
     expect(goalCreate.mock.invocationCallOrder[0]).toBeLessThan(answer.mock.invocationCallOrder[0]!)
-    expect(card.root.findAllByProps({ role: 'status' }).some(node => node.children.length === 0)).toBe(true)
+    expect(statusTexts(card.container).some(text => text === '')).toBe(true)
   })
 
   it('keeps the Plan pending when the goal cannot be set', async () => {
@@ -581,16 +601,15 @@ describe('PlanReviewCard', () => {
       goalRemote: () => ({ create: goalCreate, get: acceptingGoalRemote().get, clear: acceptingGoalRemote().clear }),
       t: locale(zh),
     })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    await actClick(() => card.root.findAllByType('button').find(button => button.children.includes(zh['plan.goalRun']))!.props.onClick())
+    await actClick(() => buttonWithText(card.container, zh['plan.goalRun']).click())
 
     expect(answer).not.toHaveBeenCalled()
-    const status = card.root.findAllByProps({ role: 'status' }).map(node => node.children.join('')).join('|')
+    const status = statusTexts(card.container).join('|')
     expect(status).toContain(zh['plan.goalFailed'].replace('{message}', 'GOAL_AGENT_NOT_LIVE: agent is gone'))
     // The refusal is a plain failure, not a settled response: the Plan stays approvable.
-    expect(approve(card, zh['plan.approve']).props.disabled).toBe(false)
+    expect(approve(card, zh['plan.approve']).disabled).toBe(false)
   })
 
   it('reports a replaced goal and still approves the Plan', async () => {
@@ -607,28 +626,24 @@ describe('PlanReviewCard', () => {
       goalRemote: () => ({ create: goalCreate, get: acceptingGoalRemote().get, clear: acceptingGoalRemote().clear }),
       t: locale(zh),
     })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    await actClick(() => card.root.findAllByType('button').find(button => button.children.includes(zh['plan.goalRun']))!.props.onClick())
+    await actClick(() => buttonWithText(card.container, zh['plan.goalRun']).click())
 
     expect(goalCreate).toHaveBeenCalledTimes(2)
     expect(answer).toHaveBeenCalledOnce()
-    expect(card.root.findAllByProps({ role: 'status' }).some(node =>
-      node.children.join('').includes(zh['plan.goalReplaced']),
-    )).toBe(true)
+    expect(statusTexts(card.container).some(text => text.includes(zh['plan.goalReplaced']))).toBe(true)
   })
 
   it('disables the goal action when the deployment mounts no goal service', async () => {
     const fixture = props({ goalRemote: () => undefined, t: locale(zh) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
-    const goalButton = card.root.findAllByType('button').find(button => button.children.includes(zh['plan.goalRun']))!
-    expect(goalButton.props.disabled).toBe(true)
-    expect(goalButton.props.title).toBe(zh['plan.goalUnsupported'])
+    const goalButton = buttonWithText(card.container, zh['plan.goalRun'])
+    expect(goalButton.disabled).toBe(true)
+    expect(goalButton.title).toBe(zh['plan.goalUnsupported'])
     // The other actions keep working without the goal service.
-    expect(approve(card, zh['plan.approve']).props.disabled).toBe(false)
+    expect(approve(card, zh['plan.approve']).disabled).toBe(false)
   })
 
   it('shows only the official summary and drives the full-plan sidebar preview', async () => {
@@ -647,32 +662,30 @@ describe('PlanReviewCard', () => {
       planPreview: { available: () => true, open, autoOpen },
       t: locale(en),
     })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
+    const card = await mountCard(fixture)
 
     // The card body carries the two-part summary, never the whole document.
-    const summary = card.root.findByProps({ 'data-plan-review-summary': true })
-    expect(summary.children.join('')).toBe('Shipping the parser')
-    const rendered = textContent(card.root)
+    const summary = card.container.querySelector<HTMLElement>('[data-plan-review-summary]')
+    expect(summary?.textContent).toBe('Shipping the parser')
+    const rendered = card.container.textContent ?? ''
     expect(rendered).toContain('First paragraph of the plan.')
     expect(rendered).not.toContain('a detail line only the sidebar should show')
 
     // Mounting auto-opens the sidebar preview exactly once, with this request's identity.
     expect(autoOpen).toHaveBeenCalledExactlyOnceWith('session-1', expect.objectContaining({ plan: expect.any(String) }), 'plan-1')
 
-    const preview = card.root.findByProps({ 'data-plan-preview-open': true })
-    expect(preview.children.join('')).toBe(en['plan.openFull'])
-    await actClick(() => preview.props.onClick())
+    const preview = card.container.querySelector<HTMLButtonElement>('[data-plan-preview-open]')
+    expect(preview?.textContent).toBe(en['plan.openFull'])
+    await actClick(() => preview?.click())
     expect(open).toHaveBeenCalledExactlyOnceWith('session-1', expect.objectContaining({ id: 'approve-plan' }), 'plan-1')
 
-    await act(async () => { card.unmount() })
+    await card.unmount()
     expect(stopAutoOpen).toHaveBeenCalledOnce()
   })
 
   it('hides the preview action when no opener entry is registered', async () => {
     const fixture = props({ t: locale(en) })
-    let card!: ReturnType<typeof create>
-    await act(async () => { card = create(<PlanReviewCard {...fixture as never} />) })
-    expect(card.root.findAllByProps({ 'data-plan-preview-open': true })).toHaveLength(0)
+    const card = await mountCard(fixture)
+    expect(card.container.querySelectorAll('[data-plan-preview-open]')).toHaveLength(0)
   })
 })

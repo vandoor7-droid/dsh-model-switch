@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest'
 import { ModelSwitchAdapterRegistry } from '../src/adapter-registry.js'
-import { capabilitiesRpc } from '../src/capabilities-rpc.js'
+import { capabilitiesRpc, installCapabilitiesRpc } from '../src/capabilities-rpc.js'
 import { RUNTIME_CAPABILITIES } from '../src/runtime-capabilities.js'
 
 it('delivers registration changes through the Host RPC and closes subscriptions on abort', async () => {
@@ -60,5 +60,44 @@ it('advances the wire revision when the registry changes', async () => {
   } finally {
     lifetime.abort()
     vi.useRealTimers()
+  }
+})
+
+it('serves the route on every connection shape this plugin supports', async () => {
+  // 0.2/0.3 expose the owner Peer as `browserPeer`; the 0.1.7 line called it
+  // `operator`. A Host with neither must still get the route registered.
+  for (const shape of [{ browserPeer: { id: 'browser' } }, { operator: { id: 'operator' } }, {}]) {
+    const registry = new ModelSwitchAdapterRegistry()
+    let route: { fetch: (request: Request) => Promise<Response> } | undefined
+    const scope = {
+      connection: {
+        ...shape,
+        fetch: {
+          register: (registered: { fetch: (request: Request) => Promise<Response> }) => {
+            route = registered
+            return async () => undefined
+          },
+        },
+      },
+      effect: (body: () => unknown) => {
+        body()
+        return () => undefined
+      },
+      get: () => undefined,
+    }
+    const ctx = {
+      inject: (_names: string[], body: (value: unknown) => unknown) => {
+        body(scope)
+      },
+    }
+    installCapabilitiesRpc(ctx as never, registry, () => RUNTIME_CAPABILITIES, {} as never)
+    expect(route).toBeDefined()
+    const response = await route!.fetch(new Request('http://127.0.0.1/api/plugin-rpc/model-switch', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'rpc-1', method: 'plugin-rpc/model-switch', payload: { endpoint: 'capabilities', payload: {} } }),
+    }))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ result: { ok: true, value: { revision: 0 } } })
   }
 })

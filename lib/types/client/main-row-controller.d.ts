@@ -1,4 +1,4 @@
-import type { ModelCatalogFailure, ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types';
+import type { ModelCatalogFailure, ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import type { CapabilityRouteView } from '../client-contract.js';
 import type { ModelSwitchLocaleKey } from './locales.js';
 export interface Choice {
@@ -41,6 +41,49 @@ export interface SettingsCatalogPayload {
     readonly groups: readonly ModelProviderGroup[];
     readonly failures: readonly CatalogFailure[];
 }
+/** One model-catalog read as a Host offers it; every namespace answers with the same result envelope. */
+export type CatalogReader = () => Promise<{
+    ok: boolean;
+    value?: SettingsCatalogPayload;
+}>;
+/** How many times one read waits for a catalog namespace to mount. */
+export declare const CATALOG_MOUNT_RETRIES = 15;
+/** Delay between mount checks: a namespace mounts during client startup, not minutes later. */
+export declare const CATALOG_MOUNT_DELAY_MS = 200;
+/** What one read rejects with when the Host never mounts a catalog namespace. */
+export declare const CATALOG_UNMOUNTED = "catalog-unavailable";
+export interface CatalogReadOptions {
+    retries?: number;
+    delayMs?: number;
+    sleep?: (ms: number) => Promise<void>;
+}
+/**
+ * The catalog read this Host mounts.
+ *
+ * DSH 0.2.3-alpha.3 moved the catalog from the session controller to the settings
+ * controller's `models` namespace, so one build serves both: the newer namespace
+ * wins when both are present, and each read is called on its own namespace.
+ * @param remote - the Client `remote` service.
+ * @returns The bound read, or undefined while neither namespace is mounted.
+ */
+export declare function catalogReaderOf(remote: unknown): CatalogReader | undefined;
+/**
+ * Read the model catalog from whichever namespace this Host mounts.
+ *
+ * The plugin's own dependencies do not wait for `models`, so a first load can
+ * run before that namespace exists; such a read waits for it instead of failing
+ * the settings page on an empty catalog. A Host refusal is returned unchanged
+ * for the caller to localize, and a read that throws propagates to the outer
+ * retry.
+ * @param remote - the Client `remote` service.
+ * @param options - retry budget, delay and clock for tests.
+ * @returns The Host's result envelope, refusals included.
+ * @throws Error `catalog-unavailable` when no namespace mounts within the budget.
+ */
+export declare function readCatalog(remote: unknown, options?: CatalogReadOptions): Promise<{
+    ok: boolean;
+    value?: SettingsCatalogPayload;
+}>;
 /** How many attempts one catalog load makes before the settings page gives up. */
 export declare const CATALOG_LOAD_ATTEMPTS = 3;
 /** Backoff between catalog retries: a busy Host clears within seconds, not minutes. */

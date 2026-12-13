@@ -105,9 +105,22 @@ function runtimeBench(options: {
   providers?: Record<string, ProviderStub | undefined>
 }) {
   const started: Array<{ name: string; request: SubagentStartRequest }> = []
-  vi.spyOn(OfficialSubagentRuntime.prototype, 'start').mockImplementation(async (name, req) => {
-    started.push({ name, request: req })
-    return {} as never
+  // DSH 0.3.0's official service no longer declares `start`; the deprecated
+  // subclass still mirrors that pre-0.3.0 entry, so the bench installs it
+  // structurally for the call and restores the prototype afterwards.
+  const prototype = OfficialSubagentRuntime.prototype as unknown as Record<string, unknown>
+  const savedStart = Object.getOwnPropertyDescriptor(prototype, 'start')
+  Object.defineProperty(prototype, 'start', {
+    configurable: true,
+    writable: true,
+    value: async (name: string, req: SubagentStartRequest) => {
+      started.push({ name, request: req })
+      return {} as never
+    },
+  })
+  restorers.push(() => {
+    if (savedStart === undefined) Reflect.deleteProperty(prototype, 'start')
+    else Object.defineProperty(prototype, 'start', savedStart)
   })
   const ctx = {
     get: () => undefined,
@@ -202,9 +215,9 @@ function activationSpecOf(session: Session, agentOptions?: Record<string, unknow
 /**
  * A runtime instance wired to the activation line.
  *
- * The pinned dependency typings predate `startActivation`, so the base method is
- * installed for the test and removed afterwards; the adapter's delegation is
- * observed through the recorded specs.
+ * The official `startActivation` is replaced on the prototype for the test and
+ * restored afterwards; the adapter's delegation is observed through the
+ * recorded specs.
  */
 function activationBench(options: {
   settings: Record<string, unknown>
@@ -421,5 +434,31 @@ describe('installSubagentDiscoveryHint', () => {
   it('is a no-op when the tools registry is unavailable', () => {
     const ctx = discoveryContext({})
     expect(() => installSubagentDiscoveryHint(ctx as never)).not.toThrow()
+  })
+
+  it('keeps retrying while 0.3.0 reports no selected tool registry', async () => {
+    // 0.3.0 throws ToolRegistryUnavailableError from ctx.tools.get() until a
+    // native or PTC root resolves; the row must survive that and wrap the tool
+    // once the registry lands and announces tools/change.
+    const definition = { execute: async () => 'provider list' }
+    const listeners: Array<() => void> = []
+    let rootSelected = false
+    const ctx = {
+      get: (name: string) => name === 'tools'
+        ? {
+          get: (tool: string) => {
+            if (!rootSelected) throw new Error('The selected tool registry is unavailable.')
+            return tool === 'list_subagent_models' ? definition : undefined
+          },
+        }
+        : name === 'modelSwitch' ? { currentSettings: () => ({ subagentMode: 'follow-main' }) } : undefined,
+      on: (_event: string, listener: () => void) => { listeners.push(listener); return () => {} },
+    }
+    const dispose = installSubagentDiscoveryHint(ctx as never)
+    rootSelected = true
+    for (const listener of [...listeners]) listener()
+    const output = await definition.execute({}, discoveryExec('apigoto'))
+    expect(output).toContain('Default route for spawns that name no provider/model')
+    dispose()
   })
 })

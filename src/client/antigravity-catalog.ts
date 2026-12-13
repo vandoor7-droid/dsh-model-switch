@@ -1,7 +1,7 @@
 import { callPluginRpc, type PluginRpcClient } from './plugin-rpc.ts'
 /** DSH-parent subagent access to the Antigravity Enabled catalog. */
 
-import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { mergePickerGroups } from './picker/external-catalog.ts'
 
 /** Provider key owned by the Antigravity card. */

@@ -62,6 +62,26 @@ export interface ReviewStatus {
 export const CAPABILITIES_RPC_METHOD = 'plugin-rpc/model-switch'
 export interface CapabilitiesSnapshot { readonly revision: number; readonly capabilities: RuntimeCapabilities }
 
+/** Dispatch identity a Fetch-route RPC runs as; the Host passes it to handlers. */
+type ConnectionPeer = Parameters<ConnectionRpcHandler>[3]
+
+/**
+ * Resolve the Peer a Fetch-route RPC dispatches as.
+ *
+ * The 0.2/0.3 `HostConnectionHandle` exposes the owner Peer as `browserPeer`;
+ * Hosts built against the older connection API named the same dispatch
+ * identity `operator`. Both are read structurally so either Host works, and
+ * neither being present is tolerated: the endpoints below never read the
+ * argument, so the route still registers instead of failing the row.
+ *
+ * @param connection - the Host `connection` service, whatever shape it has.
+ * @returns the Host dispatch Peer, or undefined when the Host exposes none.
+ */
+function connectionPeerOf(connection: unknown): ConnectionPeer | undefined {
+  if (connection === null || typeof connection !== 'object') return undefined
+  const handle = connection as { readonly browserPeer?: ConnectionPeer; readonly operator?: ConnectionPeer }
+  return handle.browserPeer ?? handle.operator
+}
 
 function statusResponse(status: 400 | 415 | 500): Response {
   return new Response(status === 415 ? 'Unsupported Media Type' : status === 500 ? 'Internal Server Error' : 'Bad Request', { status })
@@ -86,7 +106,7 @@ function binaryResponse(rpcId: string, result: ConnectionRpcHandlerResult): Resp
 async function handleFetchRpc(
   request: Request,
   handler: ConnectionRpcHandler,
-  operator: Parameters<ConnectionRpcHandler>[3],
+  peer: ConnectionPeer | undefined,
 ): Promise<Response> {
   if (request.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') return statusResponse(415)
   let body: unknown
@@ -103,7 +123,9 @@ async function handleFetchRpc(
   const { endpoint, payload } = wrapped as { endpoint?: unknown; payload?: unknown }
   if (typeof endpoint !== 'string') return statusResponse(400)
   try {
-    const result = await handler(endpoint, payload, request.signal, operator)
+    // The Host dispatch Peer is unread here; the assertion only carries its own
+    // type through a 0.1.x Host that exposes neither `browserPeer` nor `operator`.
+    const result = await handler(endpoint, payload, request.signal, peer as ConnectionPeer)
     return binaryResponse(parsed.data.rpcId, result)
   } catch {
     return statusResponse(500)
@@ -246,7 +268,7 @@ function currentSettings(ctx: Context): ModelSwitchSettings | undefined {
       path: '/api/plugin-rpc/model-switch',
       methods: ['POST'],
       requestBody: 'buffered',
-      fetch: request => handleFetchRpc(request, handler, scope.connection.operator),
+      fetch: request => handleFetchRpc(request, handler, connectionPeerOf(scope.connection)),
     })
     return async () => { lifetime.abort(); await dispose() }
   }, 'Model Switch: lifecycle-owned capability metadata'))

@@ -12,12 +12,14 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
+import type { Session } from '@deepseek-ai/dsh-session'
 import { configGroupOf, dropSessionGroupState, type ConfigGroup, type SessionGroupHome, type SessionGroupStateEntry } from './config-group.js'
 import { MODEL_SWITCH_CONFIG_ID } from './client-contract.js'
 import { groupIdOfTwinRoute, twinRouteOf } from './twin-route.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import type { ModelSwitchSettings } from './host-settings.js'
+import { modelSelectionStateOf, prepareModelSelectionProjection } from './session-route.js'
 
 /** What one apply attempt did. */
 export type GroupApplyStatus =
@@ -87,13 +89,8 @@ function sessionObjectOf(ctx: Context, sessionId: string): object | undefined {
 
 /** The provider of the selection the session's last request consumed. */
 function lastUsedProviderOf(ctx: Context, session: object): string {
-  try {
-    const registry = serviceOf<{ stateOf?(session: unknown, key: string): unknown }>(ctx, 'sessionProjections')
-    const state = registry?.stateOf?.(session, 'modelSelection') as { lastUsed?: { provider?: unknown } } | undefined
-    return textOf(state?.lastUsed?.provider)
-  } catch {
-    return ''
-  }
+  const state = modelSelectionStateOf(ctx, session as unknown as Session)
+  return textOf(state?.lastUsed?.provider)
 }
 
 /** The live agent behind one session id, when one is mounted. */
@@ -354,6 +351,9 @@ export function installSessionGroupApply(
       ctx.logger.warn(cause)
     }
   }
+  // Warm the durable read once, so the first session event already reads through
+  // the awaited registration handle instead of the deprecated registry read.
+  void prepareModelSelectionProjection(ctx)
   const on = ctx.on.bind(ctx) as unknown as (
     event: string,
     handler: (payload: { agent?: unknown }, next?: () => unknown) => unknown,

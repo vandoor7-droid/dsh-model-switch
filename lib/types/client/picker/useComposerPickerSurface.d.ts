@@ -13,8 +13,8 @@ export interface ComposerPickerSurfaceOptions {
 export interface ComposerPickerSurface {
     id: string;
     open: boolean;
-    triggerRef: RefObject<HTMLButtonElement>;
-    menuRef: RefObject<HTMLDivElement>;
+    triggerRef: RefObject<HTMLButtonElement | null>;
+    menuRef: RefObject<HTMLDivElement | null>;
     show: () => void;
     close: (restoreFocus?: boolean) => void;
     onTriggerPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;

@@ -28,6 +28,7 @@ import { GroupPanel, GroupPanelIcon, type GroupPanelRow } from './GroupPanel.tsx
 import { en as groupEn, zh as groupZh, type GroupSwitchKey } from './group-locales.ts'
 import type { ProviderOrderSettings } from 'dsh-llm-providers-ui/order'
 import { readCatalogRoutes, sortCatalogGroupsWithRoutes, type ProviderDirectoryFace } from './provider-directory.ts'
+import { CATALOG_UNMOUNTED, readCatalog } from './main-row-controller.js'
 import { installModelSwitchNavIcon } from './nav-icon.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -126,7 +127,11 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
         await saveConfigGroupsEnabledFenced(owned, enabled)
       },
       providerRoleOf, loadCatalog: async () => {
-      const response = await remote.session.modelCatalog()
+      // DSH 0.2.3-alpha.3 moved the catalog to the `models` namespace; one build serves both Hosts.
+      const response = await readCatalog(remote).catch((cause: unknown) => {
+        if (cause instanceof Error && cause.message === CATALOG_UNMOUNTED) throw new Error(t('catalogFailed'), { cause })
+        throw cause
+      })
       if (!response.ok || response.value === undefined) throw new Error(t('catalogFailed'))
       const enabled = await fetchAntigravityCatalogGroups(connectionRpc)
       const order = orderStore.getSnapshot()
