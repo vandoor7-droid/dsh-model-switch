@@ -7,7 +7,7 @@
 - **退出计划卡片的红字预告删掉了。** 「设为目标后会把计划保存到项目的 .dsh/plan/ 目录，目标直接读取该文件」这行常驻红字去掉；写文件本身照旧，只有写盘失败时才显示降级提示。
 - **组选择器改成官方模型选择器同款**：点击页面空白处、按 Escape、窗口失焦或标签页隐藏都会自动收起（此前必须再点一次按钮）；外观换用官方 `Menu` / `MenuSurface` 组件与主题变量，不再是内联样式的黑框。
 - **设置页三张卡片重做视觉**：全局配置组的组列表改为紧凑行（组名 + 主模型 + 当前标记），新建组收成行内紧凑表单，能力路由改为「标题行 + 开关」在上、「provider / model / 推理强度」三列对齐在下，不再出现勾选框掉到第二行中间、推理强度整体错位的情况。
-- **验证**：见下方「验证」小节（单测 + lab 虚拟端点）。
+- **验证**：`pnpm run check` 全绿——92 文件 / **1135** 测试 + pack 闸门（0.14.0 为 1108）。lab 虚拟端点（`tools/route-probe.mjs`，假 key，零真实额度）两轮哨兵：`probe-provider-report.mjs` 在 **`configGroups = []`（完全没有全局组）** 的前提下，只把报告路由钉在供应商默认组，实测 10 次会话调用落在 `gpt-6.1-sol`、1 次报告落在 `mimo-v2.6-flash`（807 字符）——这正是 0.14.0 做不到的路径；`probe-ui-015.mjs` 无头验收三张截图（`ui015-settings-cards.png`、`ui015-provider-card.png`、`ui015-switcher-open.png`），断言组选择器外部点击/Escape/重新打开全部通过，设置页「时间线报告模型」行渲染出 provider/model/effort 三列。证据目录 `D:/dsh-artifacts/rc3-lab/evidence/`（`probe-provider-report.json`、`report-ui-015.json`）。
 - **回滚**：删除 `installTimelineReportShadow` 的调用即回到「只有组路由能改派」；`providerGroups` 的报告三键留空即不影响任何供应商组；组选择器与卡片视觉改动集中在 `GroupSwitcher.tsx` / `ConfigGroupsCard.tsx` / `ModelSwitchSettings.module.css`。
 ## v0.14.0
 
