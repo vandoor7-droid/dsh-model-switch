@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-13T13:55:00.000Z",
+  "checkedAt": "2026-12-14T11:47:00.000Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -18,17 +18,22 @@
       "0.2.2-rc.1",
       "0.2.2-rc.2",
       "0.2.2-rc.3",
-      "0.2.2-rc.5"
+      "0.2.2-rc.5",
+      "0.3.0-rc.2"
     ],
     "declaredFloor": ">=0.2.0-rc.2",
     "checkedAt": "2026-12-13",
     "desktopInstalled": "0.3.0-rc.1",
     "distTagsObserved": {
-      "latest": "0.2.2-rc.5",
-      "next": "0.3.0-rc.1",
+      "latest": "0.3.0-rc.1",
+      "next": "0.3.0-rc.2",
       "alpha": "0.3.0-alpha.1"
     },
-    "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only."
+    "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only.",
+    "nextObserved": "0.3.0-rc.2",
+    "nextPublishedAt": "2026-12-14T08:54:51.188Z",
+    "labInstalled": "0.3.0-rc.2",
+    "note20261214": "next moved rc.1 -> rc.2 (published 2026-12-14T08:54:51Z); latest unchanged at 0.2.2-rc.5 on the public tag list observed here, and the desktop still runs 0.3.0-rc.1. rc.2 was verified on the lab plane with plugin 0.14.0: all 41 harness assertions green, no failed rows, empty host stderr."
   },
   "automode": {
     "package": "@log.li/dsh-automode",
@@ -81,9 +86,9 @@
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",
     "watched": "dsh-client-ui-model-selection seat children declaration + options owner contract + ModelSelect root-pane renderSlot keys",
-    "lastCheck": "2026-12-13T13:55:00.000Z",
-    "lastHost": "dsh 0.3.0-rc.1 (desktop install)",
-    "result": "NOT APPLICABLE — this plugin no longer takes over conversation.input.model (removed in c4b8905); official children [label, options, pane], owner [locked, dismiss, reportFailure, openPane], rendered [label, options, pane]; exit 0",
+    "lastCheck": "2026-12-14T11:25:00.000Z",
+    "lastHost": "dsh 0.3.0-rc.2 (lab plane) and dsh 0.3.0-rc.1 (desktop install)",
+    "result": "NOT APPLICABLE on both — this plugin no longer takes over conversation.input.model (removed in c4b8905); official children [label, options, pane], owner [locked, dismiss, reportFailure, openPane], rendered [label, options, pane]; identical output on rc.1 and rc.2, exit 0",
     "knownExemptions": [
       "conversation.input.model.label (deliberate: ComposerPicker paints its own trigger label)"
     ],
@@ -92,7 +97,7 @@
       "dismiss",
       "reportFailure"
     ],
-    "selfTest": "6/6 green"
+    "selfTest": "10/10 green"
   },
   "odQuota": {
     "package": "dsh-od-quota",
@@ -100,5 +105,35 @@
     "observedLatest": "0.1.6",
     "desktopInstalled": "0.1.5",
     "note": "not a dependency of this plugin; recorded only. Its 1s config watch plus a settings write per poll is the trigger behind the settings-page re-render storm fixed in v0.13.0."
+  },
+  "seamAuditRc2": {
+    "checkedAt": "2026-12-14T11:30:00.000Z",
+    "method": "fetched @deepseek-ai/* 0.3.0-rc.2 tarballs for the 19 packages this plugin calls into, sha256-compared the files behind every seam against the installed rc.1 tree",
+    "allSubpackagesBumped": "dsh@0.3.0-rc.2 moved 90 of its dependencies from rc.1 to rc.2 (uniform family bump)",
+    "byteIdentical": [
+      "dsh-llm/src/index.ts",
+      "dsh-llm/src/call-config.ts",
+      "dsh-timeline/src/summary.ts",
+      "dsh-timeline/src/reports.ts",
+      "dsh-timeline/src/delegation.ts",
+      "dsh-goal/src/index.ts",
+      "dsh-plan-mode/src/index.ts",
+      "dsh-settings/src/index.ts",
+      "dsh-experimental-auto-review/cordis.patch.yml",
+      "dsh-timeline/cordis.patch.yml"
+    ],
+    "changed": [
+      {
+        "file": "dsh-client-modules/src/index.ts",
+        "delta": "one comment line only (a doc reference swapped for scripts/verify-client-route-resolution.ts); the entry.disabled skip at the client-source reconcile is unchanged",
+        "functional": false
+      }
+    ],
+    "rowIdsUnchanged": [
+      "auto-review",
+      "timeline-experimental"
+    ],
+    "timelineReportSeam": "dsh-timeline/src/summary.ts is byte-identical, so prepareCall still receives only provider+model and the report redirect in src/twin-adapter.ts needs no change on rc.2",
+    "conclusion": "no drift; no plugin change required for rc.2"
   }
 }

@@ -7,10 +7,11 @@ update this plugin for the new line **without dropping older lines**.
 
 | Field | Value |
 |---|---|
-| Last check | 2026-10-24 (Asia/Shanghai) |
-| `@deepseek-ai/dsh` dist-tags | `latest` = `0.2.1-rc.2`, `next` = `0.2.1-rc.3`, `alpha` = `0.2.1-alpha.5` |
-| Last verified line | `0.2.1-rc.3` |
-| Plugin version at that check | 0.4.41 |
+| Last check | 2026-12-14 (Asia/Shanghai) |
+| `@deepseek-ai/dsh` dist-tags | `latest` = `0.3.0-rc.1`, `next` = `0.3.0-rc.2`, `alpha` = `0.3.0-alpha.1` |
+| Last verified line | `0.3.0-rc.2` (lab plane, plugin 0.14.0) |
+| Desktop plane actually runs | `0.3.0-rc.1` |
+| Plugin version at that check | 0.14.0 |
 | Read-only exemption default | **84 entries since 0.4.60** (58 in 0.4.24–0.4.59) |
 
 `latest` moving is the trigger. `next`/`alpha` are early signal only — record
@@ -22,6 +23,79 @@ request while it still sat on `next`. It followed the same evidence bar as a
 `latest` move (contract diff + real-host lab run + rc.2 regression), so the line
 is listed as verified even though `latest` still points at `0.2.1-rc.2`.
 
+## 2026-12-14 watch — `next` moved to `0.3.0-rc.2`; verified on the lab plane
+
+`@deepseek-ai/dsh` `next` = **`0.3.0-rc.2`** (published 2026-12-14T08:54:51Z). `latest`
+did not move, and the desktop plane still runs **`0.3.0-rc.1`**. Under the watch rule a
+`next` bump is early signal only, but the user asked for a check, so rc.2 was taken to
+the same evidence bar as a `latest` move: contract diff, then a real host run.
+
+### A. Seam diff (rc.1 → rc.2, file level)
+
+rc.2 bumps **90 of its own dependencies** from rc.1 to rc.2 — a uniform family release,
+which tells you nothing on its own, so the 19 packages this plugin actually calls into
+were fetched and their seam files sha256-compared against the installed rc.1 tree.
+
+| Seam | Result |
+|---|---|
+| `dsh-llm/src/index.ts` (`prepareCall`, `registration`, `resolveModelInfo`, `registerAdapter`, the one-shot handle check) | byte-identical |
+| `dsh-llm/src/call-config.ts` (the five compared fields) | byte-identical |
+| `dsh-timeline/src/summary.ts` (`purpose: 'timeline-report'`, `llm.prepareCall`, `record`) | byte-identical |
+| `dsh-timeline/src/reports.ts`, `src/delegation.ts` | byte-identical |
+| `dsh-goal/src/index.ts` (`@Remote('create')`), `dsh-plan-mode`, `dsh-settings` | byte-identical |
+| `dsh-experimental-auto-review/cordis.patch.yml`, `dsh-timeline/cordis.patch.yml` | byte-identical; row ids `auto-review` and `timeline-experimental` unchanged |
+| `dsh-client-modules/src/index.ts` | **one comment line** — a doc reference swapped for `scripts/verify-client-route-resolution.ts`. The `entry.disabled` skip that this plugin's Timeline decision rests on is untouched |
+
+No functional drift. Notably `dsh-timeline/src/summary.ts` is unchanged, so the report
+redirect shipped in 0.14.0 still sees `purpose`/`sessionId` only at dispatch time and
+needs no adaptation on rc.2.
+
+### B. Seat watch
+
+`scripts/watch-model-seat.mjs --self-test`: **10/10 green** (the ledger said 6/6; the
+script has since grown four cases, corrected here). The real run was executed against
+both hosts: the desktop install (`0.3.0-rc.1`) and a synthetic rc.2 root built from the
+fetched tarballs. Both printed the identical protocol shape — children
+`[label, options, pane]`, owner `[locked, dismiss, reportFailure, openPane]`, the same
+three keys rendered — and both exited 0 with **NOT APPLICABLE** (seat takeover was
+removed in c4b8905). Nothing drifted.
+
+### C. Runtime (lab plane, virtual only, zero real quota)
+
+The lab CLI was retargeted to `0.3.0-rc.2` (its `minimumReleaseAgeExclude` list, 380
+entries, was rewritten to the new version so the age guard would not silently block the
+install), and the profile was pointed at the `0.14.0` artifact.
+
+| # | check | result |
+|---|---|---|
+| 1 | host on disk is rc.2 | yes — `home/cli/node_modules/@deepseek-ai/dsh/package.json` = `0.3.0-rc.2` |
+| 2 | plugin rows mount, none fail | yes — `rowsFailed = []` |
+| 3 | full harness (`--full`, 41 assertions) | **pass**, 190.9 s, `hostErrTail` empty |
+| 4 | group switcher renders left of the seat | yes — `leftOfSeat`, gap 12, appeared in 1449 ms |
+| 5 | model seat aria still official | yes — "选择模型，当前 gpt-6.1-sol，推理等级 Off" |
+| 6 | plan document write + direct write path | `planFile.ok` and `planDirectWrite.ok` both true |
+| 7 | settings card, catalog, draft survival | `catalogUnavailable = false`, checkbox lock reversible, draft survives reload |
+| 8 | restart re-wires without a group re-apply | `restartWire = 1`, `restartGroupWire = 0` |
+| 9 | **new in 0.14.0**: Timeline report redirect | yes — 10 conversation calls on `gpt-6.1-sol`, 1 report call on the pinned `mimo-v2.6-flash`; `pass = true` |
+
+Evidence: `D:\dsh-artifacts\rc3-lab\evidence\report-compat-030.json
+(`plane = {dsh: 0.3.0-rc.2, plugin: 0.14.0}`, stamp 2026-12-14T11:44:06Z) and
+`probe-timeline-pin.json` + `probe-timeline-pin.jsonl` from the same plane.
+
+One harness defect was fixed on the way: `plane.dsh` was a hard-coded
+`'0.3.0-rc.1'` literal, so the first rc.2 run wrote evidence claiming rc.1. It now
+reads the installed version from disk. The earlier "pass" was still a genuine rc.2 run
+(the CLI on disk was rc.2), but the label was lying, which is exactly the kind of
+evidence defect worth correcting rather than papering over.
+
+### D. Not verified
+
+- The **desktop** plane is untouched and still on `0.3.0-rc.1`; rc.2 has not been run
+  there, and plugin `0.14.0` is not installed on the desktop.
+- `dsh-prime-memory` and `dsh-vision-router` peer seams were not re-diffed against rc.2
+  in this round; only the 19 packages this plugin calls into directly were.
+- `latest` is unchanged, so no release is implied. **Documentation and ledger only — no
+  plugin code change, no version bump, no tag.**
 ## 2026-12-13 watch — no `latest` move; four days backfilled
 
 The scheduled watch had no entry between 2026-12-09 and this round, so this one
