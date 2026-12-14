@@ -6,7 +6,7 @@
 - **新增能力键** `timelineReportProvider` / `timelineReportModel` / `timelineReportReasoningEffort`：设置页独立卡片（部署级默认）+ 全局配置组的报告路由行。解析顺序：组内钉的对 → 卡片对 → 会话当前模型。供应商组的字段表保持冻结，未改动。
 - **已知边界（刻意保留）**：只有跑在配置组路由上的会话能被改派。没进组的会话用的是自己供应商的适配器，本插件不拥有它，拦不到——其报告继续跟随会话模型。卡片文案里写明了这一点。
 - **记录近似**：`plugin:timeline/request` 记的是**准备时**的路由（组路由），不是改投后的模型；报告正文准确，只有这条记录的路由字段是近似的。要让记录也如实，需要上游在 `summary.ts:85` 的 `prepareCall` 入参里带上 `purpose`——已记入 `docs/seam-gap.md`。
-- **验证**：`pnpm run check` 全绿——91 文件 / **1108** 测试（0.13.2 为 1093）。lab 运行时哨兵 `probe-timeline-pin.mjs`（虚拟端点 4719，零真实额度）实测：会话进组后 10 次调用在组主模型 `gpt-6.1-sol`，1 次报告请求落在钉住的 `mimo-v2.6-flash`，报告 807 字符 / maxTokens 4096 对会话 50042 字符 / 16384。证据 `D:/dsh-artifacts/rc3-lab/evidence/probe-timeline-pin.json`。回归 lab `lab-compat-030.mjs --full` pass=true（165s）。
+- **验证**：`pnpm run check` 全绿——91 文件 / **1108** 测试（0.13.2 为 1093）。lab 运行时哨兵 `probe-timeline-pin.mjs`（虚拟端点 4719，零真实额度）实测：会话进组后 10 次调用在组主模型 `gpt-6.1-sol`，1 次报告请求落在钉住的 `mimo-v2.6-flash`，报告 807 字符 / maxTokens 4096 对会话 50042 字符 / 16384。证据 `D:/dsh-artifacts/rc3-lab/evidence/probe-timeline-pin.json`。回归 lab `lab-compat-030.mjs --full` 在两个宿主上各跑一轮并全绿：DSH 0.3.0-rc.1（165s）与 DSH 0.3.0-rc.2（191s，41 项断言、无失败行、宿主 stderr 为空）。证据文件 `report-compat-030.json` 现存的是较后的 rc.2 那轮（`plane = {dsh: 0.3.0-rc.2, plugin: 0.14.0}`）。
 - **回滚**：删除卡片与组路由行的三个字段即可；适配器里的 `reportOr` 在拿不到路由时直接走原派发。
 ## v0.13.2
 
