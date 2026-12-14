@@ -74,6 +74,15 @@ function effortsOf(catalog: readonly ModelProviderGroup[], provider: string, mod
   return efforts
 }
 
+/** The same switch the capability cards use, so a route row reads as one control. */
+function InstantSwitch({ checked, disabled, label, onChange }: {
+  checked: boolean; disabled: boolean; label: string; onChange: (value: boolean) => void
+}): ReactNode {
+  return <button type="button" className={cx(css.switch, checked && css.switchOn)} role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => { if (!disabled) onChange(!checked) }}>
+    <i />
+  </button>
+}
+
 function Select({ label, value, disabled, choices, empty, onChange }: {
   label: string; value: string; disabled: boolean; choices: readonly Choice[]; empty: string; onChange: (value: string) => void
 }): ReactNode {
@@ -278,23 +287,28 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
       </div>
       <div className={css.cardBody}>
         {groups.length === 0 ? <p className={css.hint}>{t('configGroupsEmpty')}</p> : null}
-        <div className={css.formGrid}>
+        <div className={css.groupList}>
           {groups.map(group => (
-            <button key={group.groupId} type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled}
+            <button key={group.groupId} type="button"
+              className={cx(css.groupRow, selectedId === group.groupId && css.groupRowActive)}
+              disabled={controlsDisabled}
               aria-pressed={selectedId === group.groupId}
               onClick={() => { open(group) }}>
-              {group.label === '' ? group.groupId : group.label}
-              {group.main === undefined ? '' : ' · ' + group.main.provider + '/' + group.main.model}
+              <span className={css.groupRowName}>{group.label === '' ? group.groupId : group.label}</span>
+              <span className={css.groupRowMeta}>
+                {group.main === undefined ? t('configGroupsNoMain') : group.main.provider + ' · ' + group.main.model}
+              </span>
             </button>
           ))}
         </div>
-        {creating ? <div className={css.formGrid}>
+        {creating ? <div className={css.createRow}>
           <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsId')}</span>
             <input className={css.textInput} value={newId} maxLength={32} placeholder="deep" onChange={event => { setNewId(event.target.value); setIdError(undefined) }} /></label>
           <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
             <input className={css.textInput} value={newLabel} placeholder={newId} onChange={event => { setNewLabel(event.target.value) }} /></label>
-          <div className={css.field}><span className={css.fieldLabel}>{t('configGroupsCreate')}</span>
-            <button type="button" className={cx(css.button, css.primaryButton)} disabled={controlsDisabled} onClick={startCreate}>{t('configGroupsCreate')}</button></div>
+          <div className={css.createAction}>
+            <button type="button" className={cx(css.button, css.primaryButton)} disabled={controlsDisabled} onClick={startCreate}>{t('configGroupsCreate')}</button>
+          </div>
         </div> : <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={() => { setCreating(true); setIdError(undefined) }}>{t('configGroupsNew')}</button>}
         <p className={css.hint}>{t('providerGroupIdHint')}</p>
         {idError === undefined ? null : <p className={cx(css.hint, css.message)}>{t(rejectionKey(idError))}</p>}
@@ -341,25 +355,30 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
             const effort = route.effort === undefined ? '' : ((draft.routes as Record<string, string | undefined>)[route.effort] ?? '')
             const choices = deriveRouteChoices(catalog, provider === '' && model === '' ? undefined : { provider, model })
             const on = provider !== '' && model !== ''
-            return <div key={route.provider} className={css.formGrid}>
-              <label className={css.field}><span className={css.fieldLabel}>{t(route.label)}</span>
-                <input type="checkbox" checked={on} disabled={routeDisabled} title={catalogReady ? undefined : t('catalogUnavailableHint')} onChange={event => {
-                  if (!event.target.checked) { setRoute(route.provider, ''); setRoute(route.model, ''); return }
-                  const first = head
-                  const seedProvider = catalog[0]?.id ?? ''
-                  setRoute(route.provider, seedProvider)
-                  setRoute(route.model, first?.id ?? '')
-                }} /></label>
-              <Select label={t('provider')} value={provider} disabled={routeDisabled} empty="—" choices={choices.providers}
-                onChange={next => {
-                  const first = catalog.find(group => group.id === next)?.models[0]
-                  setRoute(route.provider, next)
-                  setRoute(route.model, first?.id ?? '')
+            return <div key={route.provider} className={css.capability}>
+              <div className={css.rowCard}>
+                <div className={css.rowCopy}>
+                  <span className={css.rowTitle}>{t(route.label)}</span>
+                  <p className={css.hint}>{on ? provider + ' · ' + model + (effort === '' ? '' : ' · ' + effort) : t('configGroupsRouteOff')}</p>
+                </div>
+                <InstantSwitch checked={on} disabled={routeDisabled} label={t(route.label)} onChange={value => {
+                  if (!value) { setRoute(route.provider, ''); setRoute(route.model, ''); return }
+                  setRoute(route.provider, catalog[0]?.id ?? '')
+                  setRoute(route.model, head?.id ?? '')
                 }} />
-              <Select label={t('model')} value={model} disabled={routeDisabled} empty="—" choices={choices.models}
-                onChange={next => { setRoute(route.model, next) }} />
-              {route.effort === undefined ? null : <Select label={t('effort')} value={effort} disabled={routeDisabled || !on} empty={t('providerDefault')}
-                choices={effortsOf(catalog, provider, model, effort)} onChange={next => { setRoute(route.effort as RouteField, next) }} />}
+              </div>
+              {on ? <div className={css.capabilityGrid}>
+                <Select label={t('provider')} value={provider} disabled={routeDisabled} empty="—" choices={choices.providers}
+                  onChange={next => {
+                    const first = catalog.find(group => group.id === next)?.models[0]
+                    setRoute(route.provider, next)
+                    setRoute(route.model, first?.id ?? '')
+                  }} />
+                <Select label={t('model')} value={model} disabled={routeDisabled} empty="—" choices={choices.models}
+                  onChange={next => { setRoute(route.model, next) }} />
+                {route.effort === undefined ? null : <Select label={t('effort')} value={effort} disabled={routeDisabled} empty={t('providerDefault')}
+                  choices={effortsOf(catalog, provider, model, effort)} onChange={next => { setRoute(route.effort as RouteField, next) }} />}
+              </div> : null}
             </div>
           })}
           <div className={css.formGrid}>

@@ -78,10 +78,9 @@ export interface ModelSwitchSettings {
   /**
    * Report provider for the official Timeline plugin's interval summaries.
    *
-   * Both fields unset means a report runs on the conversation route, which is what
-   * Timeline does today: it copies the session's own provider/model. Only sessions
-   * running on a group route can be redirected, because that is the only adapter
-   * this plugin owns (see `src/twin-adapter.ts`).
+   * Both fields unset means a report runs on the conversation route. This is the
+   * deployment-wide layer: a session's own global group and its provider's default
+   * group both outrank it (see `timelineReportRouteOf`).
    */
   timelineReportProvider?: string
   /** Report model for the official Timeline plugin; set together with `timelineReportProvider`. */
@@ -215,6 +214,9 @@ export const Config: z<any, Config, 'plain'> = z.object({
     memoryReasoningEffort: z.string().default(''),
     visionProvider: z.string().default(''),
     visionModel: z.string().default(''),
+    timelineReportProvider: z.string().default(''),
+    timelineReportModel: z.string().default(''),
+    timelineReportReasoningEffort: z.string().default(''),
   })).default([]).volatile(),
   sessionGroupPins: z.array(z.object({
     session: z.string().default(''),

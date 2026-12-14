@@ -4,12 +4,89 @@ import { act, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-// The primitives package pulls `clsx`, which this workspace does not install; the
-// component only needs the chevron glyph, so stub the module like the other client
-// specs do.
-vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
-  IconChevronDownOutlineRegular: () => <span data-icon-chevron />,
-}))
+// The primitives package ships a loader-wrapped browser bundle this test
+// environment cannot import, so the stand-in keeps exactly what the switcher
+// depends on: the chevron glyph, and the shared Menu's dismissal contract —
+// a portaled card that closes on an outside pointer press or Escape. The
+// window-blur and hidden-document dismissals are the switcher's own and are
+// exercised through the real component.
+/** Props the switcher last handed the shared Menu; the mock records them so a test can read the wiring. */
+const menuCalls: Array<{
+  open: boolean
+  side: string | undefined
+  portal: boolean | undefined
+  selectedId: string | undefined
+  items: ReadonlyArray<{ id: string, label: unknown, disabled?: boolean | undefined }>
+}> = []
+
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
+  const React = await import('react')
+  const { createPortal } = await import('react-dom')
+
+  function Menu({ open, anchor, items, selectedId, onSelect, onClose, side, portal }: {
+    open: boolean
+    anchor: unknown
+    items: ReadonlyArray<{ id: string, label: unknown, disabled?: boolean | undefined }>
+    selectedId?: string | undefined
+    onSelect: (id: string) => void
+    onClose: () => void
+    side?: string | undefined
+    portal?: boolean | undefined
+  }) {
+    menuCalls.push({ open, side, portal, selectedId, items })
+    const rootRef = React.useRef<HTMLSpanElement>(null)
+    const listRef = React.useRef<HTMLDivElement>(null)
+    React.useEffect(() => {
+      if (!open) return
+      const onPointerDown = (event: Event): void => {
+        if (!(event.target instanceof Node)) return
+        if (rootRef.current?.contains(event.target) === true) return
+        if (listRef.current?.contains(event.target) === true) return
+        onClose()
+      }
+      const onKeyDown = (event: KeyboardEvent): void => {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        onClose()
+      }
+      document.addEventListener('pointerdown', onPointerDown)
+      document.addEventListener('keydown', onKeyDown)
+      return () => {
+        document.removeEventListener('pointerdown', onPointerDown)
+        document.removeEventListener('keydown', onKeyDown)
+      }
+    }, [open, onClose])
+    const list = open
+      ? (
+        <div ref={listRef} role="menu" data-side={side} data-portal={portal === true ? 'true' : undefined}>
+          {items.map(entry => (
+            <button
+              key={entry.id}
+              type="button"
+              role="menuitem"
+              disabled={entry.disabled === true}
+              aria-current={entry.id === selectedId ? 'true' : undefined}
+              onClick={() => { if (entry.disabled !== true) onSelect(entry.id) }}
+            >
+              {entry.label as never}
+            </button>
+          ))}
+        </div>
+      )
+      : null
+    return (
+      <span ref={rootRef}>
+        {anchor as never}
+        {portal === true && list !== null ? createPortal(list, document.body) : list}
+      </span>
+    )
+  }
+
+  return {
+    IconChevronDownOutlineRegular: () => React.createElement('span', { 'data-icon-chevron': true }),
+    Menu,
+  }
+})
 
 import { GroupSwitcher } from '../../src/client/GroupSwitcher.tsx'
 
@@ -79,7 +156,9 @@ async function mount(load: ReturnType<typeof vi.fn>, options: MountOptions = {})
     />
   )
   await act(async () => { root.render(element()) })
-  const buttons = (): HTMLButtonElement[] => [...container.querySelectorAll<HTMLButtonElement>('button')]
+  // The menu is portaled out of the composer, so rows live beside the
+  // container rather than inside it.
+  const buttons = (): HTMLButtonElement[] => [...document.body.querySelectorAll<HTMLButtonElement>('button')]
   return { container, root, element, buttons, switchTo, releaseStale, load, loadLocal, subscribe, settingsListeners }
 }
 
@@ -88,6 +167,11 @@ function triggerOf(buttons: HTMLButtonElement[]): HTMLButtonElement {
   const trigger = buttons[0]
   if (trigger === undefined) throw new Error('switcher trigger is not rendered')
   return trigger
+}
+
+/** The trigger owns the open state, so its `aria-expanded` is the readable signal. */
+function expanded(buttons: HTMLButtonElement[]): boolean {
+  return triggerOf(buttons).getAttribute('aria-expanded') === 'true'
 }
 
 async function open(buttons: () => HTMLButtonElement[]): Promise<void> {
@@ -170,6 +254,82 @@ describe('GroupSwitcher', () => {
     if (row === undefined) throw new Error('group row not found')
     await act(async () => { row.click() })
     expect(switchTo).toHaveBeenCalledWith('s1', 'codex', 'deep', { provider: 'apigoto', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
+  })
+
+  it('hands the shared menu the composer placement and the current row', async () => {
+    const load = vi.fn(async () => view([
+      { id: '', label: 'Default', active: false },
+      { id: 'deep', label: 'Deep', active: true, blocked: 'already-active', mainModel: 'gpt-6.1-sol' },
+      { id: 'gate', label: 'Gate', active: false, blocked: 'over-threshold', mainModel: 'mimo-v2.6-pro' },
+    ]))
+    const { buttons } = await mount(load)
+    await open(buttons)
+    const last = menuCalls[menuCalls.length - 1]
+    if (last === undefined) throw new Error('the switcher never rendered the menu')
+    expect(last.open).toBe(true)
+    // The composer sits at the bottom of the page and clips its row: the card
+    // must open upward and portal out of that clip.
+    expect(last.side).toBe('top')
+    expect(last.portal).toBe(true)
+    expect(last.selectedId).toBe('deep')
+    // The default row leads; the current row carries the menu's own check and
+    // stays selectable, while the blocked row is listed but not choosable.
+    expect(last.items.map(item => item.id)).toEqual(['', 'deep', 'gate'])
+    expect(last.items.map(item => item.disabled === true)).toEqual([false, false, true])
+  })
+
+  it('does not switch again when the current group is re-picked', async () => {
+    const load = vi.fn(async () => view([
+      { id: '', label: 'Default', active: false },
+      { id: 'deep', label: 'Deep', active: true, blocked: 'already-active', mainModel: 'gpt-6.1-sol' },
+    ]))
+    const { buttons, switchTo } = await mount(load)
+    await open(buttons)
+    const current = buttons().find(button => button.getAttribute('aria-current') === 'true')
+    if (current === undefined) throw new Error('the current row is not marked')
+    await act(async () => { current.click() })
+    expect(switchTo).not.toHaveBeenCalled()
+    expect(expanded(buttons())).toBe(false)
+  })
+
+  it('closes on an outside pointer press', async () => {
+    const load = vi.fn(async () => view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ]))
+    const { buttons } = await mount(load)
+    await open(buttons)
+    expect(expanded(buttons())).toBe(true)
+    const elsewhere = document.createElement('div')
+    document.body.append(elsewhere)
+    await act(async () => { elsewhere.dispatchEvent(new Event('pointerdown', { bubbles: true })) })
+    expect(expanded(buttons())).toBe(false)
+  })
+
+  it('closes on Escape', async () => {
+    const load = vi.fn(async () => view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ]))
+    const { buttons } = await mount(load)
+    await open(buttons)
+    expect(expanded(buttons())).toBe(true)
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(expanded(buttons())).toBe(false)
+  })
+
+  it('closes when the window loses focus', async () => {
+    const load = vi.fn(async () => view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ]))
+    const { buttons } = await mount(load)
+    await open(buttons)
+    expect(expanded(buttons())).toBe(true)
+    await act(async () => { window.dispatchEvent(new Event('blur')) })
+    expect(expanded(buttons())).toBe(false)
   })
 
   it('re-prices the menu when the latest request settles the route', async () => {
@@ -292,11 +452,11 @@ describe('GroupSwitcher', () => {
     // The menu is where a non-active group is listed; open it before asserting.
     const trigger = (): HTMLButtonElement => container.querySelector('button') as HTMLButtonElement
     await act(async () => { trigger().click() })
-    expect(container.innerHTML).toContain('Free')
+    expect(document.body.textContent).toContain('Free')
     local = { provider: 'codex', activeId: '', groups: [{ id: '', label: '', active: true }] }
     // The card wrote the deletion: the same subscription the card uses must
     // rebuild the local view, or the control keeps advertising a dead group.
     await act(async () => { for (const listener of settingsListeners) listener() })
-    expect(container.innerHTML).not.toContain('Free')
+    expect(document.body.textContent).not.toContain('Free')
   })
 })

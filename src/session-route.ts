@@ -62,6 +62,8 @@ export interface RouteBearingSettings {
   /** Report route for the official Timeline plugin; unset keeps the conversation route. */
   readonly timelineReportProvider?: string
   readonly timelineReportModel?: string
+  /** Report reasoning effort; blank keeps the pinned model's own default. */
+  readonly timelineReportReasoningEffort?: string
   readonly providerGroups?: ProviderGroups
   /**
    * Additional groups per provider.
@@ -293,6 +295,78 @@ export function resolveCapabilityRoute(
   sessionId?: string,
 ): CapabilityRoute | undefined {
   return groupRoute(settings, provider, capability, sessionId) ?? deploymentRoute(settings, capability)
+}
+
+/** The report route plus the reasoning effort the report call carries. */
+export interface TimelineReportResolvedRoute extends CapabilityRoute {
+  readonly reasoningEffort?: string
+}
+
+/**
+ * The route one Timeline interval report should run on.
+ *
+ * Four layers, highest first: the global group the session actually runs, that
+ * provider's own default group, the deployment-wide report pair, then the
+ * conversation route (undefined). The second layer is what a session outside any
+ * group receives, which is why an ordinary provider's group now reaches reports
+ * too — the group table is read for the provider a report is about to use, not
+ * only for the group routes this plugin registers adapters for.
+ *
+ * The effort rides the same layering: the layer that pinned the pair also names
+ * its effort, so a group never borrows another layer's effort for its own model.
+ * @param settings - live Model Switch settings.
+ * @param provider - the provider the report would otherwise use (the session's).
+ * @param sessionId - the session the report belongs to, when known.
+ * @returns The complete route, or undefined to keep the conversation route.
+ */
+export function timelineReportRouteOf(
+  settings: RouteBearingSettings | undefined,
+  provider: string | undefined,
+  sessionId?: string,
+): TimelineReportResolvedRoute | undefined {
+  const globalGroup = timelineReportGlobalGroup(settings, provider, sessionId)
+  const fromGroup = pairOf(globalGroup?.routes, CAPABILITY_FIELDS.timelineReport)
+  if (fromGroup !== undefined) return withEffort(fromGroup, globalGroup?.routes.timelineReportReasoningEffort)
+  // A group route names its own main provider, so that provider's default group is
+  // the next layer; an ordinary provider is its own key.
+  const groupProvider = globalGroup?.main?.provider ?? provider ?? ''
+  const fromProvider = pairOf(groupOfCanonical(settings?.providerGroups, groupProvider), CAPABILITY_FIELDS.timelineReport)
+  if (fromProvider !== undefined) {
+    return withEffort(fromProvider, groupOfCanonical(settings?.providerGroups, groupProvider)?.timelineReportReasoningEffort)
+  }
+  const flat = deploymentRoute(settings, 'timelineReport')
+  if (flat === undefined) return undefined
+  return withEffort(flat, settings?.timelineReportReasoningEffort)
+}
+
+/** Attach one layer's own reasoning effort, when that layer named one. */
+function withEffort(route: CapabilityRoute, effort: string | undefined): TimelineReportResolvedRoute {
+  return present(effort) ? { ...route, reasoningEffort: effort } : route
+}
+
+/**
+ * The global group whose report pin outranks everything for one session.
+ *
+ * Mirrors {@link sessionGroupOf}: a group route names its group outright, and a
+ * stored state only counts for a real provider when that group pins no main model
+ * (a stale state after the user moved the session by hand names no group).
+ * @param settings - live Model Switch settings.
+ * @param provider - the provider a report would otherwise use.
+ * @param sessionId - the session the report belongs to, when known.
+ * @returns The group, or undefined when no global group applies.
+ */
+function timelineReportGlobalGroup(
+  settings: RouteBearingSettings | undefined,
+  provider: string | undefined,
+  sessionId?: string,
+): ConfigGroup | undefined {
+  const twinGroupId = groupIdOfTwinRoute(provider ?? '')
+  if (twinGroupId !== undefined) return configGroupOf(settings?.configGroups, twinGroupId)
+  if (sessionId === undefined) return undefined
+  const state = settings?.sessionGroupState?.[sessionId]
+  if (state === undefined || state.groupId === '') return undefined
+  const group = configGroupOf(settings?.configGroups, state.groupId)
+  return group?.main === undefined ? group : undefined
 }
 
 /** The `modelSelection` projection state this module reads. */

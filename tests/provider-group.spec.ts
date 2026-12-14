@@ -84,6 +84,9 @@ describe('entryOf', () => {
       memoryReasoningEffort: '',
       visionProvider: '',
       visionModel: '',
+      timelineReportProvider: '',
+      timelineReportModel: '',
+      timelineReportReasoningEffort: '',
     })
   })
   it('stores a pinned naming route alongside the other capabilities', () => {
@@ -103,6 +106,16 @@ describe('entryOf', () => {
       memoryReasoningEffort: '',
       visionProvider: '',
       visionModel: '',
+      timelineReportProvider: '',
+      timelineReportModel: '',
+      timelineReportReasoningEffort: '',
+    })
+  })
+  it('stores a pinned report route alongside the other capabilities', () => {
+    expect(entryOf('deepseek', { timelineReportProvider: 'cheap', timelineReportModel: 'tiny' })).toMatchObject({
+      timelineReportProvider: 'cheap',
+      timelineReportModel: 'tiny',
+      timelineReportReasoningEffort: '',
     })
   })
 })

@@ -32,7 +32,7 @@ import { deriveTwinCapacity, twinRouteOf, type TwinCapacityResult } from './twin
 import { resolveEnginePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
 import { forwardedConfig, officialCompactionEntry } from './compaction.js'
 import { redirectTimelineReport, type ReportLlmFace, type ReportModelInfo, type TimelineReportRoute } from './timeline-report.js'
-import { resolveCapabilityRoute } from './session-route.js'
+import { timelineReportRouteOf } from './session-route.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 
 /** Model metadata one adapter resolves; the fields this module rewrites plus the adapter's own. */
@@ -385,13 +385,10 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
         native,
         capacityOf: () => capacityOf(group.groupId),
         // The pin is read per report, so changing it takes effect on the next one.
-        reportRoute: sessionId => {
-          const settings = liveSettings()
-          const pinned = resolveCapabilityRoute(settings, group.main?.provider, 'timelineReport', sessionId)
-          if (pinned === undefined) return undefined
-          const effort = settings?.configGroups === undefined ? undefined : configGroupOf(settings.configGroups, group.groupId)?.routes.timelineReportReasoningEffort
-          return { provider: pinned.provider, model: pinned.model, ...(effort === undefined || effort === '' ? {} : { reasoningEffort: effort }) }
-        },
+        // The resolver owns the whole chain (this group, then the source provider's
+        // default group, then the deployment pair), so a group that pins no report
+        // model still redirects to the layers below it.
+        reportRoute: sessionId => timelineReportRouteOf(liveSettings(), group.main?.provider, sessionId),
         // The service, not the adapter: the service validates controls against the
         // pinned model's capabilities and owns the one-shot handle's own check.
         llm: llm as unknown as ReportLlmFace,

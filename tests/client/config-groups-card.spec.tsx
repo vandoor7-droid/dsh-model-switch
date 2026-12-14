@@ -102,12 +102,15 @@ async function mount(groups: readonly ConfigGroup[] = [DEEP], catalog: unknown =
       const input = field(placeholder)
       await act(async () => { typeInto(input, value) })
     },
-    /** The checkbox of one capability row, found by the row label text. */
-    checkbox: (label: string): HTMLInputElement => {
-      const hit = [...container.querySelectorAll<HTMLLabelElement>('label')]
-        .find(row => (row.textContent ?? '').includes(label))
-        ?.querySelector<HTMLInputElement>('input[type="checkbox"]')
-      if (hit === undefined || hit === null) throw new Error('checkbox not found: ' + label)
+    /**
+     * The switch of one capability row.
+     *
+     * A route row is a title line with a switch on it, so the control is found by
+     * its accessible name rather than by a checkbox input.
+     */
+    checkbox: (label: string): HTMLButtonElement => {
+      const hit = container.querySelector<HTMLButtonElement>(`button[role="switch"][aria-label="${label}"]`)
+      if (hit === null) throw new Error('switch not found: ' + label)
       return hit
     },
   }
@@ -117,7 +120,7 @@ describe('ConfigGroupsCard', () => {
   it('lists every stored group with its main model', async () => {
     const card = await mount()
     expect(card.text()).toContain('Deep')
-    expect(card.text()).toContain('apigoto/gpt-6.1-sol')
+    expect(card.text()).toContain('apigoto · gpt-6.1-sol')
     expect(card.text()).toContain('configGroupsEmpty'.slice(0, 0) + 'configGroupsCard')
   })
 
@@ -196,8 +199,9 @@ describe('ConfigGroupsCard', () => {
     await card.click('Wide')
     const box = card.checkbox('compaction')
     expect(box.disabled).toBe(false)
+    expect(box.getAttribute('aria-checked')).toBe('false')
     await act(async () => { box.click() })
-    expect(card.checkbox('compaction').checked).toBe(true)
+    expect(card.checkbox('compaction').getAttribute('aria-checked')).toBe('true')
     await card.click('save')
     expect(card.onSave).toHaveBeenCalledWith('wide', {
       groupId: 'wide',

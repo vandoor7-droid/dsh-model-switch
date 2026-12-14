@@ -7,6 +7,7 @@ import { autoReviewStatus } from './auto-review.js'
 import { ModelSwitchAdapterRegistry } from './adapter-registry.js'
 import { installCapabilitiesRpc } from './capabilities-rpc.js'
 import { installGroupProviders } from './twin-adapter.js'
+import { installTimelineReportShadow } from './timeline-report-shadow.js'
 import { installSessionGroupApply } from './session-group-apply.js'
 import { allowDshRuntime } from './compatibility.js'
 import { bridgeAgentPresets } from './preset-sync.js'
@@ -49,6 +50,9 @@ export class ModelSwitchRuntime extends Service {
       // listeners need the registry to know which groups can be entered.
       const groupProviders = installGroupProviders(ctx, () => this.currentSettings())
       installSessionGroupApply(ctx, () => this.currentSettings(), groupProviders)
+      // Reports on sessions this plugin registers no adapter for are redirected
+      // here; the group routes handle their own (see src/twin-adapter.ts).
+      installTimelineReportShadow(ctx, () => this.currentSettings())
       // Plan documents are located from this session's own log; the tap records
       // every plan call this process sees, so arming a goal costs no log read.
       watchPlanCalls(ctx)

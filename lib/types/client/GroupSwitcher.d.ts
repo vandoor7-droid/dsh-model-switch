@@ -10,6 +10,11 @@
  * A switch is session-local: the write lands on this Session's state only, so
  * another Session keeps its own group and every new Session still starts on the
  * provider default.
+ *
+ * The list is the shared `Menu` primitive the composer's own seats use, so it
+ * opens upward with the same card, closes on an outside press, Escape, or a
+ * popup hand-off, and returns the keyboard to the trigger. Hand-rolling the
+ * popup is what left the previous version open when the page was clicked.
  */
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { type GroupSwitchView } from '../config-group-view.ts';

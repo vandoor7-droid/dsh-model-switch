@@ -1,6 +1,7 @@
 /**
  * Provider configuration groups: per-provider presets for the compaction,
- * auto-review, session-naming, subagent, memory-distillation, and vision routes.
+ * auto-review, session-naming, subagent, memory-distillation, vision, and Timeline
+ * report routes.
  *
  * A group is a DERIVED policy, not a write: `src/session-route.ts` resolves the
  * routes one session should use from its own provider plus this stored table, so
@@ -12,7 +13,7 @@
  * All functions here are pure and never throw on malformed storage.
  */
 /** Flat settings fields a provider group carries across all capabilities. */
-export type ProviderGroupRouteField = 'compactProvider' | 'compactModel' | 'autoReviewProvider' | 'autoReviewModel' | 'subagentProvider' | 'subagentModel' | 'subagentReasoningEffort' | 'titleProvider' | 'titleModel' | 'memoryProvider' | 'memoryModel' | 'memoryReasoningEffort' | 'visionProvider' | 'visionModel';
+export type ProviderGroupRouteField = 'compactProvider' | 'compactModel' | 'autoReviewProvider' | 'autoReviewModel' | 'subagentProvider' | 'subagentModel' | 'subagentReasoningEffort' | 'titleProvider' | 'titleModel' | 'memoryProvider' | 'memoryModel' | 'memoryReasoningEffort' | 'visionProvider' | 'visionModel' | 'timelineReportProvider' | 'timelineReportModel' | 'timelineReportReasoningEffort';
 /** Stored entry: the owning provider, its group identity, plus every route field; '' means the capability stays at its default. */
 export interface ProviderGroupEntry {
     provider: string;
@@ -43,6 +44,11 @@ export interface ProviderGroupEntry {
     /** Vision backend route for dsh-vision-router; '' keeps that plugin's own chain. */
     visionProvider: string;
     visionModel: string;
+    /** Report route for the official Timeline plugin; '' keeps the conversation route. */
+    timelineReportProvider: string;
+    timelineReportModel: string;
+    /** Report reasoning effort; '' keeps the pinned model's own default. */
+    timelineReportReasoningEffort: string;
 }
 /** Normalized view of one provider's group; absent fields follow their default state. */
 export type ProviderGroupConfig = Partial<Record<ProviderGroupRouteField, string>>;

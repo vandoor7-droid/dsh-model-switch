@@ -289,6 +289,102 @@
 @container (max-width: 420px) {
   .formGrid { grid-template-columns: 1fr; }
   .cardFooter .button { flex: 1; }
+  .groupRow { flex-wrap: wrap; }
+  .groupRowMeta { flex-basis: 100%; }
+}
+
+/*
+ * The stored groups read as a list of rows, not as a wall of full-width buttons:
+ * a name, the main route it pins, its window, and one trailing action. The row is
+ * the same material as the card it lives in, so the list stays quiet until the
+ * pointer lands on it.
+ */
+.groupList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0 4px;
+}
+
+.groupRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.groupRow:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover-solid);
+}
+
+.groupRow:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -1px;
+}
+
+.groupRow:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.groupRowActive {
+  border-color: var(--dsw-alias-brand-primary);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.groupRowName {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupRowMeta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The create form is a compact inline row: two inputs and one standard button. */
+.createRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.createRow .field {
+  flex: 1 1 140px;
+}
+
+.createRow .createAction {
+  flex: none;
+}
+
+/* One capability row: title and switch on one line, its selects on the next. */
+.capabilityGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  padding: 0 0 2px;
 }
 
 .routeHeaderRow {

@@ -599,16 +599,25 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const groupMemory = groupDraft === undefined ? undefined : draftPair(groupDraft.memoryProvider, groupDraft.memoryModel)
   const groupVision = groupDraft === undefined ? undefined : draftPair(groupDraft.visionProvider, groupDraft.visionModel)
   const groupSubagent = groupDraft === undefined ? undefined : draftPair(groupDraft.subagentProvider, groupDraft.subagentModel)
+  const groupTimelineReport = groupDraft === undefined ? undefined : draftPair(groupDraft.timelineReportProvider, groupDraft.timelineReportModel)
   const groupCompactionChoices = deriveRouteChoices(groups, groupCompaction)
   const groupAutoReviewChoices = deriveRouteChoices(groups, groupAutoReview)
   const groupTitleChoices = deriveRouteChoices(groups, groupTitle)
   const groupMemoryChoices = deriveRouteChoices(groups, groupMemory)
   const groupVisionChoices = deriveRouteChoices(groups, groupVision)
   const groupSubagentChoices = deriveRouteChoices(groups, groupSubagent)
+  const groupTimelineReportChoices = deriveRouteChoices(groups, groupTimelineReport)
   const groupMemoryCatalogModel = matchCatalogModel(groups.find(group => group.id === groupDraft?.memoryProvider)?.models ?? [], groupDraft?.memoryModel ?? '')
   const groupMemoryEfforts = ((): Choice[] => {
     const efforts = (groupMemoryCatalogModel?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
     const current = groupDraft?.memoryReasoningEffort
+    if (current !== undefined && current !== '' && !efforts.some(option => option.id === current)) efforts.push({ id: current, name: current })
+    return efforts
+  })()
+  const groupReportMatched = matchCatalogModel(groups.find(group => group.id === (groupDraft?.timelineReportProvider ?? ''))?.models ?? [], groupDraft?.timelineReportModel ?? '')
+  const groupReportEfforts = ((): Choice[] => {
+    const efforts: Choice[] = (groupReportMatched?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
+    const current = groupDraft?.timelineReportReasoningEffort
     if (current !== undefined && current !== '' && !efforts.some(option => option.id === current)) efforts.push({ id: current, name: current })
     return efforts
   })()
@@ -623,7 +632,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
    * Enable a capability row inside a provider group by pinning it: to that
    * capability's live route when one is configured, else to the catalog head.
    */
-  const enableGroupCapability = (kind: 'compaction' | 'autoReview' | 'sessionTitle' | 'memory' | 'vision' | 'subagent'): void => {
+  const enableGroupCapability = (kind: 'compaction' | 'autoReview' | 'sessionTitle' | 'memory' | 'vision' | 'subagent' | 'timelineReport'): void => {
     const active = seedGroupFromActive()
     setGroupDraft(draft => {
       if (draft === undefined) return draft
@@ -658,6 +667,15 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         if (provider === undefined || model === undefined) return draft
         return { ...draft, visionProvider: provider, visionModel: model }
       }
+      if (kind === 'timelineReport') {
+        // Seed from this deployment's own report pair first: a provider that has no
+        // report pin yet most likely wants the pair the cards above already use.
+        const provider = timelineReportDraft?.provider ?? catalogSeed?.provider
+        const model = timelineReportDraft?.model ?? catalogSeed?.model
+        if (provider === undefined || model === undefined) return draft
+        const effort = timelineReportDraft?.reasoningEffort
+        return { ...draft, timelineReportProvider: provider, timelineReportModel: model, ...(effort === undefined || effort === '' ? {} : { timelineReportReasoningEffort: effort }) }
+      }
       const provider = active.subagentProvider ?? catalogSeed?.provider
       const model = active.subagentModel ?? catalogSeed?.model
       if (provider === undefined || model === undefined) return draft
@@ -665,7 +683,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       return { ...draft, subagentProvider: provider, subagentModel: model, ...(effort === undefined || effort === '' ? {} : { subagentReasoningEffort: effort }) }
     })
   }
-  const disableGroupCapability = (kind: 'compaction' | 'autoReview' | 'sessionTitle' | 'memory' | 'vision' | 'subagent'): void => {
+  const disableGroupCapability = (kind: 'compaction' | 'autoReview' | 'sessionTitle' | 'memory' | 'vision' | 'subagent' | 'timelineReport'): void => {
     setGroupDraft(draft => {
       if (draft === undefined) return draft
       if (kind === 'compaction') return { ...draft, compactProvider: '', compactModel: '' }
@@ -673,6 +691,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       if (kind === 'sessionTitle') return { ...draft, titleProvider: '', titleModel: '' }
       if (kind === 'memory') return { ...draft, memoryProvider: '', memoryModel: '', memoryReasoningEffort: '' }
       if (kind === 'vision') return { ...draft, visionProvider: '', visionModel: '' }
+      if (kind === 'timelineReport') return { ...draft, timelineReportProvider: '', timelineReportModel: '', timelineReportReasoningEffort: '' }
       return { ...draft, subagentProvider: '', subagentModel: '', subagentReasoningEffort: '' }
     })
   }
@@ -946,6 +965,19 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('provider')} value={groupSubagent.provider} disabled={groupControlsDisabled} choices={groupSubagentChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; const routed = selectRouteModel(groups, provider, first?.id ?? groupSubagent.model); setGroupDraft(draft => draft === undefined ? draft : { ...draft, subagentProvider: routed.provider, subagentModel: routed.model, subagentReasoningEffort: routed.reasoningEffort ?? '' }) }} />
             <Field label={props.t('model')} value={groupSubagent.model} disabled={groupControlsDisabled} choices={groupSubagentChoices.models} onChange={model => { const routed = selectRouteModel(groups, groupSubagent.provider, model); setGroupDraft(draft => draft === undefined ? draft : { ...draft, subagentProvider: routed.provider, subagentModel: routed.model, subagentReasoningEffort: routed.reasoningEffort ?? '' }) }} />
             <Field label={props.t('effort')} value={groupDraft.subagentReasoningEffort ?? ''} disabled={groupControlsDisabled} choices={groupSubEfforts} onChange={effort => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, subagentReasoningEffort: effort }) }} />
+          </div>}
+
+          <div className={css.rowCard}>
+            <div className={css.rowCopy}>
+              <span className={css.rowTitle}>{props.t('timelineReport')}</span>
+              <p className={css.hint}>{groupTimelineReport === undefined ? props.t('timelineReportFollow') : routeName(groups, groupTimelineReport)}</p>
+            </div>
+            <InstantSwitch checked={groupTimelineReport !== undefined} disabled={groupControlsDisabled || (groupTimelineReport === undefined && catalogSeed === undefined && timelineReportDraft === undefined)} label={props.t('timelineReport')} onChange={value => { if (value) enableGroupCapability('timelineReport'); else disableGroupCapability('timelineReport') }} />
+          </div>
+          {groupTimelineReport === undefined ? null : <div className={css.formGrid}>
+            <Field label={props.t('provider')} value={groupTimelineReport.provider} disabled={groupControlsDisabled} choices={groupTimelineReportChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportProvider: provider, timelineReportModel: first?.id ?? '' }) }} />
+            <Field label={props.t('model')} value={groupTimelineReport.model} disabled={groupControlsDisabled} choices={groupTimelineReportChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportModel: model }) }} />
+            <Field label={props.t('effort')} value={groupDraft.timelineReportReasoningEffort ?? ''} disabled={groupControlsDisabled} choices={groupReportEfforts} emptyLabel={props.t('providerDefault')} onChange={effort => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportReasoningEffort: effort }) }} />
           </div>}
 
           <Actions t={props.t} busy={busy === 'providerGroups'} disabled={groupControlsDisabled || groupProvider === ''}

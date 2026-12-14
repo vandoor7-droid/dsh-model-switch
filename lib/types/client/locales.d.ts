@@ -56,7 +56,7 @@ export declare const zh: {
     readonly timelineReport: "时间线报告模型";
     readonly timelineReportFollow: "跟随会话当前模型";
     readonly timelineReportHelp: "官方时间线的间隔报告由后台另发一次模型调用生成，默认用会话当前模型。这里是全局默认档，单个配置组可以各自另钉。报告仍会消耗额度，只是换成更便宜的模型。";
-    readonly timelineReportRouteHelp: "只有跑在配置组路由上的会话能被改派：报告落在组钉的模型上，没钉就用这里的全局档。没进组的会话用着自己供应商的适配器，本插件拦不到，报告会继续跟随会话模型。";
+    readonly timelineReportRouteHelp: "生效顺序：会话所在的全局配置组 > 该供应商的默认组 > 这里的全局档 > 会话当前模型。没进组的会话也会先查它所属供应商的默认组，所以只要「按供应商默认组」里钉了报告模型，未进组会话同样会被改派。";
     readonly vision: "识图模型";
     readonly visionFollow: "跟随 Vision Router 默认";
     readonly visionHelp: "为 dsh-vision-router 的识图后端链指定首选路由；两个字段都留空时该插件使用自己的后端链。配置后作为链首行写入（其余行保留为降级后备），经官方 ConfigEditor 热生效、无需重启。应选择支持图片输入的模型。";
@@ -70,8 +70,8 @@ export declare const zh: {
     readonly providerGroupDefault: "默认组";
     readonly providerGroupsCard: "按供应商默认组";
     readonly providerGroupsSummary: "每个供应商一组；使用该供应商的会话自动采用";
-    readonly providerGroupsHelp: "为压缩、自动审查、会话命名、记忆蒸馏、识图与子代理按供应商分别保存路由。";
-    readonly providerGroupsBodyHelp: "每个供应商保存一组压缩、自动审查、会话命名、记忆蒸馏、识图与子代理路由。会话自身的供应商与该组一致时，这些能力按组实时解析，未固定项回落到上方卡片里的全局设置。同一供应商开/关视觉（-vision 孪生路由）共用同一个组。切换某个会话的模型不会写入任何全局设置，因此不同供应商的多个会话并行时互不影响，会话中切换供应商后下一次调用也会立即跟随新供应商的配置组。";
+    readonly providerGroupsHelp: "为压缩、自动审查、会话命名、记忆蒸馏、识图、子代理与时间线报告按供应商分别保存路由。";
+    readonly providerGroupsBodyHelp: "每个供应商保存一组压缩、自动审查、会话命名、记忆蒸馏、识图、子代理与时间线报告路由。会话自身的供应商与该组一致时，这些能力按组实时解析，未固定项回落到上方卡片里的全局设置。同一供应商开/关视觉（-vision 孪生路由）共用同一个组。切换某个会话的模型不会写入任何全局设置，因此不同供应商的多个会话并行时互不影响，会话中切换供应商后下一次调用也会立即跟随新供应商的配置组。时间线报告不需要会话进组：未进组会话也会先查它所属供应商的默认组。";
     readonly providerGroupPick: "选择供应商以编辑其配置组。";
     readonly providerGroupDelete: "删除该组";
     readonly providerGroupLabel: "显示名";
@@ -100,6 +100,7 @@ export declare const zh: {
     readonly configGroupsCreate: "创建";
     readonly configGroupsId: "组 ID";
     readonly configGroupsIdReserved: "组 ID 不能以 -vision 结尾（该后缀留给识图孪生路由）。";
+    readonly configGroupsRouteOff: "未固定，跟随上方卡片";
     readonly configGroupsMain: "主模型";
     readonly configGroupsMainHint: "进入该组的会话改用这个模型；留空则只换能力路由，保持当前主模型。";
     readonly configGroupsNoMain: "不固定主模型（只换能力路由）";

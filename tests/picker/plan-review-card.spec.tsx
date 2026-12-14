@@ -613,8 +613,9 @@ describe('PlanReviewCard', () => {
     })
     const card = await mountCard(fixture)
 
-    // With a write path available the card promises the file before the click.
-    expect(card.container.querySelector('[data-plan-goal-file]')?.textContent).toBe(zh['plan.goalFile'])
+    // A write path is the normal case, so the hint row stays empty; only the body
+    // fallback below is worth a line of its own.
+    expect(card.container.querySelector('[data-plan-goal-file]')).toBeNull()
     expect(card.container.querySelector('[data-plan-goal-body-fallback]')).toBeNull()
 
     await actClick(() => buttonWithText(card.container, zh['plan.goalRun']).click())

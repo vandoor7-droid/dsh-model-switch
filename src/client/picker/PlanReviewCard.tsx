@@ -526,9 +526,9 @@ function PlanReviewState({
             {goal === undefined || (planPointer === undefined && planWrite === undefined)
               ? null
               : planWrite !== undefined && planWriteReason === undefined
-                // Arming writes the document from this card, so name where it lands
-                // before the click: whether the log lookup succeeded no longer decides.
-                ? <p className={css.feedback} data-plan-goal-file>{t('plan.goalFile')}</p>
+                // Writing the document is the normal case, so it stays silent: the
+                // hint row speaks only when the goal has to carry the plan body.
+                ? null
                 : <p className={css.feedback} data-plan-goal-body-fallback>{t('plan.goalBodyFallback')}</p>}
           </div>
         </div>

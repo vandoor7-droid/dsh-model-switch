@@ -10,15 +10,23 @@
  * A switch is session-local: the write lands on this Session's state only, so
  * another Session keeps its own group and every new Session still starts on the
  * provider default.
+ *
+ * The list is the shared `Menu` primitive the composer's own seats use, so it
+ * opens upward with the same card, closes on an outside press, Escape, or a
+ * popup hand-off, and returns the keyboard to the trigger. Hand-rolling the
+ * popup is what left the previous version open when the page was clicked.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { IconChevronDownOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconChevronDownOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: pulls the ui-conversation SlotMap merge for the composer seats.
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { mergeSwitchViews, type GroupSwitchView } from '../config-group-view.ts'
+import { mergeSwitchViews, type GroupOption, type GroupSwitchView } from '../config-group-view.ts'
 import { isTwinRoute } from '../twin-route.ts'
+import css from './GroupSwitcher.module.css'
 import './group-locales.ts'
 
 /** The main model a session leaves behind when it enters a group. */
@@ -84,6 +92,11 @@ interface ProjectedSelection {
 interface ModelSelectionProjection {
   readonly next?: ProjectedSelection | null
   readonly lastUsed?: ProjectedSelection | null
+}
+
+/** Join present class names (this workspace installs no `clsx`). */
+function classNames(...parts: Array<string | false | undefined>): string {
+  return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' ')
 }
 
 /**
@@ -163,6 +176,27 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     releaseStale(sessionId, provider)
   }, [releaseStale, sessionId, freshPick, provider])
 
+  // The two dismissals the shared menu cannot see. Its own listener closes on
+  // a blur that moved focus into an iframe, because that is the only trace a
+  // cross-origin press leaves; every other blur (an app switch, a tab change, a
+  // native dialog) leaves this card floating over whatever comes next. A hidden
+  // document has no reason to keep a popup either.
+  useEffect(() => {
+    if (!open) return
+    const close = (): void => { setOpen(false) }
+    const onVisibility = (): void => { if (document.visibilityState === 'hidden') close() }
+    window.addEventListener('blur', close)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('blur', close)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [open])
+
+  // Stable identity: the menu re-attaches its document listeners whenever
+  // onClose changes, and an inline arrow would do that on every render.
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+
   // The default alone is not a menu.
   if (view === undefined || view.groups.length < 2) return null
   const active = view.groups.find(group => group.active)
@@ -190,7 +224,6 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     void switchTo(sessionId, view.provider, groupId, home).then(() => {
       if (!aliveRef.current) return
       setBusy(false)
-      setOpen(false)
       void load(sessionId, view.provider).then(next => { if (aliveRef.current) setHostView(next) }, () => undefined)
     }, (reason: unknown) => {
       if (!aliveRef.current) return
@@ -199,89 +232,106 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     })
   }
 
-  const refresh = (): void => {
-    setOpen(currentOpen => {
-      const next = !currentOpen
-      if (next) void load(sessionId, view.provider).then(updated => { if (aliveRef.current) setHostView(updated) }, () => undefined)
-      return next
-    })
+  const toggle = (): void => {
+    if (open) {
+      setOpen(false)
+      return
+    }
+    setOpen(true)
+    // Opening re-prices the list: the over-threshold block depends on the
+    // context the Session carries right now, not on the mount-time answer.
+    void load(sessionId, view.provider).then(updated => { if (aliveRef.current) setHostView(updated) }, () => undefined)
   }
 
+  /** Why one row cannot be chosen right now, when it cannot. */
+  const blockReason = (group: GroupOption): string | undefined => group.blocked === 'over-threshold'
+    ? t('menu.overThreshold')
+    : group.blocked === 'unavailable' ? (group.detail ?? t('menu.unavailable')) : undefined
+
+  /** One menu row: the group name, then the facts that explain or block it. */
+  const rowLabel = (group: GroupOption): ReactNode => {
+    const label = group.label === '' ? (group.id === '' ? t('menu.default') : group.id) : group.label
+    const reason = blockReason(group)
+    return (
+      <span className={css.row} title={reason}>
+        <span className={css.rowName}>{label}</span>
+        <span className={css.rowMeta}>
+          {group.mainModel !== undefined && <span>{group.mainModel}</span>}
+          {group.windowTokens !== undefined && <span>{formatWindow(group.windowTokens)}</span>}
+          {group.active && <span>{t('menu.active')}</span>}
+          {reason !== undefined && <span className={css.rowReason}>{reason}</span>}
+        </span>
+      </span>
+    )
+  }
+
+  // The default row is the way back to the provider's own group, so it leads
+  // the list even when the merged view appended it after a saved group.
+  const ordered = [...view.groups].sort((left, right) => Number(right.id === '') - Number(left.id === ''))
+  const items: MenuEntry[] = ordered.map(group => {
+    // A blocked row is listed but not choosable, and the menu keeps the reason
+    // reachable on the row itself. The current row stays selectable and carries
+    // the menu's own check, as the official model seat marks its model.
+    const reason = blockReason(group)
+    return {
+      // The default row's id is the empty string, which no stored group may use.
+      id: group.id,
+      label: rowLabel(group),
+      disabled: reason !== undefined || busy,
+    }
+  })
+
   return (
-    <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-      <button
-        type="button"
-        aria-label={t('trigger.aria', { group: activeLabel })}
-        title={active?.mainModel === undefined ? t('trigger.title') : t('trigger.titleModel', { group: activeLabel, model: active.mainModel })}
-        aria-expanded={open}
-        disabled={busy}
-        onClick={refresh}
-        style={{
-          display: 'inline-flex', alignItems: 'center', gap: 4, cursor: 'pointer',
-          background: 'transparent', border: '1px solid rgba(127,127,127,0.35)', borderRadius: 6,
-          color: 'inherit', font: 'inherit', lineHeight: 1.4, padding: '2px 6px',
+    <span className={css.root}>
+      <Menu
+        open={open}
+        items={items}
+        selectedId={active?.id}
+        onSelect={groupId => {
+          // Close first, like every other composer seat: the rows leave while the
+          // switch runs, and the menu hands the keyboard back to the trigger. The
+          // outcome then lands on the row's error strip, not on a card that is
+          // still covering the composer.
+          closeMenu()
+          // Re-picking the group in use is not a switch: the Session keeps the
+          // state it already has.
+          if (groupId === active?.id) return
+          choose(groupId)
         }}
-      >
-        <span>{activeLabel}</span>
-        {active?.windowTokens !== undefined && (
-          <span style={{ opacity: 0.7, fontSize: '0.85em' }}>
-            {formatWindow(active.windowTokens)}
-          </span>
+        onClose={closeMenu}
+        // The composer sits at the bottom of the page, so the card opens upward
+        // and portals out of the composer's overflow clip — the same placement
+        // the permission seat beside it uses.
+        side="top"
+        align="start"
+        portal
+        anchor={(
+          <button
+            type="button"
+            className={css.trigger}
+            aria-label={t('trigger.aria', { group: activeLabel })}
+            title={active?.mainModel === undefined ? t('trigger.title') : t('trigger.titleModel', { group: activeLabel, model: active.mainModel })}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-busy={busy || undefined}
+            disabled={busy}
+            onClick={toggle}
+          >
+            <span className={css.triggerLabel}>{activeLabel}</span>
+            {active?.windowTokens !== undefined && (
+              <span className={css.triggerMeta}>{formatWindow(active.windowTokens)}</span>
+            )}
+            {active?.mainModel !== undefined && (
+              <span className={css.triggerMeta}>· {active.mainModel}</span>
+            )}
+            <span className={classNames(css.chevron, open && css.chevronOpen)} aria-hidden>
+              <IconChevronDownOutlineRegular size={12} />
+            </span>
+          </button>
         )}
-        {active?.mainModel !== undefined && (
-          <span style={{ opacity: 0.7, fontSize: '0.85em' }}>
-            · {active.mainModel}
-          </span>
-        )}
-        <IconChevronDownOutlineRegular size={12} />
-      </button>
-      {open && (
-        <div
-          role="menu"
-          style={{
-            position: 'absolute', bottom: '100%', left: 0, zIndex: 30, marginBottom: 6,
-            minWidth: 220, padding: 4, display: 'flex', flexDirection: 'column', gap: 2,
-            background: 'Canvas', color: 'CanvasText', border: '1px solid rgba(127,127,127,0.4)',
-            borderRadius: 8, boxShadow: '0 6px 20px rgba(0,0,0,0.25)',
-          }}
-        >
-          {view.groups.map(group => {
-            const label = group.label === '' ? (group.id === '' ? t('menu.default') : group.id) : group.label
-            const blocked = group.blocked === 'over-threshold' || group.blocked === 'unavailable'
-            const reason = group.blocked === 'over-threshold'
-              ? t('menu.overThreshold')
-              : group.blocked === 'unavailable' ? (group.detail ?? t('menu.unavailable')) : undefined
-            return (
-              <button
-                key={group.id === '' ? '__default__' : group.id}
-                type="button"
-                role="menuitem"
-                title={reason}
-                disabled={group.active || blocked || busy}
-                onClick={() => choose(group.id)}
-                style={{
-                  display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10,
-                  padding: '5px 8px', borderRadius: 6, textAlign: 'left',
-                  background: group.active ? 'rgba(127,127,127,0.18)' : 'transparent',
-                  border: 'none', color: 'inherit', font: 'inherit',
-                  cursor: group.active || blocked ? 'default' : 'pointer',
-                  opacity: blocked ? 0.6 : 1,
-                }}
-              >
-                <span>{label}</span>
-                <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', fontSize: '0.85em', opacity: 0.75 }}>
-                  {group.mainModel !== undefined && <span>{group.mainModel}</span>}
-                  {group.windowTokens !== undefined && <span>{formatWindow(group.windowTokens)}</span>}
-                  {group.active && <span>{t('menu.active')}</span>}
-                  {reason !== undefined && <span>{reason}</span>}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+      />
       {error !== null && (
-        <span role="status" title={error} style={{ marginLeft: 6, color: 'crimson', fontSize: '0.85em' }}>
+        <span role="status" title={error} className={css.error}>
           {t('error.action', { message: error })}
         </span>
       )}
