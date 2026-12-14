@@ -363,6 +363,18 @@
   white-space: nowrap;
 }
 
+/* The row is a button, so it says so: a chevron that brightens on hover. */
+.groupRowGo {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.groupRow:hover:not(:disabled) .groupRowGo {
+  color: var(--dsw-alias-label-primary);
+}
+
 /* The create form is a compact inline row: two inputs and one standard button. */
 .createRow {
   display: flex;

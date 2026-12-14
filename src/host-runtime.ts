@@ -52,7 +52,12 @@ export class ModelSwitchRuntime extends Service {
       installSessionGroupApply(ctx, () => this.currentSettings(), groupProviders)
       // Reports on sessions this plugin registers no adapter for are redirected
       // here; the group routes handle their own (see src/twin-adapter.ts).
-      installTimelineReportShadow(ctx, () => this.currentSettings())
+      const shadowed = installTimelineReportShadow(ctx, () => this.currentSettings())
+      // One line per boot, naming which layer is live: zero means no Timeline row
+      // was found, so a pinned report route only reaches group-route sessions.
+      ctx.logger.info(shadowed === 0
+        ? 'model-switch: timeline report shadow idle (no @deepseek-ai/dsh-timeline entry in this composition)'
+        : `model-switch: timeline report shadow armed on ${shadowed} entry`)
       // Plan documents are located from this session's own log; the tap records
       // every plan call this process sees, so arming a goal costs no log read.
       watchPlanCalls(ctx)

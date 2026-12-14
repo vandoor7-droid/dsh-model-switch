@@ -124,6 +124,16 @@ describe('ConfigGroupsCard', () => {
     expect(card.text()).toContain('configGroupsEmpty'.slice(0, 0) + 'configGroupsCard')
   })
 
+  it('shows the declared window of a group that has one', async () => {
+    // The row advertises what the Host will price from: an explicit override,
+    // else the main model's catalog window. A group with neither shows no badge.
+    const catalog = [{ id: 'apigoto', name: 'Apigoto', models: [{ id: 'gpt-6.1-sol', name: 'GPT 6.1', contextWindow: 128000 }] }] as never
+    const card = await mount([DEEP], catalog)
+    expect(card.text()).toContain('128k')
+    const bare = await mount([{ groupId: 'bare', label: 'Bare', main: undefined, routes: {} }], catalog)
+    expect(bare.text()).not.toContain('128k')
+  })
+
   it('says so when no group is configured', async () => {
     const card = await mount([])
     expect(card.text()).toContain('configGroupsEmpty')

@@ -281,6 +281,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     memory: capabilityGroupPins(providerGroups, 'memory'),
     vision: capabilityGroupPins(providerGroups, 'vision'),
     subagent: capabilityGroupPins(providerGroups, 'subagent'),
+    timelineReport: capabilityGroupPins(providerGroups, 'timelineReport'),
   }
   /**
    * Seed an unsaved group from the live routes.
@@ -793,7 +794,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         </div><Actions t={props.t} busy={busy === 'vision'} disabled={busy !== undefined || !vision.writable} {...(message?.route === 'vision' ? { message: message.text } : {})} onCancel={() => { resetVision(); setMessage(undefined) }} onSave={() => { void run('vision', () => props.saveCapability('vision', pairOps(visionDraft))) }} /></>}
       </RouteCard> : null}
 
-      {TIMELINE_REPORT_CAPABILITY_UI ? <RouteCard title={props.t('timelineReport')} summary={timelineReportDraft === undefined ? props.t('loading') : routePairConfigured(timelineReportDraft) ? routeName(groups, timelineReportDraft) : props.t('timelineReportFollow')} hint={props.t('timelineReportHelp')} icon="timelineReport" open={open === 'timelineReport'} onToggle={() => { toggle('timelineReport') }}>
+      {TIMELINE_REPORT_CAPABILITY_UI ? <RouteCard title={props.t('timelineReport')} summary={timelineReportDraft === undefined ? props.t('loading') : routePairConfigured(timelineReportDraft) ? routeName(groups, timelineReportDraft) : props.t('timelineReportFollow')} hint={props.t('timelineReportHelp')} note={groupNote(props.t, groupPins.timelineReport)} icon="timelineReport" open={open === 'timelineReport'} onToggle={() => { toggle('timelineReport') }}>
         {timelineReportDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('timelineReportRouteHelp')}</p>
           <div className={css.formGrid}>
           <Field label={props.t('provider')} value={timelineReportDraft.provider ?? ''} disabled={busy !== undefined || !timelineReport.writable} choices={timelineReportChoices.providers} onChange={provider => { const first = groups.find(group => group.id === provider)?.models[0]; setTimelineReportDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />

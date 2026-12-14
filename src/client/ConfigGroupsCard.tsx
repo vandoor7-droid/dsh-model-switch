@@ -94,6 +94,29 @@ function Select({ label, value, disabled, choices, empty, onChange }: {
   </label>
 }
 
+/**
+ * The window one group row advertises: its own explicit override when it has
+ * one, else the catalog window of its main model. Nothing is invented — a group
+ * with neither shows no badge, and the preview line below already explains the
+ * value the Host actually prices from.
+ */
+function declaredWindow(catalog: readonly ModelProviderGroup[], group: ConfigGroup): number | undefined {
+  if (group.contextWindow !== undefined) return group.contextWindow
+  if (group.main === undefined) return undefined
+  return windowOf(catalog, group.main.provider, group.main.model)
+}
+
+/** Compact token label, matching the composer switcher: 128k, 1.5M, or the raw count. */
+function formatWindow(tokens: number): string {
+  if (!Number.isFinite(tokens) || tokens <= 0) return ''
+  if (tokens >= 1_000_000) {
+    const millions = tokens / 1_000_000
+    return Number.isInteger(millions) ? String(millions) + 'M' : millions.toFixed(1) + 'M'
+  }
+  if (tokens >= 1000) return String(Math.round(tokens / 1000)) + 'k'
+  return String(tokens)
+}
+
 /** The group the editor starts from when a new one is created. */
 function emptyGroup(groupId: string, label: string): ConfigGroup {
   return { groupId, label, main: undefined, routes: {} }
@@ -298,6 +321,11 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
               <span className={css.groupRowMeta}>
                 {group.main === undefined ? t('configGroupsNoMain') : group.main.provider + ' · ' + group.main.model}
               </span>
+              {((): ReactNode => {
+                const tokens = declaredWindow(catalog, group)
+                return tokens === undefined ? null : <i className={css.badge}>{formatWindow(tokens)}</i>
+              })()}
+              <svg className={css.groupRowGo} width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="m5 3 4 4-4 4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
           ))}
         </div>

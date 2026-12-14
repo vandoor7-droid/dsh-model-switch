@@ -1,3 +1,13 @@
+## v0.15.1
+
+- **更正 0.15.0 / 0.14.0 的验证声明（纯文档 + 一行诊断日志）。** 0.15.0 条目里「实测 1 次报告落在钉住的 `mimo-v2.6-flash`」这句**不成立**：那条请求是**会话命名**调用，不是时间线报告。误判有两个来源，都值得固化成规矩：① lab profile 长期钉着 `titleModel: mimo-v2.6-flash`，而命名请求的 `maxTokens` 恰好也是 4096，所以「按模型名 + maxTokens 计数」无法区分两者；② 命名 prompt 会把整段会话 JSON 嵌进消息里，所以「在 prompt 里搜用例标记文本」同样会命中。正确判据只有一条：**只认 prompt 以 `Write a Timeline report` 开头的请求，且改派目标必须是其它卡都没钉的独占模型。** 0.14.0 的组路由改派同样只由单测与源码链路证明，未经 wire 验收。
+- **报告改派的端到端 wire 验证在本 lab 平面不可得，已如实记录而非含糊过去。** 官方 `@deepseek-ai/dsh-timeline` 行加载不起来：应用目录带的是 `0.3.0-rc.1`，lab 宿主是 `0.3.0-rc.2`，该包 peer 精确锁版本，加载器直接禁用该行（`disabling profile plugin row "timeline-experimental": … is incompatible with dsh 0.3.0-rc.2`）；把 rc.2 的包拷进 lab profile 也不改变解析结果。没有 timeline 行就没有报告流量。闭合需要先动 lab（降回 rc.1，或让 lab 解析到同版本 timeline）。
+- **新增真实 Cordis 接缝集成测试**（`tests/timeline-report-shadow-cordis.spec.ts`，4 项）：用真 `@deepseek-ai/cordis` 的 `Context.extend` 与 `Object.setPrototypeOf` 验证影子的可见性、跨原型重写存活、卸载回落、不回染父上下文。这是本方案唯一的运行时假设，此前只由替身对象覆盖。
+- **宿主启动日志新增一行**：`model-switch: timeline report shadow armed on N entry` / `… shadow idle …`，用于在真机上直接确认这层拦截是否挂上（idle 表示组合里没有 timeline 行，此时只有组路由会话会被改派）。
+- **设置页补齐两处计划内细节**：顶部「时间线报告模型」卡加上与其它能力卡一致的「组覆盖」提示；全局组列表的紧凑行加上窗口徽标与进入箭头。
+- **文档**：README 中英两版的时间线报告小节各加一段「验证层级」说明，明确哪些结论由单测支撑、哪一项尚未取得 wire 证据。
+- **验证**：`pnpm run check` 全绿——93 文件 / **1140** 测试 + pack 闸门（0.15.0 为 92/1135）。
+- **回滚**：`git revert` 本次提交即可；无行为性改动（除新增一行日志）。
 ## v0.15.0
 
 - **时间线报告现在真的会走「供应商默认组」，未进组会话也拦得住。** 0.14.0 把报告改派做在组路由 `ms-<组>` 适配器里，只有进了组的会话生效；没进组的会话用的是供应商自己的适配器，报告继续跟随会话模型——于是「按供应商默认组」里就算钉了报告模型也毫无作用，看起来像保存失败。现在补上第二层拦截：给官方 timeline 条目的上下文挂一层自有 `llm` 影子，`prepareCall` 处解析完整链路后改派，与适配器无关。
@@ -6,8 +16,9 @@
 - **日志不再近似**：改派发生在 `prepareCall`，`plugin:timeline/request` 记的就是真正跑的那个模型（0.14.0 记的是准备时的组路由）。
 - **退出计划卡片的红字预告删掉了。** 「设为目标后会把计划保存到项目的 .dsh/plan/ 目录，目标直接读取该文件」这行常驻红字去掉；写文件本身照旧，只有写盘失败时才显示降级提示。
 - **组选择器改成官方模型选择器同款**：点击页面空白处、按 Escape、窗口失焦或标签页隐藏都会自动收起（此前必须再点一次按钮）；外观换用官方 `Menu` / `MenuSurface` 组件与主题变量，不再是内联样式的黑框。
-- **设置页三张卡片重做视觉**：全局配置组的组列表改为紧凑行（组名 + 主模型 + 当前标记），新建组收成行内紧凑表单，能力路由改为「标题行 + 开关」在上、「provider / model / 推理强度」三列对齐在下，不再出现勾选框掉到第二行中间、推理强度整体错位的情况。
-- **验证**：`pnpm run check` 全绿——92 文件 / **1135** 测试 + pack 闸门（0.14.0 为 1108）。lab 虚拟端点（`tools/route-probe.mjs`，假 key，零真实额度）两轮哨兵：`probe-provider-report.mjs` 在 **`configGroups = []`（完全没有全局组）** 的前提下，只把报告路由钉在供应商默认组，实测 10 次会话调用落在 `gpt-6.1-sol`、1 次报告落在 `mimo-v2.6-flash`（807 字符）——这正是 0.14.0 做不到的路径；`probe-ui-015.mjs` 无头验收三张截图（`ui015-settings-cards.png`、`ui015-provider-card.png`、`ui015-switcher-open.png`），断言组选择器外部点击/Escape/重新打开全部通过，设置页「时间线报告模型」行渲染出 provider/model/effort 三列。证据目录 `D:/dsh-artifacts/rc3-lab/evidence/`（`probe-provider-report.json`、`report-ui-015.json`）。
+- **设置页三张卡片重做视觉**：全局配置组的组列表改为紧凑行（组名 + 主模型 + 窗口徽标 + 进入箭头 + 当前标记），新建组收成行内紧凑表单，能力路由改为「标题行 + 开关」在上、「provider / model / 推理强度」三列对齐在下，不再出现勾选框掉到第二行中间、推理强度整体错位的情况。顶部「时间线报告模型」卡补上与其他能力卡一致的「组覆盖」提示，说明哪些供应商默认组会覆盖它。
+- **验证（已证明的）**：`pnpm run check` 全绿——92 文件 / **1135** 测试 + pack 闸门（0.14.0 为 1108）。其中 `tests/timeline-report-shadow.spec.ts`（21 项）覆盖四级回退矩阵与 `prepareCall` 改派（effort 丢弃、maxTokens 取小、prepare 失败回退、同路由不改派、非报告透传）；该模块对真实 Cordis 上下文的集成测试在 0.15.1 补入。UI 侧 `probe-ui-015.mjs` 无头验收三张截图（`ui015-settings-cards.png`、`ui015-provider-card.png`、`ui015-switcher-open.png`）：组选择器外部点击/Escape/重新打开三条断言全过，设置页「时间线报告模型」行渲染出 provider/model/effort 三列。证据目录 `D:/dsh-artifacts/rc3-lab/evidence/`（`report-ui-015.json`）。
+- **验证（尚未证明的，如实记录）**：**报告改派的端到端 wire 捕获在本 lab 平面上拿不到。** 官方 `@deepseek-ai/dsh-timeline` 行从未在这个 profile 里加载过：把包拷进 lab profile 后，加载器仍按应用目录里的那份解析，得到 `0.3.0-rc.1`，而 lab 宿主是 `0.3.0-rc.2`，peer 精确锁版本导致该行被直接禁用（宿主 stderr：`disabling profile plugin row "timeline-experimental": Plugin @deepseek-ai/dsh-timeline@0.3.0-rc.1 is incompatible with dsh 0.3.0-rc.2`）。没有 timeline 行就没有报告流量，`probe-report-real.mjs` 三轮都是 `reportRows = 0`。闭合办法（都需要先动 lab）：把 lab 宿主降回 rc.1，或让 lab 解析到与宿主同版本的 timeline。**在此之前，报告生效的结论只到「单元 + 真实 Cordis 接缝」这一层，不要把上面的截图与计数当作线上 wire 已验收。**
 - **回滚**：删除 `installTimelineReportShadow` 的调用即回到「只有组路由能改派」；`providerGroups` 的报告三键留空即不影响任何供应商组；组选择器与卡片视觉改动集中在 `GroupSwitcher.tsx` / `ConfigGroupsCard.tsx` / `ModelSwitchSettings.module.css`。
 ## v0.14.0
 
@@ -17,7 +28,8 @@
 - **新增能力键** `timelineReportProvider` / `timelineReportModel` / `timelineReportReasoningEffort`：设置页独立卡片（部署级默认）+ 全局配置组的报告路由行。解析顺序：组内钉的对 → 卡片对 → 会话当前模型。供应商组的字段表保持冻结，未改动。
 - **已知边界（刻意保留）**：只有跑在配置组路由上的会话能被改派。没进组的会话用的是自己供应商的适配器，本插件不拥有它，拦不到——其报告继续跟随会话模型。卡片文案里写明了这一点。
 - **记录近似**：`plugin:timeline/request` 记的是**准备时**的路由（组路由），不是改投后的模型；报告正文准确，只有这条记录的路由字段是近似的。要让记录也如实，需要上游在 `summary.ts:85` 的 `prepareCall` 入参里带上 `purpose`——已记入 `docs/seam-gap.md`。
-- **验证**：`pnpm run check` 全绿——91 文件 / **1108** 测试（0.13.2 为 1093）。lab 运行时哨兵 `probe-timeline-pin.mjs`（虚拟端点 4719，零真实额度）实测：会话进组后 10 次调用在组主模型 `gpt-6.1-sol`，1 次报告请求落在钉住的 `mimo-v2.6-flash`，报告 807 字符 / maxTokens 4096 对会话 50042 字符 / 16384。证据 `D:/dsh-artifacts/rc3-lab/evidence/probe-timeline-pin.json`。回归 lab `lab-compat-030.mjs --full` 在两个宿主上各跑一轮并全绿：DSH 0.3.0-rc.1（165s）与 DSH 0.3.0-rc.2（191s，41 项断言、无失败行、宿主 stderr 为空）。证据文件 `report-compat-030.json` 现存的是较后的 rc.2 那轮（`plane = {dsh: 0.3.0-rc.2, plugin: 0.14.0}`）。
+- **验证**：`pnpm run check` 全绿——91 文件 / **1108** 测试（0.13.2 为 1093）。lab 运行时哨兵 `probe-timeline-pin.mjs`（虚拟端点 4719，零真实额度）实测：会话进组后 10 次调用在组主模型 `gpt-6.1-sol`，另有 1 次请求落在钉住的 `mimo-v2.6-flash`（807 字符 / maxTokens 4096）对会话 50042 字符 / 16384。证据 `D:/dsh-artifacts/rc3-lab/evidence/probe-timeline-pin.json`。
+  - ⚠️ **0.15.0 复核更正**：上面那句「1 次报告请求落在钉住的模型」**不成立**，那条请求是**会话命名**调用。lab profile 长期钉着 `titleProvider: apigoto / titleModel: mimo-v2.6-flash`，命名请求恰好也是 `maxTokens 4096`，而命名 prompt 会把整段会话 JSON 嵌进去，所以「按模型名计数」和「在 prompt 里找标记文本」两种判据都会把它误认成报告。加上本 lab 平面从未加载过 timeline 行（见 0.15.0 条目），当时根本不存在报告流量。0.14.0 的组路由改派因此**只由单测与源码链路证明，未经 wire 验收**。判据固化为：只认 prompt 以 `Write a Timeline report` 开头的请求，且改派目标模型必须是**其它卡都没钉的独占模型**。回归 lab `lab-compat-030.mjs --full` 在两个宿主上各跑一轮并全绿：DSH 0.3.0-rc.1（165s）与 DSH 0.3.0-rc.2（191s，41 项断言、无失败行、宿主 stderr 为空）。证据文件 `report-compat-030.json` 现存的是较后的 rc.2 那轮（`plane = {dsh: 0.3.0-rc.2, plugin: 0.14.0}`）。
 - **回滚**：删除卡片与组路由行的三个字段即可；适配器里的 `reportOr` 在拿不到路由时直接走原派发。
 ## v0.13.2
 
