@@ -141,6 +141,12 @@
   line-height: 16px;
 }
 
+/* Status hints (goal replaced, write fell back) are information, not
+   failures: the error color would read as the red flash users report. */
+.notice {
+  color: var(--dsw-alias-label-secondary);
+}
+
 .feedback:empty {
   display: none;
 }

@@ -445,7 +445,9 @@ function PlanReviewState({
           </div>
         </div>
         <div className={css.footer}>
-          <div className={css.feedback} role="status">{action.error ?? notice}</div>
+          {/* Errors keep the error tone; a status hint (goal replaced, write
+             fell back) is information and renders in the secondary label tone. */}
+          <div className={action.error === null && notice !== null ? `${css.feedback} ${css.notice}` : css.feedback} role="status">{action.error ?? notice}</div>
           {decline !== undefined && (
             <div className={css.feedbackRow}>
               <input
@@ -529,7 +531,7 @@ function PlanReviewState({
                 // Writing the document is the normal case, so it stays silent: the
                 // hint row speaks only when the goal has to carry the plan body.
                 ? null
-                : <p className={css.feedback} data-plan-goal-body-fallback>{t('plan.goalBodyFallback')}</p>}
+                : <p className={`${css.feedback} ${css.notice}`} data-plan-goal-body-fallback>{t('plan.goalBodyFallback')}</p>}
           </div>
         </div>
       </section>

@@ -254,10 +254,20 @@ describe('installTimelineReportShadow', () => {
     expect(timeline.ctx.llm).toBe(original)
   })
 
-  it('skips a timeline entry whose llm is not a usable service', () => {
-    const timeline = { options: { name: TIMELINE_PLUGIN_NAME }, ctx: { llm: { nope: true } } }
+  it('leaves an entry whose llm is not a usable service completely untouched', () => {
+    // rc.2 lesson: writing anything over an unresolved or broken slot breaks
+    // the Timeline's own resolution. No attach, no own descriptor, no crash.
+    const broken = { nope: true }
+    const timeline = { options: { name: TIMELINE_PLUGIN_NAME }, ctx: { llm: broken } }
     const { ctx } = contextWith([timeline])
     expect(installTimelineReportShadow(ctx, () => settings())).toBe(0)
+    expect(timeline.ctx.llm).toBe(broken)
+    expect(Object.getOwnPropertyDescriptor(timeline.ctx, 'llm')?.value).toBe(broken)
+
+    const early = { options: { name: TIMELINE_PLUGIN_NAME, id: 'no-service' }, ctx: {} as { llm?: unknown } }
+    const { ctx: ctx2 } = contextWith([early])
+    expect(installTimelineReportShadow(ctx2, () => settings())).toBe(0)
+    expect(Object.prototype.hasOwnProperty.call(early.ctx, 'llm')).toBe(false)
   })
 
   it('survives a loader that cannot enumerate entries', () => {

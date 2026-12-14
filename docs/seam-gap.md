@@ -54,10 +54,11 @@ Official DSH is a read-only dependency. This plugin degrades on a clean tag when
   have its report dispatch redirected **inside our own adapter**, with no disabled
   official row, no cross-plugin client import, and no dependence on the
   `sidebarRightTabs` identity that the earlier displacement design hinged on.
-- **What that still cannot do:** a session that is not in any group runs a provider
-  this plugin does not own, so its reports cannot be redirected. Registering twins for
-  every provider would put them in the official pickers, which 0.7.1 rejected; the
-  capability is therefore group-scoped by construction.
+- **What that still cannot do (superseded 2026-12-14):** a session that is not in any
+  group runs a provider this plugin does not own. 0.15.0 closed this without twin
+  registration: an own-property `llm` shadow on the official timeline entry's context
+  redirects `prepareCall` for ungrouped sessions too (see
+  `src/timeline-report-shadow.ts`).
 - **Residual fidelity gap:** the route is chosen before `purpose` is known, so
   `plugin:timeline/request` records the group route, not the redirected model. The
   summary text is unaffected; only the recorded route is approximate. A truthful
@@ -67,11 +68,38 @@ Official DSH is a read-only dependency. This plugin degrades on a clean tag when
   exposed no Timeline tab label to the DOM probe and the second boot returned an empty
   document (the port had not been released). It proved nothing either way; the
   displacement route is now moot regardless.
+- **Lab resolution trap (corrected 2026-12-15):** 0.15.1 recorded the wire capture as
+  unobtainable because the row resolved to `0.3.0-rc.1` on an `rc.2` host. That was
+  this plugin's own probe error: the script copied the row package out of
+  `DSH_INSTALL_DIR` (the desktop application directory) into the profile, and that
+  undeclared copy is what the preflight read. Listing `@deepseek-ai/dsh-timeline` in
+  the profile's `dsh.profile.bundles` — with no copy — resolves the row to the
+  host-matched `rc.2` package (`routeBundlePlugin` in `dsh-app-boot` binds bundle rows
+  to the bundle's own package ahead of profile-local and installation scopes). The
+  four-layer redirect has since been captured end to end on the rc.2 lab plane
+  (v0.15.2, virtual endpoints only).
 - **Upstream (either one makes the takeover unnecessary):** pass `purpose` (and
   `sessionId`) into `prepareCall` at `summary.ts:85`, where both are already on the
   `route` object; or add `reportProvider` / `reportModel` to the Timeline config so a
   plugin can pin the route through the settings document the way this plugin already
   does for the memory and vision plugins.
+- **Entry-context shadowing is not viable on the rc.2 host (0.15.2 runtime finding).**
+  The `llm` shadow (`src/timeline-report-shadow.ts`) defines an own property on the
+  Timeline Loader entry context. The rc.2 lab plane showed the entry context resolves
+  `llm` through Cordis' proxy machinery: `loader/entry-init` fires from the Entry
+  constructor when nothing resolves yet, and any own property written over that slot
+  (a value snapshot OR a lazy accessor) makes the Timeline's own `ctx.llm` read
+  `undefined` — every model report then fails with `Cannot read properties of
+  undefined (reading 'prepareCall')` while no-op reports (no tool activity) keep
+  working, which is how it hides. 0.15.2 restricts the shadow to contexts that
+  ALREADY resolve a live service at attach/retry time (boot + 2 s / 8 s / 30 s
+  retries) and never writes an unresolved slot: hosts where the service resolves
+  through a plain property get the redirect, hosts where it stays proxy-resolved
+  keep official behaviour for ungrouped sessions (group-route sessions are still
+  redirected inside this plugin's own twin adapter, which the shadow never gated).
+  A truthful boot line reports which case applies (`shadow armed on N entries` /
+  `shadow idle (no resolvable … llm context)`). The general fix needs the upstream
+  seam above.
 ## Goal creation from a client slot
 
 - **Needed for:** arming a reviewed Plan as the session's goal before its review is answered, so `dsh-goal-round-driver` carries the Plan after plan mode exits.

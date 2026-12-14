@@ -12,10 +12,16 @@
  * inert.
  *
  * The fix is one own property on Timeline's Loader entry context: an `llm`
- * whose `prepareCall` resolves the report route first. Own properties shadow
- * the prototype the Loader rewrites on every config change (`_patchContext`
- * calls `Object.setPrototypeOf`), so the shadow survives reloads without any
- * re-application hook, and removing it restores the untouched service.
+ * whose `prepareCall` resolves the report route first. It is installed ONLY
+ * while the entry context already resolves a live service: the rc.2 lab plane
+ * proved that occupying the slot of a context that resolves through Cordis'
+ * proxy (`loader/entry-init` fires from the Entry constructor, long before any
+ * service exists) makes the Timeline's OWN `ctx.llm` read undefined and breaks
+ * every model report (`Cannot read properties of undefined (reading
+ * 'prepareCall')`). Unresolved contexts are therefore left untouched — official
+ * behaviour, never a crash — with bounded retries covering services that
+ * resolve shortly after boot. Where the context never resolves through a plain
+ * property, the redirect needs an upstream seam (see `docs/seam-gap.md`).
  *
  * Only `prepareCall` is redirected. Timeline is the sole consumer of that
  * context's `llm`, and every call it makes there is a report, so no marker is
@@ -70,6 +76,8 @@ export type ReportRouteSkip =
 export interface TimelineReportShadowHooks {
   readonly onSkip?: (reason: ReportRouteSkip, provider: string, model: string) => void
   readonly onRedirect?: (from: string, to: string) => void
+  /** Fires on every successful attach, including the retries after boot. */
+  readonly onAttach?: (count: number) => void
 }
 
 /** Read one live settings snapshot; never throws. */
@@ -235,6 +243,15 @@ export function installTimelineReportShadow(
   const shadows = new Map<object, Shadow>()
   const attach = (entry: TimelineEntry): void => {
     if (shadows.has(entry.ctx)) return
+    // Only shadow a context whose service is ALREADY resolvable. The rc.2
+    // lab plane proved the alternative is destructive: the Entry context is
+    // created at `loader/entry-init` (no service yet), and defining an own
+    // property over Cordis' proxy-resolved slot — value or lazy accessor —
+    // made the Timeline's own `ctx.llm` read undefined, and every model
+    // report failed with `Cannot read properties of undefined (reading
+    // 'prepareCall')`. Leaving an unresolved context untouched keeps the
+    // host exactly official; an already-resolved one gets a plain wrapper
+    // that any later loader injection may legally replace.
     const real = (entry.ctx as unknown as { llm?: TimelineLlmFace }).llm
     if (real === undefined || typeof real.prepareCall !== 'function') return
     const previous = Object.getOwnPropertyDescriptor(entry.ctx, 'llm')
@@ -245,6 +262,7 @@ export function installTimelineReportShadow(
       configurable: true,
     })
     shadows.set(entry.ctx, { entry, previous })
+    hooks.onAttach?.(shadows.size)
   }
   const sweep = (): void => {
     let loader: LoaderFace | undefined
@@ -268,7 +286,14 @@ export function installTimelineReportShadow(
   ctx.on('loader/entry-init', entry => {
     if (entry.options.name === TIMELINE_PLUGIN_NAME) attach(entry as unknown as TimelineEntry)
   })
+  // Services resolve late (first provider registration), while `entry-init`
+  // fired early: retry the sweep a bounded number of times, then stop. A context
+  // still unresolved by then stays untouched — official behaviour, not a crash.
+  const RETRY_MS = [2000, 8000, 30000] as const
+  const timers = RETRY_MS.map(delay => setTimeout(sweep, delay))
+  timers.forEach(timer => timer.unref?.())
   ctx.effect(() => () => {
+    for (const timer of timers) clearTimeout(timer)
     for (const [target, shadow] of shadows) {
       try {
         if (shadow.previous === undefined) delete (target as { llm?: unknown }).llm

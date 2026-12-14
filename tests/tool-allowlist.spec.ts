@@ -33,6 +33,8 @@ const MUTATING = [
   'bcdp_navigate', 'bcdp_script', 'browser_window_open', 'generate_image',
   'bcdp_click', 'bcdp_js', 'bcdp_tab', 'browser_embedded_click', 'browser_embedded_navigate',
   'ops_batch', 'ops_edit_file', 'working_directory',
+  // 2026-12-14: official 0.3.0 tools that stay reviewed by design.
+  'session_send_message', 'document_convert', 'document_recalculate',
   'univer_new', 'univer_unit', 'univer_execute', 'univer_import', 'univer_export',
   'univer_print_pdf', 'univer_screenshot', 'univer_compile_svg', 'univer_worktree', 'univer_resources',
   'vision_screenshot',
@@ -57,8 +59,8 @@ const DELEGATION_SPAWNS = ['subagent', 'subagent_fork', 'spawn_teammate']
 
 describe('DEFAULT_READ_ONLY_TOOLS', () => {
   it('ships the calibrated catalog', () => {
-    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(231)
-    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(231)
+    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(234)
+    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(234)
   })
 
   it('never covers a mutating tool', () => {
@@ -115,6 +117,8 @@ describe('DEFAULT_READ_ONLY_TOOLS', () => {
       'meme_query', 'hotlist_scan', 'bilibili_video_info', 'bilibili_series',
       'bilibili_subtitles', 'video_help', 'video_probe',
       'video_storyboard_settings', 'studio_status', 'studio_open',
+      // Added 2026-12-14 for the 0.3.0 core additions (0.15.2 recalibration).
+      'list_host', 'cordis_inspect', 'document_render',
     ]) {
       expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(true)
     }

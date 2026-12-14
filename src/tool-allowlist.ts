@@ -200,9 +200,9 @@ export const SOURCE_BY_ID: ReadonlyMap<string, SourceCatalogEntry> = new Map(
  * one guess a reader could act on wrongly; it resolves to `unknown` instead.
  */
 const CORE_TOOLS: ReadonlySet<string> = new Set([
-  'ask_user_question', 'conversation_search', 'create_goal', 'create_skill', 'create_worktree', 'edit',
+  'ask_user_question', 'conversation_search', 'cordis_inspect', 'create_goal', 'create_skill', 'create_worktree', 'document_render', 'edit',
   'exit_plan_mode', 'get_goal', 'glob', 'grep', 'interrupt_agent', 'job_kill',
-  'job_list', 'job_output', 'list_agents', 'list_mcp_resource_templates', 'list_subagent_models',
+  'job_list', 'job_output', 'list_agents', 'list_host', 'list_mcp_resource_templates', 'list_subagent_models',
   'list_mcp_resources', 'load_workspace_dependencies', 'present', 'pwsh', 'ralph',
   'read', 'read_image', 'read_mcp_resource', 'run_code', 'schedule_create', 'schedule_delete', 'schedule_edit',
   'schedule_list', 'schedule_update', 'schedule_view', 'send_message', 'session_event_read',
@@ -436,6 +436,12 @@ export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   'browser_embedded_screenshot', 'browser_embedded_ask_human',
   // DSH core — conversation-history search, same class as `session_search`.
   'conversation_search',
+  // DSH core — host and runtime inspection; neither invokes a business method.
+  'list_host', 'cordis_inspect',
+  // DSH core — document page rendering. The source file is only read and the
+  // page images land in the session workspace, the same class as
+  // `vision_materialize` (released by user decision 2026-12-14).
+  'document_render',
   // MCP wincu = dsh-computer-use-win (inspection only; input/window tools stay reviewed).
   'mcp__wincu__windows_computer_use_accessibility_tree',
   'mcp__wincu__windows_computer_use_element_info',
@@ -603,7 +609,9 @@ export function isAllowedByList(name: string, allowlist: readonly string[]): boo
  * `working_directory` is a read when it carries no `cd` and a session-state write
  * when it does. Naming it in the allowlist would also release the directory
  * change, and the reviewer never sees the cwd a later relative path resolves
- * against — so only the read form is released here.
+ * against — so only the read form is released here. The tool was removed in
+ * dsh 0.3.0, so this entry only ever fires on a <=0.2.2 host; it is kept
+ * because this plugin still supports them.
  *
  * Fail-closed: a call whose arguments are absent or not a plain object is not
  * released. An unreadable shape must never widen what runs unreviewed.

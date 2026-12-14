@@ -1,3 +1,24 @@
+## v0.15.2
+
+- **闭合了 0.15.1 遗留的 wire 缺口：时间线报告改派首次拿到端到端请求级证据——而且不需要降级 lab 宿主。** 0.15.1 记录「端到端 wire 在本 lab 平面不可得，需降宿主或拷包」，本轮查明该结论错误：官方 timeline 行由「把它列进 profile 的 bundles」产生，lab 宿主 0.3.0-rc.2 的 CLI 自己声明了 dsh-timeline@0.3.0-rc.2，加 bundle 后该行解析到同版本、零 disabling。0.15.0/0.15.1 两次失败的真正原因是旧探针脚本从 DSH_INSTALL_DIR（桌面 app 目录）robocopy 了一份 rc.1 进 profile——那份未声明副本正是被禁用的来源。`routeBundlePlugin`（dsh-app-boot）把 bundle 行绑到 bundle 自己的包，优先于 profile 本地与 installation 作用域，这就是 bundles 路径稳的原因。
+- **四级回退逐层核验（rc.2 lab，virtual / 零真实额度）**：A 组（进组会话）端到端改派成功；B/C 组受影子在 rc.2 上挂不上的限制（见后两条），D 组正确保持主模型。逐条结果见下面的 wire 证据小节。
+- **首次拿到时间线报告改派的端到端 wire 证据（rc.2 lab，virtual / 零真实额度）。** 判据沿用 0.15.1 定下的口径：只认 prompt 以 `Write a Timeline report` 开头的请求，改派目标必须是其它卡都没钉的独占模型 `gemini-4-argon`。四场景各跑两个 60 秒报告窗口（每窗口 2 条报告）：
+  - **A 进组会话**（全局配置组钉报告模型）：**2/2 落在 `gemini-4-argon`** —— 改派成立。
+  - **B 供应商默认组** / **C 全局卡**：2/2 仍落在会话主模型。这两层都靠「未进组会话」的影子路径，而影子在 rc.2 宿主上挂不上（见下一条），属于已记录的宿主限制，不是配置失效。
+  - **D 全未配置**：2/2 保持主模型 `gpt-6.1-sol` —— 零误伤，证明未配置时不会乱改派。
+  - 证据：`D:/dsh-artifacts/rc3-lab/evidence/report-wire-0152h.json`（含四组逐条 `ts/model/maxTokens/prompt 头`）、`probe-report-0152h.jsonl`（原始请求 5000+ 行）、`probe-report-0152h.err`。
+- **顺带修掉第二个真缺陷：进组会话的组 pin 解析不出来。** 孪生适配器把报告的 provider 解析传成组的**源 provider**（`apigoto`）而不是组路由名（`ms-<groupId>`），于是存储状态层把「有 main 模型的组」判为过期状态、直接丢掉报告 pin —— 表现就是「组里钉了报告模型却毫无作用」。改为传组路由名后 A 组立即改派成功；`tests/session-route.spec.ts` 补两条回归（twin 名可解析、源 provider 必须被过期判定拒绝）。
+- **默认免审查白名单 231 → 234**（按 docs/allowlist-0.3.0-review.md 第三节执行）：新增 `list_host`（只读主机发现）、`cordis_inspect`（官方明写只读）、`document_render`（官方标 `kind: 'read'` 且并发安全，渲染只读源文档、产物落会话工作区，与 `vision_materialize` 同类；2026-12-14 用户决定放行）。`session_send_message` / `document_convert` / `document_recalculate` 保持送审；`working_directory` 条件放行保留并注明仅对 ≤0.2.2 宿主生效。桌面 profile 已保存名单与旧默认一致、不自动更新——要应用新默认请在设置卡点「恢复推荐」或手动补三条。
+- **计划卡状态提示不再是红色。** 审批卡的状态行把错误和提示都画成 `state-error` 红色：「已替换本会话原有的目标」这类正常提示也会闪红。现在错误保持红色，提示（goalReplaced / 写盘降级 / 日志定位不到时的正文回退）改用次级文字色。这是对用户报告「审批通过或去聊天中说时闪一段红字」的确定性修复之一；两条操作路径上是否存在瞬时 select 拒绝仍未在 lab 复现，若真机仍见红字，把红字原文发来即可精确定位。
+- **发布前无头 lab 验收（硬闸门，`bcdp_*` 在本会话不可用 → 回退无头 Edge + CDP，回退原因记录于此）**：
+  - 插件详情页确认实装版本 **v0.15.2**、7 个组件全部「运行中」（截图 `evidence/ui0152-settings-page.png`）；
+  - 设置面渲染：Model Switch 说明与「路由」表完整渲染（`len=17871`），含时间线报告卡（`hasReport: true`）与自动审查区（`hasAllowSection: true`）；
+  - auto 预设行为：`reviewerCalls = 0`（钉住的审查模型 `deepseek-flash` 在整个探针里一次都没被调用），`behaviorPass: true`；`skippedReadOnly` 保持 0 是预期——本组合用的是仓库默认名单（无保存覆盖），计数器只在真正跳过一次调用时才动；
+  - `noDisablingTimeline: true`：timeline 行不再被禁用（0.15.1 的「rc.1 被禁」已彻底消除）；`shadowArmed: false` 与上面记录的宿主限制一致，属**预期**结果而非失败。
+  - 证据：`D:/dsh-artifacts/rc3-lab/evidence/report-ui-0152.json`、`ui0152-settings-page.png`、`probe-ui-0152.out/.err`。
+- **文档状态同步**：`docs/allowlist-0.3.0-review.md` 标记为已执行；README 中英两版「验证层级」段改为已取得 wire 证据。
+- **验证**：`pnpm run check` 全绿——93 文件 / 1140 测试 + pack 闸门（`dsh-model-switch-0.15.2.tgz`）。
+- **回滚**：白名单回退 = revert 本提交；报告改派机制 0.15.0 起未变，本轮只补证据与文档。
 ## v0.15.1
 
 - **更正 0.15.0 / 0.14.0 的验证声明（纯文档 + 一行诊断日志）。** 0.15.0 条目里「实测 1 次报告落在钉住的 `mimo-v2.6-flash`」这句**不成立**：那条请求是**会话命名**调用，不是时间线报告。误判有两个来源，都值得固化成规矩：① lab profile 长期钉着 `titleModel: mimo-v2.6-flash`，而命名请求的 `maxTokens` 恰好也是 4096，所以「按模型名 + maxTokens 计数」无法区分两者；② 命名 prompt 会把整段会话 JSON 嵌进消息里，所以「在 prompt 里搜用例标记文本」同样会命中。正确判据只有一条：**只认 prompt 以 `Write a Timeline report` 开头的请求，且改派目标必须是其它卡都没钉的独占模型。** 0.14.0 的组路由改派同样只由单测与源码链路证明，未经 wire 验收。

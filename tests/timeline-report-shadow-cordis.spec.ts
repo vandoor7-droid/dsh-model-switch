@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { TIMELINE_PLUGIN_NAME, type TimelineLlmFace } from '../src/timeline-report-shadow.js'
+import { installTimelineReportShadow, TIMELINE_PLUGIN_NAME, type TimelineLlmFace } from '../src/timeline-report-shadow.js'
 
 /**
  * The one assumption `installTimelineReportShadow` makes about Cordis, tested
@@ -73,6 +73,52 @@ describe('timeline report shadow against the real Cordis context', () => {
     expect(previous).toBeUndefined()
     delete (entryCtx as unknown as { llm?: unknown }).llm
     expect((child as unknown as { llm: unknown }).llm).toBe(real)
+  })
+
+  it('never touches an entry whose context does not yet resolve llm', () => {
+    // The rc.2 lab race: `loader/entry-init` fires from the Entry constructor,
+    // long before any service exists on the context chain. Attaching anything
+    // there broke the Timeline's OWN llm resolution (model reports crashed with
+    // `Cannot read properties of undefined (reading 'prepareCall')`). The
+    // install must leave the context byte-identical, so a later Loader
+    // injection resolves exactly like an unshadowed host.
+    const root = new Context()
+    const entryCtx = root.extend({ [TIMELINE_PLUGIN_NAME]: {} })
+    const ctx = {
+      get: (name: string) => (name === 'loader' ? { entries: () => [{ options: { name: TIMELINE_PLUGIN_NAME }, ctx: entryCtx }] } : undefined),
+      on: () => undefined,
+      effect: (fn: () => () => void) => { fn() },
+    } as unknown as Parameters<typeof installTimelineReportShadow>[0]
+    const settings = { providerGroups: [], timelineReportProvider: 'pinned', timelineReportModel: 'report' }
+    expect(installTimelineReportShadow(ctx, () => settings as never)).toBe(0)
+    expect(Object.prototype.hasOwnProperty.call(entryCtx, 'llm')).toBe(false)
+
+    // The Loader injects the service later; the untouched context resolves it
+    // exactly as it would without this plugin.
+    const real = realLlm('real-late')
+    Object.defineProperty(root, 'llm', { value: real, configurable: true, writable: true })
+    Object.setPrototypeOf(entryCtx, root.extend({}))
+    expect((entryCtx as unknown as { llm: TimelineLlmFace }).llm).toBe(real)
+  })
+
+  it('shadows an entry whose context already resolves llm at attach time', () => {
+    const real = realLlm('real-proxy')
+    const proxyProto = new Proxy({}, { get: (t, prop) => (prop === 'llm' ? real : Reflect.get(t, prop)) })
+    const entryCtx = Object.create(proxyProto) as { llm?: TimelineLlmFace }
+    const ctx = {
+      get: (name: string) => (name === 'loader' ? { entries: () => [{ options: { name: TIMELINE_PLUGIN_NAME }, ctx: entryCtx }] } : undefined),
+      on: () => undefined,
+      effect: (fn: () => () => void) => { fn() },
+    } as unknown as Parameters<typeof installTimelineReportShadow>[0]
+    const settings = { providerGroups: [], timelineReportProvider: 'pinned', timelineReportModel: 'report' }
+    expect(installTimelineReportShadow(ctx, () => settings as never)).toBe(1)
+    const calls: unknown[] = []
+    const llm = real as unknown as { prepareCall: (config: unknown) => Promise<unknown> }
+    llm.prepareCall = async (config: unknown) => { calls.push(config); return { config, stream: () => undefined } }
+    const wrapper = entryCtx.llm
+    expect(wrapper).toBeDefined()
+    void wrapper?.prepareCall({ provider: 'apigoto', model: 'gpt-6.1-sol' })
+    expect(calls).toEqual([{ provider: 'pinned', model: 'report' }])
   })
 
   it('does not leak the shadow onto the parent context', () => {

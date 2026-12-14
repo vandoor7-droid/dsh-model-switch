@@ -388,7 +388,11 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
         // The resolver owns the whole chain (this group, then the source provider's
         // default group, then the deployment pair), so a group that pins no report
         // model still redirects to the layers below it.
-        reportRoute: sessionId => timelineReportRouteOf(liveSettings(), group.main?.provider, sessionId),
+        // The report's own call arrives on this twin route, so resolution must be
+    // told the twin name: passing the group's source provider makes the
+    // stored-state layer treat a group with a main model as stale and drop the
+    // pin entirely (rc.2 lab: reports kept following the group main model).
+    reportRoute: sessionId => timelineReportRouteOf(liveSettings(), route, sessionId),
         // The service, not the adapter: the service validates controls against the
         // pinned model's capabilities and owns the one-shot handle's own check.
         llm: llm as unknown as ReportLlmFace,

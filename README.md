@@ -132,7 +132,9 @@ objective 只带三样东西：一句「持续推进本次会话里已批准的�
 
 报告请求在官方侧被记成 `plugin:timeline/request` 事件。0.15.0 起改派统一发生在 `prepareCall`，事件记录的就是**真正派发**的那个模型，不再有「记录近似」。
 
-**本能力的验证层级（如实标注）**：四级回退的解析、`prepareCall` 改派、以及「自有属性能穿过 `Context.extend` 与 `Entry._patchContext` 的 `setPrototypeOf`」这条接缝，都由单元测试证明——其中 `tests/timeline-report-shadow-cordis.spec.ts` 跑在真实的 `@deepseek-ai/cordis` 实现上。**报告改派的端到端 wire 捕获尚未完成**：lab 平面里官方 timeline 行加载不起来（应用目录带的是 `0.3.0-rc.1`，lab 宿主是 `0.3.0-rc.2`，peer 精确锁版本使该行被禁用），没有 timeline 行就没有报告流量。宿主启动日志会打印 `model-switch: timeline report shadow armed on N entry` 或 `… shadow idle …`，用它即可在自己的机器上确认这一层是否真的挂上。
+**本能力的验证层级（如实标注）**：四级回退的解析与 `prepareCall` 改派由单元测试覆盖（`tests/timeline-report-shadow-cordis.spec.ts` 跑在真实的 `@deepseek-ai/cordis` 上）。**端到端 wire 已在 0.3.0-rc.2 lab 平面取得**（0.15.2，virtual / 零真实额度）：进组会话的报告 2/2 落在钉住的独立模型上，未配置时 2/2 保持会话模型、零误伤。
+
+**未进组会话（供应商默认组 / 全局卡）在 rc.2 宿主上仍不会被改派**，原因是接缝而非配置：Timeline 条目的 `llm` 由 Cordis 的代理机制解析，`loader/entry-init` 发生在 Entry 构造期、此时什么都解析不到；任何自有属性写到该槽位都会让 Timeline 自己的 `ctx.llm` 读成 `undefined`，导致带工具活动的报告全部以 `Cannot read properties of undefined (reading 'prepareCall')` 静默失败（0.15.0/0.15.1 即如此）。0.15.2 因此只在「该上下文此刻已能解析到活服务」时挂影子，否则完全不碰它——宿主行为回到官方，绝不打崩；进组会话由本插件自有的组路由适配器改派，不经过影子。宿主启动日志如实报告属于哪种：`model-switch: timeline report shadow armed on N entries` 或 `… shadow idle (no resolvable … llm context)`。通用拦截需要上游接缝，见 `docs/seam-gap.md`。
 ## 会话命名模型（Session naming model）
 
 DSH 会自动为新会话起名；命名的触发节奏由 profile 的官方命名行决定（首条提示后一次，或每条提示一次）。「会话命名模型」卡片选择这些命名请求使用的模型。**关闭——两个字段都留空——即官方行为：命名跟随会话自身的模型。** 打开时以目录首位模型作为可再改的固定起点。

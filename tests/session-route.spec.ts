@@ -11,6 +11,7 @@ import {
   sessionProviderOf,
   sessionSubagentRouteOf,
   subagentRouteOf,
+  timelineReportRouteOf,
   type RouteBearingSettings,
 } from '../src/session-route.js'
 
@@ -25,6 +26,21 @@ const codexGroup = {
   subagentProvider: 'grok',
   subagentModel: 'grok-fast',
   subagentReasoningEffort: 'low',
+}
+
+/**
+ * A global configuration group whose report pin must outrank its main model.
+ *
+ * Regression for the rc.2 wire run: the twin adapter handed the group's SOURCE
+ * provider to the resolver, the stored-state layer read that as a stale state
+ * (a group that pins a main model owns its sessions), and the report pin was
+ * dropped — reports silently stayed on the group's main model.
+ */
+const reportGroup = {
+  groupId: 'wire-a',
+  label: 'wire-a',
+  main: { provider: 'apigoto', model: 'mimo-v2.6-pro' },
+  routes: { timelineReportProvider: 'apigoto', timelineReportModel: 'gemini-4-argon' },
 }
 
 /** Deployment-wide flat routes plus the saved group table. */
@@ -237,6 +253,21 @@ describe('sessionSubagentRouteOf', () => {
  * any real provider names that provider's single default group. The stored
  * state only fills what the provider cannot answer.
  */
+describe('timelineReportRouteOf', () => {
+  it('resolves a group pin when the twin route names the group', () => {
+    const live = settings({ configGroups: [reportGroup], providerGroups: {} })
+    expect(timelineReportRouteOf(live, 'ms-wire-a', undefined)).toEqual({ provider: 'apigoto', model: 'gemini-4-argon' })
+  })
+
+  it('ignores a stored state that names a group with its own main model', () => {
+    // The stale-state guard: a real provider means the user moved the session by
+    // hand, so a group that pins a main model must not claim it. This is exactly
+    // why passing the SOURCE provider dropped the pin in the lab run.
+    const live = settings({ configGroups: [reportGroup], providerGroups: {}, sessionGroupState: { s1: { groupId: 'wire-a', home: undefined } } })
+    expect(timelineReportRouteOf(live, 'apigoto', 's1')).toBeUndefined()
+  })
+})
+
 describe('sessionGroupOf', () => {
   const groups = { codex: { compactProvider: 'codex', compactModel: 'fast' } }
   const configGroups = [
