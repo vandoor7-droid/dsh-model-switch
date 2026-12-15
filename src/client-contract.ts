@@ -27,6 +27,8 @@ export interface ModelSwitchSettingsView {
   timelineReportProvider?: string; timelineReportModel?: string
   /** Report reasoning effort; unset means the pinned model's own default. */
   timelineReportReasoningEffort?: string
+  /** Output budget written onto the official Timeline row; unset/0 means the plugin target. */
+  timelineReportMaxTokens?: number
   /** Raw saved per-provider groups; edited whole through the provider-groups card. */
   providerGroups?: ProviderGroupsStorage
   /**
@@ -98,6 +100,8 @@ export interface SubagentSettingsView { mode: 'follow-main' | 'fixed'; provider?
 export interface CapabilityRouteView { provider?: string; model?: string }
 /** The memory distillation route plus the reasoning effort a distillation call carries. */
 export interface MemoryRouteView { provider?: string; model?: string; reasoningEffort?: string }
+/** The report route plus the output budget this plugin writes onto the official row. */
+export interface TimelineReportView extends MemoryRouteView { maxTokens?: number }
 
 export const SUBAGENT_SETTINGS_FIELDS = Object.freeze({ mode: 'subagentMode', provider: 'subagentProvider', model: 'subagentModel', reasoningEffort: 'subagentReasoningEffort' } as const)
 
@@ -136,7 +140,7 @@ export const MEMORY_SETTINGS_FIELDS = Object.freeze({ provider: 'memoryProvider'
 /** Vision backend route handed to dsh-vision-router when it follows its own chain. */
 export const VISION_SETTINGS_FIELDS = Object.freeze({ provider: 'visionProvider', model: 'visionModel' } as const)
 /** Report route handed to the official Timeline plugin when it follows its own default. */
-export const TIMELINE_REPORT_SETTINGS_FIELDS = Object.freeze({ provider: 'timelineReportProvider', model: 'timelineReportModel', reasoningEffort: 'timelineReportReasoningEffort' } as const)
+export const TIMELINE_REPORT_SETTINGS_FIELDS = Object.freeze({ provider: 'timelineReportProvider', model: 'timelineReportModel', reasoningEffort: 'timelineReportReasoningEffort', maxTokens: 'timelineReportMaxTokens' } as const)
 
 export function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView {
   return { mode: settings.subagentMode, ...(settings.subagentProvider === undefined ? {} : { provider: settings.subagentProvider }), ...(settings.subagentModel === undefined ? {} : { model: settings.subagentModel }), ...(settings.subagentReasoningEffort === undefined ? {} : { reasoningEffort: settings.subagentReasoningEffort }) }
@@ -146,7 +150,7 @@ export function deriveCompactionSettings(settings: ModelSwitchSettingsView): Cap
 export function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.titleProvider === undefined ? {} : { provider: settings.titleProvider }), ...(settings.titleModel === undefined ? {} : { model: settings.titleModel }) } }
 export function deriveMemorySettings(settings: ModelSwitchSettingsView): MemoryRouteView { return { ...(settings.memoryProvider === undefined ? {} : { provider: settings.memoryProvider }), ...(settings.memoryModel === undefined ? {} : { model: settings.memoryModel }), ...(settings.memoryReasoningEffort === undefined ? {} : { reasoningEffort: settings.memoryReasoningEffort }) } }
 export function deriveVisionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.visionProvider === undefined ? {} : { provider: settings.visionProvider }), ...(settings.visionModel === undefined ? {} : { model: settings.visionModel }) } }
-export function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): MemoryRouteView { return { ...(settings.timelineReportProvider === undefined ? {} : { provider: settings.timelineReportProvider }), ...(settings.timelineReportModel === undefined ? {} : { model: settings.timelineReportModel }), ...(settings.timelineReportReasoningEffort === undefined ? {} : { reasoningEffort: settings.timelineReportReasoningEffort }) } }
+export function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): TimelineReportView { return { ...(settings.timelineReportProvider === undefined ? {} : { provider: settings.timelineReportProvider }), ...(settings.timelineReportModel === undefined ? {} : { model: settings.timelineReportModel }), ...(settings.timelineReportReasoningEffort === undefined ? {} : { reasoningEffort: settings.timelineReportReasoningEffort }), ...(settings.timelineReportMaxTokens === undefined ? {} : { maxTokens: settings.timelineReportMaxTokens }) } }
 /** Whether both fields of a model route form a complete pair; an incomplete pair stays off. */
 export function routePairConfigured(route: CapabilityRouteView | undefined): boolean {
   return route !== undefined && (route.provider ?? '').trim() !== '' && (route.model ?? '').trim() !== ''
@@ -178,6 +182,14 @@ export interface ReviewStatusView {
     readonly routeSkipped?: string | undefined
     readonly replays?: number | undefined
   } | undefined
+  /** Timeline report budget adapter: the value the official row actually carries. */
+  readonly timelineReport?: {
+    readonly installed: boolean
+    readonly maxTokens?: number | undefined
+    readonly wanted?: number | undefined
+    readonly routeSkipped?: string | undefined
+    readonly replays?: number | undefined
+  } | undefined
 }
 
 /**
@@ -189,7 +201,7 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
   const raw = (value as { status?: unknown }).status
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const status = raw as { held?: unknown; allowedCalls?: unknown; skippedReadOnly?: unknown; automode?: unknown; primeMemory?: unknown; visionRouter?: unknown }
+  const status = raw as { held?: unknown; allowedCalls?: unknown; skippedReadOnly?: unknown; automode?: unknown; primeMemory?: unknown; visionRouter?: unknown; timelineReport?: unknown }
   const count = (input: unknown): number => (typeof input === 'number' && Number.isFinite(input) && input >= 0 ? input : 0)
   const route = (input: unknown): string | undefined => (typeof input === 'string' && input.trim() !== '' ? input.trim() : undefined)
   const automode = status.automode !== null && typeof status.automode === 'object' && !Array.isArray(status.automode)
@@ -212,6 +224,14 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
     automode,
     primeMemory: adapterRow(status.primeMemory),
     visionRouter: adapterRow(status.visionRouter),
+    // The report-budget row carries numbers where the other adapters carry a route.
+    timelineReport: (() => {
+      const input = status.timelineReport
+      if (input === null || typeof input !== 'object' || Array.isArray(input)) return undefined
+      const row = input as { installed?: unknown; maxTokens?: unknown; wanted?: unknown; routeSkipped?: unknown; replays?: unknown }
+      const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined)
+      return { installed: row.installed === true, maxTokens: num(row.maxTokens), wanted: num(row.wanted), routeSkipped: route(row.routeSkipped), replays: count(row.replays) }
+    })(),
   }
 }
 

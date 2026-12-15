@@ -88,6 +88,15 @@ export interface ModelSwitchSettings {
   /** Report reasoning effort; unset/blank keeps the model's own default. */
   timelineReportReasoningEffort?: string
   /**
+   * Output budget written onto the official Timeline row's `reportMaxTokens`.
+   *
+   * Unset or 0 means the plugin target (8192). Timeline still clamps this to the
+   * answering model's own `defaultMaxTokens`, so a larger value can never ask a
+   * small model for more than it allows; it only stops a capable model from being
+   * cut off at the shipped 4096.
+   */
+  timelineReportMaxTokens?: number
+  /**
    * Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved.
    *
    * Only each provider's default entry is read. Entries carrying a `groupId`
@@ -151,6 +160,8 @@ export interface Config {
   timelineReportProvider: Volatile<string | undefined>
   timelineReportModel: Volatile<string | undefined>
   timelineReportReasoningEffort: Volatile<string | undefined>
+  /** Output budget for the official Timeline row; 0/undefined means the plugin target. */
+  timelineReportMaxTokens: Volatile<number | undefined>
   /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
   providerGroups: Volatile<readonly ProviderGroupEntry[]>
   /** Session → pinned group; absent means the provider's default group. Frozen with the per-provider multi-group feature. */
@@ -194,6 +205,7 @@ export const Config: z<any, Config, 'plain'> = z.object({
   timelineReportProvider: z.string().volatile(),
   timelineReportModel: z.string().volatile(),
   timelineReportReasoningEffort: z.string().volatile(),
+  timelineReportMaxTokens: z.number().step(1).min(0).max(32768).volatile(),
   providerGroups: z.array(z.object({
     provider: z.string().default(''),
     /** Group identity within the provider; '' is that provider's default group. */
@@ -283,6 +295,7 @@ export function readConfig(config: Config): ModelSwitchSettings {
   const timelineReportProvider = config.timelineReportProvider.get()
   const timelineReportModel = config.timelineReportModel.get()
   const timelineReportReasoningEffort = config.timelineReportReasoningEffort.get()
+  const timelineReportMaxTokens = config.timelineReportMaxTokens.get()
   const providerGroups = normalizeProviderGroups(config.providerGroups.get())
   const providerGroupExtras = normalizeProviderGroupExtras(config.providerGroups.get())
   const sessionGroupPins = normalizeSessionGroupPins(config.sessionGroupPins.get())
@@ -310,6 +323,7 @@ export function readConfig(config: Config): ModelSwitchSettings {
     ...(timelineReportProvider === undefined || timelineReportProvider === '' ? {} : { timelineReportProvider }),
     ...(timelineReportModel === undefined || timelineReportModel === '' ? {} : { timelineReportModel }),
     ...(timelineReportReasoningEffort === undefined || timelineReportReasoningEffort === '' ? {} : { timelineReportReasoningEffort }),
+    ...(timelineReportMaxTokens === undefined || timelineReportMaxTokens === 0 ? {} : { timelineReportMaxTokens }),
     ...(Object.keys(providerGroups).length === 0 ? {} : { providerGroups }),
     ...(Object.keys(providerGroupExtras).length === 0 ? {} : { providerGroupExtras }),
     ...(Object.keys(sessionGroupPins).length === 0 ? {} : { sessionGroupPins }),

@@ -38,6 +38,14 @@ export interface ReviewStatus {
         readonly routeSkipped?: string | undefined;
         readonly replays?: number | undefined;
     } | undefined;
+    /** Timeline report budget adapter: what the official row actually carries. */
+    readonly timelineReport?: {
+        readonly installed: boolean;
+        readonly maxTokens?: number | undefined;
+        readonly wanted?: number | undefined;
+        readonly routeSkipped?: string | undefined;
+        readonly replays?: number | undefined;
+    } | undefined;
     /** Review-timeout adapter state: the write and the runtime reload behind it. */
     readonly reviewTimeout?: {
         readonly configuredMs?: number | undefined;

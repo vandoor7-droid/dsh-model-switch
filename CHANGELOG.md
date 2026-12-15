@@ -1,3 +1,12 @@
+## v0.17.0
+
+- **修掉时间线报告红字 `Timeline summary did not finish normally`。** 官方时间线每次报告的输出预算是官方时间线行自己的 `reportMaxTokens`，缺省 **4096**；思考型模型的思考也计入这份预算，于是报告半截结束、官方判「没正常结束」，面板就显示这行红字。新增行 `model-switch-timeline-report-config`：经已发布的 `configEditor.edit` 接缝把该值写到 **8192**（或用户设定值），官方仍按实际模型输出上限再钳一次，所以填大不会让小模型超限；写入上限取 16384，避免把截断换成 `maxResponseBytes` 超限。
+- **刻意不写 `reportReasoningEffort`。** 官方在回答模型不支持该档位时**直接抛错**（`does not support reasoning effort`），而本插件无法改派所有会话（见 `docs/seam-gap.md`），写死全局档位会打断仍在自身模型上跑的报告。推理强度保持为「改派时按目标模型能力施加」的 `prepareCall` 级控制。
+- **设置卡新增「报告输出上限」**（4096 / 8192 / 12288 / 16384，默认自动取 8192），副标题显示官方行当前实际值；推理强度按该模型是否发布档位门控，无档位时禁用而不是给空列表。
+- **lab 决定性复现（virtual / 零真实额度）**：官方报告模型返回 `finish_reason: length` 时逐字复现该红字（A 会话 7 请求 / 4 报告 / 3 失败）；报告请求实测带 `maxTokens=8192` 并落在钉住模型（`gemini-4-argon`）；同一模型改用 `stop` 后 3 份报告零失败。证据 `D:/dsh-artifacts/rc3-lab/evidence/timeline-budget-0170.json`。
+- **探针新增 `finish` 覆盖**（`--map` 内 `finish: 'length'`），可离线复现「按输出上限截断」这一类失败；另修一条 TDZ 缺陷（`replyFinish` 曾声明在记录之后）。
+- **验证**：`pnpm run check` 全绿——95 文件 / **1170** 测试 + pack 闸门（0.16.1 为 94/1155）。新增 `tests/timeline-report-config.spec.ts` 15 项、报告卡 UI 断言 2 项。
+- **回滚**：删除 patch 行 `model-switch-timeline-report-config` 即恢复官方 4096 预算；代码可 `git revert` 本次提交。
 ## v0.16.1
 
 - **重新发布同一份修复，让 npm 产物与源码严格一致。** 0.16.0 的首次发布是在一次 API 补推上触发的：那次推送用 `git diff -M` 取变更，把 `lib/compaction-Cosjcjwl.js → lib/compaction-IZqV6p84.js` 当成纯新增，远端树上因此**残留了旧的构建产物**（npm 上的 0.16.0 因此多带一个没有任何模块引用的孤儿 chunk；`lib/compaction.js` 只 import 新 chunk，行为不受影响）。修正树后的第二次发布被 npm 以「同版本不可重复发布」拒绝（发布闸门本身全绿：tag 校验、依赖安装、build+test+pack 闸门、OIDC 授权确认都通过，只有 publish 这一步失败）。

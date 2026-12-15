@@ -73,6 +73,11 @@ if (toolName !== '') {
  * Per-model overrides so one probe can serve several measured paths at once:
  * `--map '{"probe-review":{"preset":"classifier-allow"},"probe-plan":{"tool":"exit_plan_mode","args":{"plan":"## 虚拟计划"}}}'`.
  * A model without an entry keeps the process-wide `--preset` / `--tool` reply.
+ *
+ * An entry may also set `finish`, the terminal `finish_reason` the stream reports:
+ * `{"probe-short":{"preset":"ok","finish":"length"}}` makes that model answer and
+ * then claim it hit the output cap, which is how a truncated report is reproduced
+ * without a real provider. `stop` (the default) is a complete answer.
  */
 const mapRaw = flag('map', '')
 let modelMap = null
@@ -171,7 +176,12 @@ const server = createServer(async (request, response) => {
     const replyAnswer = pinned?.answer !== undefined
       ? String(pinned.answer)
       : (pinned?.preset !== undefined ? PRESETS[pinned.preset] : answer)
-    record({ path: url.pathname, model, stream, tool: replyTool, preset: replyPreset, authPresent: request.headers.authorization !== undefined, port, bodyChars: body.length, ...(maxTokens === undefined ? {} : { maxTokens }), ...(captureLast ? { lastMessage } : {}) })
+    // `finish` reproduces a provider that stopped at its output cap: the reply is
+    // complete text, but the terminal reason says the budget ran out. Official
+    // callers map that to a truncation error, so a sentinel can prove the error
+    // path without a real model. Declared before the log line that records it.
+    const replyFinish = pinned?.finish !== undefined ? String(pinned.finish) : 'stop'
+    record({ path: url.pathname, model, stream, tool: replyTool, preset: replyPreset, finish: replyFinish, authPresent: request.headers.authorization !== undefined, port, bodyChars: body.length, ...(maxTokens === undefined ? {} : { maxTokens }), ...(captureLast ? { lastMessage } : {}) })
     // `--hang <ms>` opens nothing for that long: a provider profile with a short
     // `streamIdleTimeoutMs` must abort here, which is how the review-timeout write
     // is verified end to end. A map entry may override it per model, so the main
@@ -189,7 +199,7 @@ const server = createServer(async (request, response) => {
       }
       const chunk = { id: 'probe', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant', content: replyAnswer }, finish_reason: null }] }
       response.write(`data: ${JSON.stringify(chunk)}\n\n`)
-      response.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] })}\n\n`)
+      response.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: replyFinish }] })}\n\n`)
       response.end('data: [DONE]\n\n')
       return
     }
@@ -201,7 +211,7 @@ const server = createServer(async (request, response) => {
       model: model === '' ? 'probe-model' : model,
       choices: [{ index: 0, message: replyTool === ''
         ? { role: 'assistant', content: replyAnswer }
-        : { role: 'assistant', content: null, tool_calls: [{ id: 'call_probe', type: 'function', function: { name: replyTool, arguments: replyArgs } }] }, finish_reason: replyTool === '' ? 'stop' : 'tool_calls' }],
+        : { role: 'assistant', content: null, tool_calls: [{ id: 'call_probe', type: 'function', function: { name: replyTool, arguments: replyArgs } }] }, finish_reason: replyTool === '' ? replyFinish : 'tool_calls' }],
       usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
     }))
     return

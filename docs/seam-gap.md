@@ -169,6 +169,20 @@ Official DSH is a read-only dependency. This plugin degrades on a clean tag when
 - **Handling (0.4.27+):** the Host bridges the nested row at startup instead of shipping copies of the presets: it finds each `@deepseek-ai/dsh-agent-preset` declaring row in the loader, walks the nested entry lists, disables the nested `compaction-basic`, and inserts `model-switch-compaction` after it. An entry that has not started yet gets its raw config replaced; a started entry is reloaded through the public loader `entry.update`; a failure is logged once and the official preset stays mounted. Every other row — including a deployment's own Web-editor preset save — is preserved, and a DSH release that edits its presets needs no re-sync (the 0.4.26 static copies broke every 0.2.1 turn exactly because they pinned 0.2.0 preset content, including the removed `{{cwd}}` persona variable). `minimal` has no compaction group and needs nothing.
 - **Upstream:** let patches address rows inside `config.plugins` (index preset lists like group entry-lists), or expose a preset-definition transform hook on `agentPresets.register`, or let `compaction-basic` read a summarization route from a shared settings seam instead of row config. Until one of those ships, the runtime bridge above is the supported path.
 
+## Timeline report output budget is a row config, not a per-request control
+
+- **Needed for:** a Timeline interval report that a reasoning model can actually finish.
+- **Where used:** row `model-switch-timeline-report-config` (`src/timeline-report-config.ts`).
+- **What's missing:** `reportMaxTokens` is a non-volatile row setting (official default **4096**, schema max 32768), and the official caller clamps every report to it:
+
+  ```ts
+  maxTokens: Math.min(model.defaultMaxTokens ?? settings.reportMaxTokens, settings.reportMaxTokens)
+  ```
+
+  Nothing in the request path can raise it — a report that needs more is cut off, the stream ends with `length`, and `summarizeReport` throws the generic `Timeline summary did not finish normally`. On a reasoning model that 4096 is spent on thinking alone, so the red line appears on every report while the plugin looks broken.
+- **Handling (0.17.0+):** the row writes the budget through the released `configEditor.edit` seam, the same boundary `vision-router-compat` crosses. Timeline's own schema validates it, the profile patch is updated, and only that entry reloads. The value is the plugin target (8192) or the user's `timelineReportMaxTokens`, clamped to the write ceiling 16384 — above that, `maxResponseBytes` (default 65,536, and reasoning deltas count toward it) would turn a truncation into an exceeded-size failure instead. The row's `disabled` state is never touched, so the sidebar panel stays.
+- **Not written on purpose:** `reportReasoningEffort`. Timeline throws `does not support reasoning effort` when the effort is absent from the model that actually answers, and this plugin cannot redirect every session's report (next section), so a deployment-wide effort would break the reports still running on their own model. The effort stays a per-redirect control applied inside `prepareCall`, where the model is known.
+- **Upstream:** a volatile `reportMaxTokens` (or a per-request output budget on the report envelope) would let the value follow settings without a row reload.
 ## Per-session compaction summarizer route
 
 - **Needed for:** deriving the summarization model per session (provider group → flat compaction card → official row `modelPolicies` / conversation target) while keeping the durable `compaction/summary` record truthful.

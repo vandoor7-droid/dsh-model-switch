@@ -10,6 +10,7 @@ import { subagentDiscoveryHintStatus } from './subagent-runtime.js'
 import { reviewTimeoutStatus } from './review-timeout.js'
 import { primeMemoryCompatStatus } from './prime-memory-compat.js'
 import { visionRouterCompatStatus } from './vision-router-compat.js'
+import { timelineReportConfigStatus } from './timeline-report-config.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import { answerSwitchGroup, releaseStoredGroup, type GroupApplyResult, type GroupReleaseResult } from './session-group-apply.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
@@ -46,6 +47,14 @@ export interface ReviewStatus {
   readonly visionRouter?: {
     readonly installed: boolean
     readonly route?: string | undefined
+    readonly routeSkipped?: string | undefined
+    readonly replays?: number | undefined
+  } | undefined
+  /** Timeline report budget adapter: what the official row actually carries. */
+  readonly timelineReport?: {
+    readonly installed: boolean
+    readonly maxTokens?: number | undefined
+    readonly wanted?: number | undefined
     readonly routeSkipped?: string | undefined
     readonly replays?: number | undefined
   } | undefined
@@ -236,6 +245,13 @@ export function installCapabilitiesRpc(
           route: visionRouterCompatStatus.route,
           routeSkipped: visionRouterCompatStatus.routeSkipped,
           replays: visionRouterCompatStatus.replays,
+        },
+        timelineReport: {
+          installed: timelineReportConfigStatus.installed,
+          maxTokens: timelineReportConfigStatus.maxTokens,
+          wanted: timelineReportConfigStatus.wanted,
+          routeSkipped: timelineReportConfigStatus.skipped,
+          replays: timelineReportConfigStatus.replays,
         },
         reviewTimeout: {
           configuredMs: reviewTimeoutStatus.configuredMs,

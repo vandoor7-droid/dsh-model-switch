@@ -90,6 +90,15 @@
     - id: model-switch-vision-router-compat
       name: 'dsh-model-switch/vision-router-compat'
 
+    # Raise the official Timeline row's own report output budget through the released
+    # ConfigEditor seam. Timeline clamps it to the answering model's
+    # defaultMaxTokens, so this only stops a capable model from being cut off at the
+    # shipped 4096 (which surfaces as `Timeline summary did not finish normally`).
+    # No-op when the optional timeline bundle is not installed; the row's disabled
+    # state is never touched, so the sidebar panel stays.
+    - id: model-switch-timeline-report-config
+      name: 'dsh-model-switch/timeline-report-config'
+
     # 2026-11-19 冻结：审查超时适配行已移除，本插件不再写 reviewer provider 的
     # streamIdleTimeoutMs。源码保留一个版本（src/review-timeout.ts 标注
     # deprecated），下个大版本删除。

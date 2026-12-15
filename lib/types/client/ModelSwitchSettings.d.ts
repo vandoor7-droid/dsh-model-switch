@@ -1,7 +1,7 @@
 import { type ReactNode } from 'react';
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client';
 import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
-import { type CapabilityRouteView, type MemoryRouteView, type ModelSwitchSettingsView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js';
+import { type CapabilityRouteView, type MemoryRouteView, type ModelSwitchSettingsView, type TimelineReportView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js';
 import { type ProviderGroupConfig } from '../provider-group.js';
 import { type ConfigGroup } from '../config-group.js';
 import type { RuntimeCapabilities } from '../runtime-capabilities.js';
@@ -17,7 +17,7 @@ export interface ModelSwitchSettingsFace {
         titleSettings: ConfigViewForm<CapabilityRouteView>;
         memorySettings: ConfigViewForm<MemoryRouteView>;
         visionSettings: ConfigViewForm<CapabilityRouteView>;
-        timelineReportSettings: ConfigViewForm<MemoryRouteView>;
+        timelineReportSettings: ConfigViewForm<TimelineReportView>;
         switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'>;
     };
     capabilities: RuntimeCapabilities;
@@ -29,8 +29,8 @@ export interface ModelSwitchSettingsFace {
     saveCapability: (route: 'autoReview' | 'compaction' | 'title' | 'memory' | 'vision' | 'timelineReport', ops: readonly ConfigViewOp<CapabilityRouteView>[]) => Promise<void>;
     /** The memory row save; its ops carry the reasoning-effort field alongside the pair. */
     saveMemory: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>;
-    /** The Timeline report row save; its ops carry the reasoning-effort field alongside the pair. */
-    saveTimelineReport: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>;
+    /** The Timeline report row save; its ops carry the reasoning-effort field and the output budget alongside the pair. */
+    saveTimelineReport: (ops: readonly ConfigViewOp<TimelineReportView>[]) => Promise<void>;
     /** Persist the read-only skip switch and its allowlist as one atomic write. */
     saveReviewAllowlist: (value: {
         enabled: boolean;

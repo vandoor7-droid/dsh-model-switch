@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-switch",
-  "version": "0.16.1",
+  "version": "0.17.0",
   "description": "Explicit model routing plus composer/Plan picker for DeepSeek Harness",
   "repository": {
     "type": "git",
@@ -69,6 +69,10 @@
     "./vision-router-compat": {
       "types": "./lib/types/vision-router-compat.d.ts",
       "default": "./lib/vision-router-compat.js"
+    },
+    "./timeline-report-config": {
+      "types": "./lib/types/timeline-report-config.d.ts",
+      "default": "./lib/timeline-report-config.js"
     },
     "./review-timeout": {
       "types": "./lib/types/review-timeout.d.ts",

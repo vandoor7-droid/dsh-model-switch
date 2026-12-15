@@ -32,6 +32,8 @@ export interface ModelSwitchSettingsView {
     timelineReportModel?: string;
     /** Report reasoning effort; unset means the pinned model's own default. */
     timelineReportReasoningEffort?: string;
+    /** Output budget written onto the official Timeline row; unset/0 means the plugin target. */
+    timelineReportMaxTokens?: number;
     /** Raw saved per-provider groups; edited whole through the provider-groups card. */
     providerGroups?: ProviderGroupsStorage;
     /**
@@ -100,6 +102,10 @@ export interface MemoryRouteView {
     model?: string;
     reasoningEffort?: string;
 }
+/** The report route plus the output budget this plugin writes onto the official row. */
+export interface TimelineReportView extends MemoryRouteView {
+    maxTokens?: number;
+}
 export declare const SUBAGENT_SETTINGS_FIELDS: Readonly<{
     readonly mode: "subagentMode";
     readonly provider: "subagentProvider";
@@ -158,6 +164,7 @@ export declare const TIMELINE_REPORT_SETTINGS_FIELDS: Readonly<{
     readonly provider: "timelineReportProvider";
     readonly model: "timelineReportModel";
     readonly reasoningEffort: "timelineReportReasoningEffort";
+    readonly maxTokens: "timelineReportMaxTokens";
 }>;
 export declare function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView;
 export declare function deriveAutoReviewSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
@@ -165,7 +172,7 @@ export declare function deriveCompactionSettings(settings: ModelSwitchSettingsVi
 export declare function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveMemorySettings(settings: ModelSwitchSettingsView): MemoryRouteView;
 export declare function deriveVisionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
-export declare function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): MemoryRouteView;
+export declare function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): TimelineReportView;
 /** Whether both fields of a model route form a complete pair; an incomplete pair stays off. */
 export declare function routePairConfigured(route: CapabilityRouteView | undefined): boolean;
 /** Live reviewer counters shown beside the allowlist editor. */
@@ -191,6 +198,14 @@ export interface ReviewStatusView {
     readonly visionRouter?: {
         readonly installed: boolean;
         readonly route?: string | undefined;
+        readonly routeSkipped?: string | undefined;
+        readonly replays?: number | undefined;
+    } | undefined;
+    /** Timeline report budget adapter: the value the official row actually carries. */
+    readonly timelineReport?: {
+        readonly installed: boolean;
+        readonly maxTokens?: number | undefined;
+        readonly wanted?: number | undefined;
         readonly routeSkipped?: string | undefined;
         readonly replays?: number | undefined;
     } | undefined;

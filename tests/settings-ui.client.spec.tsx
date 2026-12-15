@@ -67,7 +67,7 @@ function face(options?: {
   title?: { provider?: string; model?: string }
   memory?: { provider?: string; model?: string; reasoningEffort?: string }
   vision?: { provider?: string; model?: string }
-  timelineReport?: { provider?: string; model?: string; reasoningEffort?: string }
+  timelineReport?: { provider?: string; model?: string; reasoningEffort?: string; maxTokens?: number }
   saveSubagent?: ReturnType<typeof vi.fn>
   saveCapability?: ReturnType<typeof vi.fn>
   saveProviderGroup?: ReturnType<typeof vi.fn>
@@ -288,6 +288,29 @@ describe('Model Switch settings menu', () => {
     const header = headerOf(container, 'timelineReport')
     await act(async () => { header?.click() })
     expect(container.innerHTML).toContain('timelineReportRouteHelp')
+    // The output budget is a card field: the shipped 4096 is the failure this
+    // release fixes, so the control and its explanation are always offered.
+    expect(container.innerHTML).toContain('timelineReportBudget')
+    expect(container.innerHTML).toContain('timelineReportBudgetHelp')
+    expect(zh.timelineReportBudgetHelp).toContain('4096')
+  })
+
+  it('names the budget the official Timeline row currently carries', async () => {
+    const { container } = await mountSettings({
+      timelineReport: { provider: 'codex', model: 'gpt-report' },
+      scanTools: async () => ({ rows: [], status: { held: false, allowedCalls: 0, skippedReadOnly: 0, timelineReport: { installed: true, maxTokens: 8192 } } }),
+    })
+    const allowlistHeader = headerOf(container, 'reviewAllowlist')
+    await act(async () => { allowlistHeader?.click() })
+    const scan = buttonByText(container, 'reviewAllowlistScan')
+    await act(async () => {
+      scan?.click()
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    const header = headerOf(container, 'timelineReport')
+    await act(async () => { header?.click() })
+    expect(container.innerHTML).toContain('timelineReportBudgetArmed')
+    expect(container.innerHTML).toContain('8192')
   })
 
   it('shows the memory adapter status line after a tool scan', async () => {

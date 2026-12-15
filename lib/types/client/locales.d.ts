@@ -57,6 +57,10 @@ export declare const zh: {
     readonly timelineReportFollow: "跟随会话当前模型";
     readonly timelineReportHelp: "官方时间线的间隔报告由后台另发一次模型调用生成，默认用会话当前模型。这里是全局默认档，单个配置组可以各自另钉。报告仍会消耗额度，只是换成更便宜的模型。";
     readonly timelineReportRouteHelp: "生效顺序：会话所在的全局配置组 > 该供应商的默认组 > 这里的全局档 > 会话当前模型。没进组的会话也会先查它所属供应商的默认组，所以只要「按供应商默认组」里钉了报告模型，未进组会话同样会被改派。";
+    readonly timelineReportBudget: "报告输出上限";
+    readonly timelineReportBudgetHelp: "官方时间线报告每次最多能写多少 token（官方默认 4096）。思考型模型的思考也计入这份预算，太小会写成半截并被判「没有正常结束」。插件会把这个值写进官方时间线行；官方仍会按实际模型的输出上限再钳一次，所以填大不会让小模型超限。";
+    readonly timelineReportBudgetArmed: "官方时间线行当前为 {tokens} tokens。";
+    readonly timelineReportBudgetIdle: "尚未写入官方时间线行（{reason}）；报告仍用官方默认预算。";
     readonly vision: "识图模型";
     readonly visionFollow: "跟随 Vision Router 默认";
     readonly visionHelp: "为 dsh-vision-router 的识图后端链指定首选路由；两个字段都留空时该插件使用自己的后端链。配置后作为链首行写入（其余行保留为降级后备），经官方 ConfigEditor 热生效、无需重启。应选择支持图片输入的模型。";

@@ -71,6 +71,15 @@ export interface ModelSwitchSettings {
     /** Report reasoning effort; unset/blank keeps the model's own default. */
     timelineReportReasoningEffort?: string;
     /**
+     * Output budget written onto the official Timeline row's `reportMaxTokens`.
+     *
+     * Unset or 0 means the plugin target (8192). Timeline still clamps this to the
+     * answering model's own `defaultMaxTokens`, so a larger value can never ask a
+     * small model for more than it allows; it only stops a capable model from being
+     * cut off at the shipped 4096.
+     */
+    timelineReportMaxTokens?: number;
+    /**
      * Per-provider compaction/subagent/review presets, keyed by provider id; absent when no group is saved.
      *
      * Only each provider's default entry is read. Entries carrying a `groupId`
@@ -133,6 +142,8 @@ export interface Config {
     timelineReportProvider: Volatile<string | undefined>;
     timelineReportModel: Volatile<string | undefined>;
     timelineReportReasoningEffort: Volatile<string | undefined>;
+    /** Output budget for the official Timeline row; 0/undefined means the plugin target. */
+    timelineReportMaxTokens: Volatile<number | undefined>;
     /** Saved per-provider capability groups as one entry per provider; entry route fields are '' when the capability stays at its default. Extra groups ride the same list under a non-blank groupId. */
     providerGroups: Volatile<readonly ProviderGroupEntry[]>;
     /** Session → pinned group; absent means the provider's default group. Frozen with the per-provider multi-group feature. */

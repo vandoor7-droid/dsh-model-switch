@@ -160,8 +160,18 @@
 
 .formGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  /* 190px keeps a translated label like "推理强度" on one line beside its select;
+     160px squeezed it and the control dropped below the label. */
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 12px;
+}
+
+/* One adapter's state under a capability card: quieter than a hint, no bullet. */
+.statusLine {
+  margin: 2px 0 0;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .field {
