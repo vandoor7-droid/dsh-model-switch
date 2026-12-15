@@ -7,7 +7,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveCompactionThresholdSettings, deriveMemorySettings, deriveSubagentSettings, deriveTimelineReportSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, COMPACTION_THRESHOLD_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TIMELINE_REPORT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
 import type { ProviderGroupConfig } from '../provider-group.js'
-import { normalizeConfigGroups, normalizeSessionGroupState, type ConfigGroup } from '../config-group.js'
+import { configGroupOf, normalizeConfigGroups, normalizeSessionGroupState, type ConfigGroup } from '../config-group.js'
 import { isTwinRoute } from '../twin-route.js'
 import { configGroupSwitchView } from '../config-group-view.js'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -232,6 +232,16 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       // the next cold start does not put the Session back into the group.
       releaseStale: (sessionId: string, provider: string) => {
         if (provider === '' || isTwinRoute(provider)) return
+        // A stored group that pins NO main model leaves the session on its ordinary
+        // provider by design (entering it only swaps capability routes). A fresh
+        // model pick there is therefore not the user leaving the group: only a
+        // group with a main model owns a hidden route a pick could have left.
+        const snapshot = owned.getSnapshot().value
+        const stored = normalizeSessionGroupState(snapshot?.sessionGroupState)[sessionId]
+        if (stored !== undefined && stored.groupId !== '') {
+          const storedGroup = configGroupOf(normalizeConfigGroups(snapshot?.configGroups), stored.groupId)
+          if (storedGroup !== undefined && storedGroup.main === undefined) return
+        }
         if (switching.has(sessionId) || releasing.has(sessionId)) return
         releasing.add(sessionId)
         const done = (): void => { releasing.delete(sessionId) }

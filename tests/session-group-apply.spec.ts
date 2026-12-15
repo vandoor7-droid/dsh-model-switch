@@ -236,6 +236,40 @@ describe('releaseStoredGroup', () => {
     expect(applyAgentGroup(h.ctx, stored, h.runtime, agent)).toEqual({ status: 'unchanged' })
   })
 
+  it('keeps a group that pins no main model, because an ordinary provider is its normal state', async () => {
+    const update = vi.fn(async () => undefined)
+    const h = host({ settingsForm: { update } })
+    const stored = {
+      configGroups: [DEEP, ROUTES_ONLY],
+      sessionGroupState: {
+        'session-1': { groupId: 'routes', home: { provider: 'magpie', model: 'group/free-1m' } },
+      },
+    } as ModelSwitchSettings
+    // A fresh pick on an ordinary provider is what the client sends when a remount
+    // sees a pending model selection. This group never moved the provider onto a
+    // hidden route, so dropping the state would silently revert the session.
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-1' })).toEqual({ status: 'kept' })
+    expect(update).not.toHaveBeenCalled()
+    expect(stored.sessionGroupState['session-1']?.groupId).toBe('routes')
+  })
+
+  it('still releases a group that pins a main model beside an unpinned one', async () => {
+    const update = vi.fn(async () => undefined)
+    const h = host({ settingsForm: { update } })
+    const stored = {
+      configGroups: [DEEP, ROUTES_ONLY],
+      sessionGroupState: {
+        'session-1': { groupId: 'deep' },
+        'session-2': { groupId: 'routes' },
+      },
+    } as ModelSwitchSettings
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-1' })).toEqual({ status: 'released' })
+    expect(update).toHaveBeenCalledWith('model-switch', {
+      sessionGroupState: [{ session: 'session-2', groupId: 'routes', homeProvider: '', homeModel: '', homeReasoningEffort: '' }],
+    })
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-2' })).toEqual({ status: 'kept' })
+    expect(update).toHaveBeenCalledTimes(1)
+  })
   it('reports what it could not do', async () => {
     const h = host()
     expect(await releaseStoredGroup(h.ctx, settings({ groupId: 'deep' }), {})).toEqual({ status: 'unavailable', reason: 'no-session' })

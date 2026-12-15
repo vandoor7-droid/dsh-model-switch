@@ -139,6 +139,39 @@ describe('ConfigGroupsCard', () => {
     expect(card.text()).toContain('configGroupsEmpty')
   })
 
+  it('keeps the id hint inside the create panel and closes it on cancel', async () => {
+    const card = await mount()
+    expect(card.text()).not.toContain('providerGroupIdHint')
+    await card.click('configGroupsNew')
+    expect(card.text()).toContain('providerGroupIdHint')
+    expect(card.text()).toContain('configGroupsCreate')
+    expect(card.text()).toContain('cancel')
+    await card.type('deep', 'wide')
+    await card.click('cancel')
+    expect(card.text()).not.toContain('providerGroupIdHint')
+    expect(card.text()).not.toContain('configGroupsCreate')
+    expect(card.text()).toContain('configGroupsNew')
+    await card.click('configGroupsNew')
+    expect(card.container.querySelector<HTMLInputElement>('input[placeholder="deep"]')?.value).toBe('')
+  })
+
+  it('offers the add entry in the empty state too', async () => {
+    const card = await mount([])
+    expect(card.text()).toContain('configGroupsEmpty')
+    expect(card.button('configGroupsNew')).toBeDefined()
+  })
+
+  it('renders the add entry after the stored rows, inside the same list', async () => {
+    const card = await mount()
+    const add = card.container.querySelector<HTMLButtonElement>('button[data-action="new-group"]')
+    expect(add).not.toBeNull()
+    // The add entry is the last button of the group list, not a stray control below it.
+    expect(add?.parentElement?.textContent).toContain('Deep')
+    expect(add?.parentElement?.querySelectorAll('button')).toHaveLength(2)
+    const text = card.text()
+    expect(text.indexOf('Deep')).toBeLessThan(text.indexOf('configGroupsNew'))
+  })
+
   it('refuses a reserved group id before anything is staged', async () => {
     const card = await mount()
     await card.click('configGroupsNew')

@@ -611,6 +611,14 @@ it('shows the plugin target, not a literal 0, when the stored budget is 0', () =
     expect(zh.compactionThresholdHelp).toContain('65536')
   })
 
+  it('keeps raw code operators out of the user-facing copy', () => {
+    for (const value of Object.values(zh)) { expect(value).not.toContain('??') }
+    for (const value of Object.values(en)) { expect(value).not.toContain('??') }
+    // The threshold help explains the blank-budget rule in words, not in syntax.
+    expect(zh.compactionThresholdHelp).toContain('16384')
+    expect(en.compactionThresholdHelp).toContain('16384')
+  })
+
   it('shows the Session title card collapsed and following the session model by default', () => {
     const markup = renderSettings()
     expect(markup).toContain('>sessionTitle<')

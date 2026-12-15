@@ -272,6 +272,8 @@ export type GroupReleaseStatus =
   | 'released'
   /** The session had no stored group to remove. */
   | 'absent'
+  /** The stored group pins no main model: an ordinary provider is its normal state, so nothing was written. */
+  | 'kept'
   /** The state could not be read or written; `reason` says what. */
   | 'unavailable'
 
@@ -311,6 +313,14 @@ export async function releaseStoredGroup(
   if (sessionId === '') return { status: 'unavailable', reason: 'no-session' }
   const stored = settings?.sessionGroupState?.[sessionId]
   if (stored === undefined || stored.groupId === '') return { status: 'absent' }
+  // A group that pins no main model never moves the session onto a hidden route:
+  // entering it only swaps capability routes, so the provider stays the ordinary
+  // one the model seat can resolve. A fresh model pick on that provider is not the
+  // user leaving the group, and dropping the state would silently send the
+  // session back to the default group. The `session/event` guard above already
+  // knows this rule; the release path has to honour it too.
+  const group = configGroupOf(settings?.configGroups, stored.groupId)
+  if (group !== undefined && group.main === undefined) return { status: 'kept' }
   const entries: SessionGroupStateEntry[] = Object.entries(settings?.sessionGroupState ?? {}).map(([session, row]) => ({
     session,
     groupId: row.groupId,

@@ -83,6 +83,8 @@ export type GroupReleaseStatus =
 'released'
 /** The session had no stored group to remove. */
  | 'absent'
+/** The stored group pins no main model: an ordinary provider is its normal state, so nothing was written. */
+ | 'kept'
 /** The state could not be read or written; `reason` says what. */
  | 'unavailable';
 /** One release attempt's outcome. */

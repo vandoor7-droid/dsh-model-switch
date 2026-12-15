@@ -241,6 +241,14 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
     open(group, true)
   }
 
+  /** Close the create panel and clear what was typed; any open group draft stays. */
+  const cancelCreate = (): void => {
+    setCreating(false)
+    setIdError(undefined)
+    setNewId('')
+    setNewLabel('')
+  }
+
 
   const commit = (): void => {
     if (draft === undefined) return
@@ -334,24 +342,34 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
               <svg className={css.groupRowGo} width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="m5 3 4 4-4 4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
           ))}
+          {creating ? (
+            <div className={css.createPanel}>
+              <div className={css.formGrid}>
+                <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsId')}</span>
+                  <input className={cx(css.input, css.textInput)} value={newId} maxLength={32} placeholder="deep" onChange={event => { setNewId(event.target.value); setIdError(undefined) }} /></label>
+                <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
+                  <input className={cx(css.input, css.textInput)} value={newLabel} placeholder={newId} onChange={event => { setNewLabel(event.target.value) }} /></label>
+              </div>
+              {idError === undefined ? null : <p className={cx(css.hint, css.message)}>{t(rejectionKey(idError))}</p>}
+              <p className={css.hint}>{t('providerGroupIdHint')}</p>
+              <div className={css.createActions}>
+                <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={cancelCreate}>{t('cancel')}</button>
+                <button type="button" className={cx(css.button, css.primaryButton)} disabled={controlsDisabled} onClick={startCreate}>{t('configGroupsCreate')}</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className={css.groupAddRow} data-action="new-group" disabled={controlsDisabled} onClick={() => { setCreating(true); setIdError(undefined) }}>
+              <svg className={css.groupAddIcon} width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M7 2.5v9M2.5 7h9" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>
+              <span>{t('configGroupsNew')}</span>
+            </button>
+          )}
         </div>
-        {creating ? <div className={css.createRow}>
-          <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsId')}</span>
-            <input className={css.textInput} value={newId} maxLength={32} placeholder="deep" onChange={event => { setNewId(event.target.value); setIdError(undefined) }} /></label>
-          <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
-            <input className={css.textInput} value={newLabel} placeholder={newId} onChange={event => { setNewLabel(event.target.value) }} /></label>
-          <div className={css.createAction}>
-            <button type="button" className={cx(css.button, css.primaryButton)} disabled={controlsDisabled} onClick={startCreate}>{t('configGroupsCreate')}</button>
-          </div>
-        </div> : <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={() => { setCreating(true); setIdError(undefined) }}>{t('configGroupsNew')}</button>}
-        <p className={css.hint}>{t('providerGroupIdHint')}</p>
-        {idError === undefined ? null : <p className={cx(css.hint, css.message)}>{t(rejectionKey(idError))}</p>}
         {draft === undefined ? null : <>
           <div className={css.formGrid}>
             <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsId')}</span>
-              <input className={css.textInput} value={draft.groupId} readOnly /></label>
+              <input className={cx(css.input, css.textInput)} value={draft.groupId} readOnly /></label>
             <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
-              <input className={css.textInput} value={draft.label} disabled={controlsDisabled} placeholder={draft.groupId}
+              <input className={cx(css.input, css.textInput)} value={draft.label} disabled={controlsDisabled} placeholder={draft.groupId}
                 onChange={event => { markEdited(); const label = event.target.value; setDraft(current => current === undefined ? current : { ...current, label }) }} /></label>
           </div>
           <div className={css.rowCard}><div className={css.rowCopy}>
@@ -417,10 +435,10 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
           })}
           <div className={css.formGrid}>
             <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsWindow')}</span>
-              <input className={css.textInput} inputMode="numeric" value={windowText} disabled={controlsDisabled} placeholder="min(主模型, 压缩模型)"
+              <input className={cx(css.input, css.textInput)} inputMode="numeric" value={windowText} disabled={controlsDisabled} placeholder="min(主模型, 压缩模型)"
                 onChange={event => { markEdited(); setWindowText(event.target.value) }} /></label>
             <label className={css.field}><span className={css.fieldLabel}>{t('configGroupsOutput')}</span>
-              <input className={css.textInput} inputMode="numeric" value={outputText} disabled={controlsDisabled} placeholder="32K / 64K / 128K"
+              <input className={cx(css.input, css.textInput)} inputMode="numeric" value={outputText} disabled={controlsDisabled} placeholder="32K / 64K / 128K"
                 onChange={event => { markEdited(); setOutputText(event.target.value) }} /></label>
           </div>
           <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText, policy)}</p>

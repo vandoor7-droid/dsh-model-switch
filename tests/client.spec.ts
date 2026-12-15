@@ -261,4 +261,43 @@ describe('Client ConfigForms surface', () => {
       vi.useRealTimers()
     }
   })
+
+  it('does not release a routes-only group when a fresh model pick remounts the switcher', async () => {
+    // The reported revert: pick a new main model (no message sent), enter a group that
+    // pins no main model, leave the conversation and come back. The provider stays the
+    // ordinary one by design, so the remounted switcher's fresh-pick effect must not
+    // drop the stored group.
+    const routesOnly = {
+      subagentMode: 'follow-main',
+      configGroups: [{ groupId: 'free-01_1m', label: '', mainProvider: '', mainModel: '' }],
+      sessionGroupState: [{ session: 's1', groupId: 'free-01_1m', homeProvider: 'magpie', homeModel: 'group/free-1m', homeReasoningEffort: '' }],
+    } as unknown as ModelSwitchSettingsView
+    const { registrations, rpc, owned } = ctxWith(routesOnly)
+    rpc.call.mockClear()
+    const switcher = registrations.find(item => item['id'] === 'model-switch-group')!
+    const face = (switcher.inject as () => { releaseStale(sessionId: string, provider: string): void })()
+    face.releaseStale('s1', 'magpie')
+    await Promise.resolve()
+    expect(rpc.call).not.toHaveBeenCalled()
+    expect(owned.mutate).not.toHaveBeenCalled()
+  })
+
+  it('still releases a pinned group when the model seat leaves it', async () => {
+    const pinned = {
+      subagentMode: 'follow-main',
+      configGroups: [{ groupId: 'deep', label: 'Deep', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' }],
+      sessionGroupState: [{ session: 's1', groupId: 'deep', homeProvider: 'apigoto', homeModel: 'gpt-6.1-sol', homeReasoningEffort: '' }],
+    } as unknown as ModelSwitchSettingsView
+    const { registrations, rpc, owned } = ctxWith(pinned)
+    rpc.call.mockClear()
+    const switcher = registrations.find(item => item['id'] === 'model-switch-group')!
+    const face = (switcher.inject as () => { releaseStale(sessionId: string, provider: string): void })()
+    face.releaseStale('s1', 'magpie')
+    await vi.waitFor(() => expect(rpc.call).toHaveBeenCalled())
+    const call = rpc.call.mock.calls[0] as unknown[]
+    expect(call[0]).toBe('/api')
+    expect(call[1]).toBe('plugin-rpc/model-switch')
+    expect(call[2]).toEqual({ endpoint: 'release-group', payload: { sessionId: 's1' } })
+    expect(owned.mutate).not.toHaveBeenCalled()
+  })
 })
