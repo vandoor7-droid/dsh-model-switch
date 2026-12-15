@@ -3,7 +3,9 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import {
+  MOUNT_COOLDOWN_MS,
   MOUNT_TIMEOUT_MS,
+  remountDelayOf,
   MountTimeoutError,
   apply,
   awaitMount,
@@ -180,6 +182,9 @@ describe('apply', () => {
     expect(mounts).toHaveLength(1)
     settings.compactProvider = 'p2'
     settings.compactModel = 'm2'
+    // The second mount lands inside the cooldown, so the deferred pass that
+    // applies it runs after the window elapses — exactly what the production
+    // row does under an external writer that replays the patch context.
     await ctx.emit('model-switch/settings-update')
     await vi.waitFor(() => {
       expect(mounts).toHaveLength(2)
@@ -610,5 +615,22 @@ describe('awaitMount', () => {
 
   it('reports the deadline of the shipped mount', () => {
     expect(MOUNT_TIMEOUT_MS).toBe(30_000)
+  })
+})
+
+describe('remount cooldown', () => {
+  it('runs immediately before the first mount and after the cooldown elapsed', () => {
+    expect(remountDelayOf(0, 1_000)).toBeUndefined()
+    expect(remountDelayOf(1_000, 1_000 + MOUNT_COOLDOWN_MS)).toBeUndefined()
+    expect(remountDelayOf(1_000, 1_000 + MOUNT_COOLDOWN_MS + 1)).toBeUndefined()
+  })
+
+  it('postpones a reconcile that arrives inside the window', () => {
+    expect(remountDelayOf(1_000, 1_000 + MOUNT_COOLDOWN_MS - 1)).toBe(1)
+    expect(remountDelayOf(1_000, 1_000 + 500)).toBe(MOUNT_COOLDOWN_MS - 500)
+  })
+
+  it('never waits on a negative or nonsensical clock', () => {
+    expect(remountDelayOf(-5, 10)).toBeUndefined()
   })
 })

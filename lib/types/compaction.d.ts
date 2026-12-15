@@ -22,6 +22,26 @@ type MountedEngine = Awaited<ReturnType<Context['plugin']>>;
  * change retries, instead of a row that never activates and never explains why.
  */
 export declare const MOUNT_TIMEOUT_MS = 30000;
+/**
+ * Minimum spacing between two real engine mounts on one row.
+ *
+ * The signature gate already prevents remounting for settings the engine does
+ * not read; this spacing is the second layer, against a writer that replays the
+ * loader patch context every minute (Magpie's `wrote dsh's route again` loop has
+ * done 11k of those). Each replay asks the row to mount for the *same* config
+ * again, and every dispose/activate cycle cancels the in-flight work of the
+ * previous one. A reconcile that arrives inside the window is not dropped: one
+ * deferred pass runs after the cooldown and still reads the settled settings,
+ * so a genuine change is applied late rather than lost.
+ */
+export declare const MOUNT_COOLDOWN_MS = 5000;
+/**
+ * Remaining wait before the next real mount is allowed, or undefined to run now.
+ * @param lastMountAt - when the row last finished a successful mount (0 = never).
+ * @param now - current clock, same unit as `lastMountAt`.
+ * @param cooldownMs - spacing policy; defaults to {@link MOUNT_COOLDOWN_MS}.
+ */
+export declare function remountDelayOf(lastMountAt: number, now: number, cooldownMs?: number): number | undefined;
 /** One engine mount that stayed pending past its deadline. */
 export declare class MountTimeoutError extends Error {
     readonly timeoutMs: number;

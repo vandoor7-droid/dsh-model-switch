@@ -37,6 +37,31 @@ type MountedEngine = Awaited<ReturnType<Context['plugin']>>
  */
 export const MOUNT_TIMEOUT_MS = 30_000
 
+/**
+ * Minimum spacing between two real engine mounts on one row.
+ *
+ * The signature gate already prevents remounting for settings the engine does
+ * not read; this spacing is the second layer, against a writer that replays the
+ * loader patch context every minute (Magpie's `wrote dsh's route again` loop has
+ * done 11k of those). Each replay asks the row to mount for the *same* config
+ * again, and every dispose/activate cycle cancels the in-flight work of the
+ * previous one. A reconcile that arrives inside the window is not dropped: one
+ * deferred pass runs after the cooldown and still reads the settled settings,
+ * so a genuine change is applied late rather than lost.
+ */
+export const MOUNT_COOLDOWN_MS = 5_000
+
+/**
+ * Remaining wait before the next real mount is allowed, or undefined to run now.
+ * @param lastMountAt - when the row last finished a successful mount (0 = never).
+ * @param now - current clock, same unit as `lastMountAt`.
+ * @param cooldownMs - spacing policy; defaults to {@link MOUNT_COOLDOWN_MS}.
+ */
+export function remountDelayOf(lastMountAt: number, now: number, cooldownMs: number = MOUNT_COOLDOWN_MS): number | undefined {
+  if (lastMountAt <= 0) return undefined
+  const elapsed = now - lastMountAt
+  return elapsed >= cooldownMs ? undefined : cooldownMs - elapsed
+}
 /** One engine mount that stayed pending past its deadline. */
 export class MountTimeoutError extends Error {
   constructor(readonly timeoutMs: number) {
@@ -89,6 +114,10 @@ interface CompactionRowState {
   engine: MountedEngine | undefined
   /** Set once after logging the absent-official-row skip. */
   missingRow: boolean
+  /** When the last successful mount finished; 0 before the first one. */
+  lastMountAt: number
+  /** Reconciles postponed by the mount cooldown, for the row's own log line. */
+  deferredRemounts: number
 }
 
 /**
@@ -946,7 +975,7 @@ function scheduleReconcile(ctx: Context, state: CompactionRowState, coalesce: bo
  * @param ctx - this row's context.
  */
 export async function apply(ctx: Context): Promise<void> {
-  const state: CompactionRowState = { chain: Promise.resolve(), queued: false, signature: null, engine: undefined, missingRow: false }
+  const state: CompactionRowState = { chain: Promise.resolve(), queued: false, signature: null, engine: undefined, missingRow: false, lastMountAt: 0, deferredRemounts: 0 }
   ctx.on('model-switch/settings-update', () => {
     void scheduleReconcile(ctx, state, true)
   }, { global: true })
