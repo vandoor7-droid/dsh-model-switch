@@ -155,7 +155,30 @@ export function groupFamilies(groups: readonly CatalogGroupView[]): ModelFamily[
       if (!parsed.fast && parsed.contextTier === null) family.name = displayNameOf(model.name, parsed)
     }
   }
-  return families
+  return families.flatMap(splitWithoutStandardRow)
+}
+
+/**
+ * Split a family that has no standard row back into one row per model.
+ *
+ * A vendor always ships the untiered id next to its tiered variants, so a family
+ * whose members are ALL tiered is a naming collision, not one model with two
+ * windows: Magpie's `group/free-1m` and `group/free-200k` are two routing groups
+ * that happened to end in a window-shaped suffix. Splitting keeps both visible
+ * instead of hiding one behind a context selector that changes the upstream.
+ * @param family - one suffix family.
+ * @returns the family, or one family per member when no standard row exists.
+ */
+function splitWithoutStandardRow(family: ModelFamily): ModelFamily[] {
+  if (family.members.length < 2) return [family]
+  if (family.members.some(member => member.contextTier === null)) return [family]
+  return family.members.map(member => ({
+    provider: family.provider,
+    providerName: family.providerName,
+    base: member.model.id,
+    name: displayNameOf(member.model.name, { base: member.model.id, fast: member.fast, contextTier: null }),
+    members: [{ model: member.model, fast: member.fast, thinking: member.thinking, contextTier: null }],
+  }))
 }
 
 /** Locate the family that owns a provider/model pair. */

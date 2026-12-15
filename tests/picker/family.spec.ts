@@ -200,3 +200,40 @@ describe('groupFamilies', () => {
     })
   })
 })
+describe('groupFamilies without a standard row', () => {
+  // Magpie names its routing groups `group/free-1m` and `group/free-200k`; both
+  // end in a window-shaped suffix but neither is a tier of the other, and there
+  // is no untiered `group/free`. Collapsing them would hide one behind a context
+  // selector that actually switches which upstream answers.
+  const magpie = groupFamilies([{
+    id: 'magpie',
+    name: 'Magpie',
+    models: [
+      { id: 'group/free-1m', name: 'free-1m · routing group' },
+      { id: 'group/free-200k', name: 'free-200k · routing group' },
+      { id: 'group/minimax-m4', name: 'MiniMax-M4 · routing group' },
+    ],
+  }])
+
+  it('keeps every tier-named model visible as its own family', () => {
+    expect(magpie.map(family => family.base)).toEqual(['group/free-1m', 'group/free-200k', 'group/minimax-m4'])
+    expect(magpie.every(family => family.members.length === 1)).toBe(true)
+    expect(magpie.every(family => family.members.every(member => member.contextTier === null))).toBe(true)
+    expect(magpie.every(family => familyHasContextChoices(family) === false)).toBe(true)
+  })
+
+  it('still merges a real vendor family, which ships its standard row', () => {
+    const vendor = groupFamilies([{
+      id: 'vendor',
+      name: 'Vendor',
+      models: [
+        { id: 'solo-pro', name: 'Solo Pro' },
+        { id: 'solo-pro-1m', name: 'Solo Pro · 1M' },
+      ],
+    }])
+    expect(vendor).toHaveLength(1)
+    expect(vendor[0]!.members.map(member => member.contextTier)).toEqual([null, '1m'])
+    expect(familyHasContextChoices(vendor[0]!)).toBe(true)
+  })
+})
+
