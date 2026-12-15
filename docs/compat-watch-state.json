@@ -34,9 +34,27 @@
       "observedAlpha": "0.3.0-alpha.1",
       "alphaPublishedAt": "2026-12-11",
       "lastAlphaCheck": "2026-12-15",
-      "verifiedAlpha": [],
-      "status": "static-only",
-      "note": "npm metadata and the family tag trap were checked on 2026-12-15; the runtime half (installing the 0.3.0-alpha.1 family on the lab plane) is not done yet, so nothing is claimed as verified. dsh-timeline latest is 0.2.3-alpha.1 — an older pre-release on latest — so an alpha check must pin every family member by explicit version."
+      "verifiedAlpha": ["0.3.0-alpha.1"],
+      "status": "runtime-verified-with-caveats",
+      "runtimeEvidence": {
+        "checkedAt": "2026-12-15",
+        "pluginVersion": "0.18.1",
+        "host": "0.3.0-alpha.1 installed in an isolated home (D:/dsh-artifacts/alpha-lab), never on the rc.2 lab plane",
+        "passed": [
+          "host boots and prints its token",
+          "plugin rows activate: no incompatible / did-not-activate line in the host log",
+          "plugin-rpc/model-switch answers (tools + status)",
+          "session/create, session/prompt accepted, and the turn reached the virtual upstream (probeRequests: 1)",
+          "timeline report budget adapter armed the official row at 8192 tokens"
+        ],
+        "differencesFound": [
+          "remote envelope changed: a gateway call now needs payload {args:{request:{...}}}; the rc.2 shape {request:{...}} is refused with 'Remote payload must contain exactly one plain-object args field'",
+          "tool catalog is empty on alpha: our tools RPC reports 0 rows where rc.2 reports 234 (same plugin version), so the review-allowlist editor has nothing to list on alpha; the plugin degrades to an empty list instead of failing",
+          "host engines require node ^24.22.3 || >=26.13.1; npm warned EBADENGINE on node 24.15.0 and the host still ran"
+        ],
+        "evidence": "D:/dsh-artifacts/alpha-lab/evidence/probe-alpha-runtime-0181.json (+ probe-alpha-envelope.json, probe-alpha-diag.json)"
+      },
+      "note": "Alpha is a full verification line: metadata (family tag trap) on 2026-12-15, runtime on 2026-12-15 with plugin 0.18.1 against 0.3.0-alpha.1 in an isolated home. Runtime verified with the three caveats above; the tool-catalog difference is recorded rather than claimed fixed. dsh-timeline latest is 0.2.3-alpha.1 — an older pre-release on latest — so an alpha check must pin every family member by explicit version."
     },
     "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only.",
     "nextObserved": "0.3.0-rc.2",
