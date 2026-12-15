@@ -8,15 +8,27 @@ update this plugin for the new line **without dropping older lines**.
 | Field | Value |
 |---|---|
 | Last check | 2026-12-14 (Asia/Shanghai) |
-| `@deepseek-ai/dsh` dist-tags | `latest` = `0.3.0-rc.1`, `next` = `0.3.0-rc.2`, `alpha` = `0.3.0-alpha.1` |
+| `@deepseek-ai/dsh` dist-tags | `latest` = `0.3.0-rc.2`, `next` = `0.3.0-rc.2`, `alpha` = `0.3.0-alpha.1` |
 | Last verified line | `0.3.0-rc.2` (lab plane, plugin 0.14.0) |
 | Desktop plane actually runs | `0.3.0-rc.1` |
 | Plugin version at that check | 0.14.0 |
 | Read-only exemption default | **84 entries since 0.4.60** (58 in 0.4.24–0.4.59) |
 
-`latest` moving is the trigger. `next`/`alpha` are early signal only — record
-them, do not update the plugin for them unless the same API change is already on
-`latest`.
+**Policy since 2026-12-15: `alpha` is an active verification line, not just a signal.** A
+new `alpha` gets the same evidence bar as `latest`/`next` — contract diff, model-seat
+watch, and a real host run on the lab plane — and the result is recorded in
+`docs/compat-watch-state.json` under `alphaLine`. The reason is empirical: `alpha` is
+where the family's next breaking change lands first (the 0.2.1 and 0.3.0 lines both
+moved on `alpha` before any rc), so treating it as noise means the first rc arrives
+unverified. `next` stays a signal until it differs from `latest` by more than a
+release candidate’s worth of change.
+
+**Family tag trap (recorded 2026-12-15).** The dist-tags are per package, not per
+family: `@deepseek-ai/dsh` had `alpha` = `0.3.0-alpha.1` while
+`@deepseek-ai/dsh-timeline` had **`latest` = `0.2.3-alpha.1`** — an *older pre-release*
+sitting on `latest`. An install or an alpha check that reads a single package’s tag
+mixes versions inside one family. Always pin the whole family by explicit version
+when checking alpha, never by tag.
 
 Exception on record: the `0.2.1-rc.3` line was verified at the user's explicit
 request while it still sat on `next`. It followed the same evidence bar as a
@@ -888,7 +900,7 @@ Baseline 2026-11-24 (dsh 0.2.2-rc.5): official children
 `[label, options]` — **IN SYNC**, self-test 6/6 green.
 
 
-
+
 ### Declaration-ownership race (0.4.82 lesson, 2026-11-25)
 
 0.4.81 taught the cost of the children declaration the hard way: the slots

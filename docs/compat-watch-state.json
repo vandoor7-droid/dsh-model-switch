@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-14T11:47:00.000Z",
+  "checkedAt": "2026-12-15T09:00:00.000Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -25,9 +25,18 @@
     "checkedAt": "2026-12-13",
     "desktopInstalled": "0.3.0-rc.1",
     "distTagsObserved": {
-      "latest": "0.3.0-rc.1",
+      "latest": "0.3.0-rc.2",
       "next": "0.3.0-rc.2",
       "alpha": "0.3.0-alpha.1"
+    },
+    "alphaLine": {
+      "policy": "active verification line since 2026-12-15 (same evidence bar as latest)",
+      "observedAlpha": "0.3.0-alpha.1",
+      "alphaPublishedAt": "2026-12-11",
+      "lastAlphaCheck": "2026-12-15",
+      "verifiedAlpha": [],
+      "status": "static-only",
+      "note": "npm metadata and the family tag trap were checked on 2026-12-15; the runtime half (installing the 0.3.0-alpha.1 family on the lab plane) is not done yet, so nothing is claimed as verified. dsh-timeline latest is 0.2.3-alpha.1 — an older pre-release on latest — so an alpha check must pin every family member by explicit version."
     },
     "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only.",
     "nextObserved": "0.3.0-rc.2",
