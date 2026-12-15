@@ -52,7 +52,7 @@
 `src/compaction.ts`：
 
 - `sessionBoundEngine` 在子类原型上包住 `compactRegion`：压力、模型切换、上下文溢出三条自动触发都经过它；手动 `/compact` 的 `compactNow` 直接调用区间助手，保持官方行为。
-- 捕获 `summary is not smaller than the shadowed content (F estimated framed tokens >= S)`，且 `S >= 512`、信号未中止时，用 `cap = max(256, floor(S * 0.5))` 重试一次；cap 通过 `AsyncLocalStorage` 传到 `compactionLlm` 代理，由代理把摘要请求的 `options.maxTokens` 压到 cap。
+- 捕获 `summary is not smaller than the shadowed content (F estimated framed tokens >= S)`，且 `S >= 512`、信号未中止时，用 `cap = max(256, floor(S * 0.5))` 重试一次；cap 通过 `AsyncLocalStorage` 传到 `compactionLlm` 代理，由代理把摘要请求的 `options.maxTokens` 压到 cap。（0.16.0 已修正该公式与失败语义，见文末。）
 - 其它错误、已中止的信号、第二次失败都原样抛出，官方处理不变。
 - 每次重试写一条 `ctx.logger.warn`（sessionId、framed、shadowed、cap）。
 
@@ -66,5 +66,44 @@
 
 ## 验证
 
-- 单测 `tests/compaction-shrink-retry.spec.ts`（15 项）：重试一次且 cap 生效、路由改写与 cap 同时生效、首次成功不改动、其它错误不重试、中止不重试、区间过小不重试、二次失败抛出、无会话 id、冻结请求走拷贝、无 `compactRegion` 的宿主保持官方类。
+- 单测 `tests/compaction-shrink-retry.spec.ts`（0.10.0 为 15 项；0.16.0 后 18 项，另加 `tests/compaction-manual-route.spec.ts` 7 项）：重试一次且 cap 生效、路由改写与 cap 同时生效、首次成功不改动、其它错误不重试、中止不重试、区间过小不重试、二次失败抛出、无会话 id、冻结请求走拷贝、无 `compactRegion` 的宿主保持官方类。
 - `compactRegion` 不存在时 `wrapCompactRegion` 直接返回，0.2.x 行为不变。
+
+## 2026-12-15 复现：两次「压缩失败」的责任划分
+
+取证会话 `session-10f08570-bf32-4d17-8325-82be7a7f6615`（同一工作区，桌面宿主 0.3.0-rc.1，事发时插件 0.13.2）。
+
+### 图 1：`summarization truncated at the token cap (incomplete checkpoint)`
+
+| 顺序 | 本地时间 | 事件 |
+|---|---|---|
+| 1 | 00:55 | `compaction/start` → 成功，60 条 / 62,165 tokens（`dc66af72`） |
+| 2 | 00:56 | 再次 start → 成功，但只压 **1 条** / 2,266 tokens（`f4eca82b`；尾部只剩一个不可切分大节点） |
+| 3 | 00:56 | 官方拒绝：`summary is not smaller than the shadowed content (2245 estimated framed tokens >= 2231)`（`79faf655`） |
+| 4 | 00:56（+8ms） | **0.10.0 的兜底重试**：`cap = max(256, floor(2231 × 0.5)) = 1115` → 思考型模型在该预算内无法收尾 → 官方 `finishError` 抛 `MAX_TOKENS` → 界面显示截断错误（`e0ea3475`） |
+
+- 兜底重试**把原始拒绝换成了更差的错误**：用户看到的「token 上限截断」既不是官方判定，也不指向真正原因（区间太小），同时白烧一次摘要请求。
+- 同一时段 4 次 `compaction/start` 是官方 thrash（见 `seam-gap.md`），不是重试造成。
+
+### 图 2：`compact · This operation was aborted`
+
+| 顺序 | 本地时间 | 事件 |
+|---|---|---|
+| 1 | 11:01:08 | `cmd-20a14028-16` 手动 `/compact` start（seq 24406-24408） |
+| 2 | 11:01:56 | `command/done kind=error "This operation was aborted"` + `compaction/end error "Request was aborted"`，48s（seq 24409-24411） |
+| 3 | 11:02:30 → 11:03:06 | `cmd-20a14028-17` 重试成功，819 条 / 384,467 tokens（seq 24412-24415） |
+
+- 官方 `compactNow` 的 catch 表明：`agentSignal` 取消、或命令自身信号取消，都会返回 `Compaction cancelled.`。实际文案是 Node 的 `AbortError` 消息 + `Request was aborted` → **两个 DSH 信号都没有中止**，是摘要流在适配器层以 `aborted`/`error` 终止（`finishError` 的 `error`/`aborted` 分支）。
+- 旁证：Magpie 网关 11:01:09 记另一条 `group/free-1m` 请求 `499 after 3m59.986s`；该网关累计 1534 次 499（上游 `qwenwork` 1431），几乎全是固定 4 分钟上游取消。但这一次没有为 11:01 的请求落 499，与「客户端侧先断」不矛盾，也无法据此定论。
+- 插件不重试已中止的请求（`signal.aborted` 守卫）是正确行为，保持不动。
+- **残留未知**：断开发生在 Magpie 还是上游。桌面无落盘运行日志，故 0.16.0 增加只读诊断（见下）。
+
+## 0.16.0 的修正
+
+1. **失败不再恶化**：cap 重试自身失败时**重抛原始 shrink 拒绝**，重试的次生错误只进日志（新增 `ShrinkRetryFailure` 诊断口 + 一条 `ctx.logger.warn`）。图 1 那类红字因此回到官方原话，不再被误读成「插件把上下文压爆了」。
+2. **一次调用最多一次重试**：新增 `compactionRetryBudget`（ALS），由 `sessionBoundEngine` 在每次 `compactIfNeeded` 外层绑定；官方压力循环在同一次调用里第二次撞上拒绝时不再追加请求。
+3. **cap 扣除框架开销**：`SHRINK_RETRY_FRAMING_TOKENS = 98`（按官方 `frameSummary` 的前缀块 + `<compacted-summary>` / `</compacted-summary>`，用 token-meter 固定密度 4 字符/token、块开销 4、角色开销 4 实测：85 + 9 + 4）。新公式 `cap = floor(S × 0.5) - 98`，且 `cap < 256` 时**不再重试**（旧版向上钳到 256，等于必然被拒或必然截断）。
+4. **手动路径可自证**：新增 `tests/compaction-manual-route.spec.ts` 锁定「手动 `/compact` 的摘要请求确实被改写到 pin 路由，但 cap 与窗口收窄都不介入」，使图 2 这类中止下次能区分「路由是谁选的」与「谁断的流」。
+
+责任边界不变：阈值、`compactionRetries`、区间选择、shrink 判定、`maxTokens` 默认值全是官方逻辑，本插件只做挂载、路由改写与上述最小兜底。
+

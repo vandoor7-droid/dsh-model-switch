@@ -138,6 +138,18 @@ const compactionSession = new AsyncLocalStorage<string | undefined>()
  */
 const compactionRetryCap = new AsyncLocalStorage<number | undefined>()
 
+/**
+ * One retry budget shared by every `compactRegion` call inside a single
+ * `compactIfNeeded` invocation.
+ *
+ * The official pressure loop can hit the shrink check more than once per call
+ * (step pressure, then a switch or overflow trigger on the same tail span).
+ * Without a budget the wrapper would spend one extra summarization request per
+ * refusal; with it one call costs at most one retry, so a refusal can never
+ * turn into a retry storm.
+ */
+const compactionRetryBudget = new AsyncLocalStorage<{ used: boolean }>()
+
 /** The official refusal when a framed summary is not smaller than the span it replaces. */
 const SHRINK_REFUSAL = /summary is not smaller than the shadowed content \((\d+) estimated framed tokens >= (\d+)\)/
 
@@ -149,6 +161,21 @@ export const SHRINK_RETRY_MIN_CAP = 256
 
 /** Share of the replaced span one retry may spend on its summary. */
 export const SHRINK_RETRY_RATIO = 0.5
+
+/**
+ * Heuristic tokens the official checkpoint framing costs.
+ *
+ * `frameSummary` wraps the model output in a preamble block that ends with
+ * `<compacted-summary>` plus a closing-tag block, and the shrink check prices
+ * the whole message with the token meter fixed density (4 characters per token,
+ * 4 tokens of block overhead, 4 tokens of role framing). That framing is
+ * charged against the replaced span before the summary itself, so a retry cap
+ * that ignores it can ask for a summary the same check must reject again - and
+ * a cap smaller than the framing guarantees a truncation instead of an answer.
+ *
+ * 85 (preamble + open tag) + 9 (close tag) + 4 (role framing) = 98.
+ */
+export const SHRINK_RETRY_FRAMING_TOKENS = 98
 
 /** The two token counts the official refusal reports. */
 export interface ShrinkRefusal {
@@ -176,11 +203,15 @@ export function shrinkRefusalOf(error: unknown): ShrinkRefusal | undefined {
 /**
  * The summary output cap one retry may use for a refused span.
  * @param refusal - the parsed official refusal.
- * @returns the cap, or undefined when the span is too small to summarize usefully.
+ * @returns the cap left after the checkpoint framing, or undefined when the span
+ *   is too small to summarize usefully (then the official refusal is the whole story).
  */
 export function shrinkRetryCapOf(refusal: ShrinkRefusal): number | undefined {
   if (refusal.shadowed < SHRINK_RETRY_MIN_SHADOWED) return undefined
-  return Math.max(SHRINK_RETRY_MIN_CAP, Math.floor(refusal.shadowed * SHRINK_RETRY_RATIO))
+  const budget = Math.floor(refusal.shadowed * SHRINK_RETRY_RATIO) - SHRINK_RETRY_FRAMING_TOKENS
+  // Clamping up to the floor here would ask for a summary the shrink check must
+  // reject again, so a span that small stays with the official refusal.
+  return budget < SHRINK_RETRY_MIN_CAP ? undefined : budget
 }
 
 /** What one shrink retry reports to the row's logger. */
@@ -193,6 +224,20 @@ export interface ShrinkRetryEvent {
   readonly shadowed: number
   /** Summary output cap the retry runs under. */
   readonly cap: number
+}
+
+/** What one failed shrink retry reports to the row's logger. */
+export interface ShrinkRetryFailure {
+  /** Session the retry belonged to, when the engine was handed one. */
+  readonly sessionId: string | undefined
+  /** Estimated tokens of the summary the engine refused. */
+  readonly framed: number
+  /** Estimated tokens of the span it would have replaced. */
+  readonly shadowed: number
+  /** Summary output cap the failed retry ran under. */
+  readonly cap: number
+  /** Whatever the retry raised; logged only, never surfaced to the user. */
+  readonly cause: unknown
 }
 
 
@@ -238,9 +283,14 @@ export function boundCompactionRoute(
  * failing, which is exactly the pre-binding behaviour.
  * @param base - the official engine class.
  * @param onShrinkRetry - optional diagnostic sink for one capped shrink retry.
+ * @param onShrinkRetryFailure - optional sink for a retry that did not land.
  * @returns the wrapped class, or `base` when the entry is not overridable.
  */
-export function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void): EngineClass {
+export function sessionBoundEngine(
+  base: EngineClass,
+  onShrinkRetry?: (event: ShrinkRetryEvent) => void,
+  onShrinkRetryFailure?: (event: ShrinkRetryFailure) => void,
+): EngineClass {
   const proto = base.prototype as unknown as Record<string, unknown>
   if (typeof proto['compactIfNeeded'] !== 'function') return base
   /** The official signature, so the override stays interchangeable. */
@@ -251,12 +301,14 @@ export function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: Sh
   class SessionBoundEngine extends base {
     override compactIfNeeded(agent: BoundAgent, trigger: BoundTrigger, signal: AbortSignal): BoundResult {
       const session = sessionIdOfAgent(agent)
-      if (session === undefined) return super.compactIfNeeded(agent, trigger, signal)
-      return compactionSession.run(session, () => super.compactIfNeeded(agent, trigger, signal))
+      const budget = { used: false }
+      const call = () => super.compactIfNeeded(agent, trigger, signal)
+      if (session === undefined) return compactionRetryBudget.run(budget, call)
+      return compactionSession.run(session, () => compactionRetryBudget.run(budget, call))
     }
   }
   const wrapped = SessionBoundEngine as unknown as EngineClass
-  wrapCompactRegion(wrapped, onShrinkRetry)
+  wrapCompactRegion(wrapped, onShrinkRetry, onShrinkRetryFailure)
   return wrapped
 }
 
@@ -273,12 +325,19 @@ type RegionCall = (this: unknown, start: unknown, end: unknown, agent: unknown, 
  * behaviour. The engine refuses a checkpoint that is not smaller than the span
  * it replaces; when that span is small the model's own summary length decides,
  * and one retry with the summary capped below the span is the only way to land
- * a smaller checkpoint. Every other failure, an aborted signal and a second
- * refusal stay exactly as the engine raised them.
+ * a smaller checkpoint. One call spends at most one such retry, and a retry that
+ * fails leaves the engine's own refusal in charge, so the surface never sees a
+ * secondary error where the real diagnosis belonged. Every other failure and an
+ * aborted signal stay exactly as the engine raised them.
  * @param wrapped - the session-bound engine class.
  * @param onShrinkRetry - optional diagnostic sink for the retry.
+ * @param onShrinkRetryFailure - optional sink for a retry that did not land.
  */
-function wrapCompactRegion(wrapped: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void): void {
+function wrapCompactRegion(
+  wrapped: EngineClass,
+  onShrinkRetry?: (event: ShrinkRetryEvent) => void,
+  onShrinkRetryFailure?: (event: ShrinkRetryFailure) => void,
+): void {
   const proto = wrapped.prototype as unknown as Record<string, unknown>
   const official = proto['compactRegion']
   if (typeof official !== 'function') return
@@ -289,9 +348,20 @@ function wrapCompactRegion(wrapped: EngineClass, onShrinkRetry?: (event: ShrinkR
     } catch (error) {
       const refusal = shrinkRefusalOf(error)
       const cap = refusal === undefined ? undefined : shrinkRetryCapOf(refusal)
-      if (refusal === undefined || cap === undefined || signal?.aborted === true) throw error
-      onShrinkRetry?.({ sessionId: sessionIdOfAgent(agent), framed: refusal.framed, shadowed: refusal.shadowed, cap })
-      return await compactionRetryCap.run(cap, () => call.call(this, start, end, agent, signal))
+      const budget = compactionRetryBudget.getStore()
+      if (refusal === undefined || cap === undefined || signal?.aborted === true || budget?.used === true) throw error
+      if (budget !== undefined) budget.used = true
+      const sessionId = sessionIdOfAgent(agent)
+      onShrinkRetry?.({ sessionId, framed: refusal.framed, shadowed: refusal.shadowed, cap })
+      try {
+        return await compactionRetryCap.run(cap, () => call.call(this, start, end, agent, signal))
+      } catch (retryError) {
+        // The fallback is best-effort: a retry that fails can only add a worse
+        // error (a token-cap truncation, an abort) to the surface, so re-raise the
+        // refusal the user was owed and keep the retry diagnostic in the log.
+        onShrinkRetryFailure?.({ sessionId, framed: refusal.framed, shadowed: refusal.shadowed, cap, cause: retryError })
+        throw error
+      }
     }
   }
 }
@@ -738,6 +808,13 @@ async function mountEngine(
         + ` (${event.framed} >= ${event.shadowed} estimated tokens)`
         + `${event.sessionId === undefined ? '' : ` for session ${event.sessionId}`}`
         + `; retrying once with the summary capped at ${event.cap} tokens`,
+      )
+    }, event => {
+      ctx.logger.warn(
+        'model-switch: the capped compaction retry did not land'
+        + ` (cap ${event.cap}; ${event.cause instanceof Error ? event.cause.message : String(event.cause)})`
+        + `${event.sessionId === undefined ? '' : ` for session ${event.sessionId}`}`
+        + '; reporting the original shrink refusal instead',
       )
     }), config)
     await awaitMount(fiber, MOUNT_TIMEOUT_MS)

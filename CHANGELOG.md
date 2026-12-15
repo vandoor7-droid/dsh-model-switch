@@ -1,3 +1,20 @@
+## v0.16.0
+
+- **压缩兜底不再把「摘要不够小」变成更糟的错误。** 用户报的两次压缩失败已逐条定位（取证见 `docs/compaction-shrink-failure.md` 新增的「2026-12-15 复现」两节）：
+  - **图 1（`summarization truncated at the token cap`）插件有责。** 官方引擎先拒（`summary is not smaller than the shadowed content (2245 >= 2231)`），我们的 cap 重试把 `maxTokens` 压到 `1115`，思考型模型在该预算内收不了尾，官方 `finishError` 抛 `MAX_TOKENS`，**原始拒绝被这个次生错误覆盖**。现在重试失败时**重抛原始 shrink 拒绝**，次生错误只进日志（新增 `ShrinkRetryFailure` 诊断口 + 一条 warn）。用户看到的红字回到官方原话，也不再白烧一次摘要请求的误导。
+  - **图 2（`compact · This operation was aborted`）中止发起方无责，路由决策方有责。** 手动 `/compact` 走官方 `compactNow`（区间选择、信号、`ManualCompactionError` 映射都是官方），但摘要请求经本插件的 `ctx.llm` 代理被改写到 `magpie/group/free-1m`（桌面扁平 `compactProvider/compactModel` 为空，落盘 `compaction/summary` 就是 free-1m 而会话主路由是 minimax-m4）。官方 catch 表明两个 DSH 信号取消都会显示 `Compaction cancelled.`，实际是摘要流在适配器层以 `aborted` 终止——插件不重试已中止请求的行为保持不变。**残留未知只剩「Magpie 还是上游断开」**，需真机再现时看宿主日志。
+- **一次压缩调用最多一次 cap 重试**（新增 `compactionRetryBudget`，由 `sessionBoundEngine` 在每次 `compactIfNeeded` 外层绑定）。此前官方压力循环在同一次调用里第二次撞上拒绝时会再发一次摘要请求；现在第二次拒绝直接按官方语义抛出。
+- **cap 扣除官方框架开销**：新增 `SHRINK_RETRY_FRAMING_TOKENS = 98`（`frameSummary` 的前缀块 85 + 闭合标签块 9 + 角色框架 4，按 token-meter 固定密度实测）。新公式 `cap = floor(S × 0.5) − 98`：S=1966 → 885（旧 983），S=2231 → 1017（旧 1115）。**`cap < 256` 时不再重试**——旧版会向上钳到 256，等于必然被拒或必然截断，正是图 1 的成因之一。
+- **手动 `/compact` 的接管边界现在有测试锁定**（新增 `tests/compaction-manual-route.spec.ts`，7 项）：摘要路由确实按会话 pin 改写（否则手动压缩会静默走错模型）、cap 与窗口收窄都不介入、冻结信封走拷贝、resolver 抛错时保留引擎路由、`resolveModelInfo` 透传。此前这条路径只有源码链路证明。
+- **压缩取证文档补全**：`docs/compaction-shrink-failure.md` 新增 2026-12-15 两次复现的 seq 表、cap 计算、信号判定链与残留未知；`docs/seam-gap.md` 的 Automatic compaction thrash 节补记「插件侧兜底已收敛为一次且失败不恶化错误」。
+- **发布前无头 lab 验收（硬闸门，virtual / 零真实额度）**：`D:/dsh-artifacts/rc3-lab/probe-compaction-0160.mjs` 在 lab 平面（0.3.0-rc.2 宿主 + 本版工件）跑真实 `/compact` 命令，`pass: true`：
+  - 手动 `/compact` 经官方 `compactNow` 执行成功：`Compacted 4 history items (~2227 tokens).`；
+  - 摘要请求落在**钉住的** `apigoto/probe-memory`，会话主模型是 `apigoto/gpt-6.1-sol`（`requestsOnCompactModel: 1`、`requestsOnMainModel: 0`）—— 证明手动路径的摘要路由确实由本插件改派；
+  - 该请求携带**官方默认** `maxTokens: 65536`（`maxTokensSeen: [65536]`、`noShrinkCap: true`）—— 证明 0.16.0 的 shrink 兜底没有渗进手动路径，图 1 那种被压到 1115 后截断的情形不会再出现。
+  - 证据：`D:/dsh-artifacts/rc3-lab/evidence/probe-compaction-0160.json`、`probe-compaction-0160.jsonl`（原始请求）、`probe-compaction-0160.out/.err`。
+  - 三组形态各跑一次以排除混淆：扁平卡钉路由（通过）、组钉主模型（路由按会话 provider，符合 `sessionGroupOf` 既有语义）、组只钉能力不钉主模型（`switch: unchanged`，会话未真正进组）。
+- **验证**：`pnpm run check` 全绿——94 文件 / **1155** 测试 + pack 闸门（0.15.2 为 93/1145）。压缩相关 4 个 spec 65 项全绿。
+- **回滚**：`git revert` 本次提交即可；回退后回到 0.15.2 的旧 cap 公式与「重试失败抛次生错误」行为，官方策略始终未改。
 ## v0.15.2
 
 - **闭合了 0.15.1 遗留的 wire 缺口：时间线报告改派首次拿到端到端请求级证据——而且不需要降级 lab 宿主。** 0.15.1 记录「端到端 wire 在本 lab 平面不可得，需降宿主或拷包」，本轮查明该结论错误：官方 timeline 行由「把它列进 profile 的 bundles」产生，lab 宿主 0.3.0-rc.2 的 CLI 自己声明了 dsh-timeline@0.3.0-rc.2，加 bundle 后该行解析到同版本、零 disabling。0.15.0/0.15.1 两次失败的真正原因是旧探针脚本从 DSH_INSTALL_DIR（桌面 app 目录）robocopy 了一份 rc.1 进 profile——那份未声明副本正是被禁用的来源。`routeBundlePlugin`（dsh-app-boot）把 bundle 行绑到 bundle 自己的包，优先于 profile 本地与 installation 作用域，这就是 bundles 路径稳的原因。

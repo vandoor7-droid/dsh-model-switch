@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import {
+  SHRINK_RETRY_FRAMING_TOKENS,
   SHRINK_RETRY_MIN_CAP,
   SHRINK_RETRY_MIN_SHADOWED,
   compactionLlm,
@@ -9,11 +10,19 @@ import {
   shrinkRetryCapOf,
   type CompactionLlm,
   type ShrinkRetryEvent,
+  type ShrinkRetryFailure,
 } from '../src/compaction.js'
 
 /** The official refusal, in the exact wording the engine throws. */
 function refusal(framed: number, shadowed: number): Error {
   return new Error(`summary is not smaller than the shadowed content (${framed} estimated framed tokens >= ${shadowed})`)
+}
+
+/** The official failure a capped request produces when the model cannot finish inside it. */
+function truncated(): Error & { code: string } {
+  const error = new Error('summarization truncated at the token cap (incomplete checkpoint)') as Error & { code: string }
+  error.code = 'MAX_TOKENS'
+  return error
 }
 
 /** One adapter that records every request the engine's summarization call produced. */
@@ -33,16 +42,21 @@ function recordingLlm(): { llm: CompactionLlm; seen: GenerateOptions[] } {
 
 /**
  * An engine whose `compactRegion` summarizes through the proxied llm and then
- * refuses `refusals` more times, exactly like the official shrink check.
+ * refuses as many times as configured, exactly like the official shrink check.
+ * `retryFailure` replaces the error on every attempt after the first, so a test
+ * can make the fallback fail for a different reason than the refusal it answers.
  */
 class RefusingEngine {
   static refusals = 0
   static failure: unknown = refusal(1999, 1966)
+  static retryFailure: unknown = undefined
   static frozen = false
+
+  private attempts = 0
 
   constructor(private readonly llm: CompactionLlm) {}
 
-  async compactIfNeeded(): Promise<null> {
+  async compactIfNeeded(): Promise<unknown> {
     return null
   }
 
@@ -59,24 +73,55 @@ class RefusingEngine {
     for await (const chunk of this.llm.stream(options)) {
       void chunk
     }
+    this.attempts += 1
     if (RefusingEngine.refusals > 0) {
       RefusingEngine.refusals -= 1
-      throw RefusingEngine.failure
+      const retry = this.attempts > 1 && RefusingEngine.retryFailure !== undefined
+      throw retry ? RefusingEngine.retryFailure : RefusingEngine.failure
     }
     return 'compacted'
   }
 }
 
-/** One wrapped engine over a recording adapter, with its retry diagnostics. */
-function bench(options: { refusals?: number; failure?: unknown; route?: { provider: string; model: string }; frozen?: boolean } = {}) {
+/**
+ * The same engine driven the way the official pressure loop drives it: one
+ * `compactIfNeeded` invocation, two refused regions inside it.
+ */
+class PressureEngine extends RefusingEngine {
+  override async compactIfNeeded(): Promise<unknown[]> {
+    const outcomes: unknown[] = []
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        await this.compactRegion(1, 2, { session: { id: 's1' } })
+        outcomes.push('compacted')
+      } catch (error) {
+        outcomes.push(error)
+      }
+    }
+    return outcomes
+  }
+}
+
+/** One wrapped engine over a recording adapter, with both retry diagnostics. */
+function bench(options: {
+  refusals?: number
+  failure?: unknown
+  retryFailure?: unknown
+  route?: { provider: string; model: string }
+  frozen?: boolean
+  pressure?: boolean
+} = {}) {
   RefusingEngine.refusals = options.refusals ?? 0
   RefusingEngine.failure = options.failure ?? refusal(1999, 1966)
+  RefusingEngine.retryFailure = options.retryFailure
   RefusingEngine.frozen = options.frozen ?? false
   const { llm, seen } = recordingLlm()
   const events: ShrinkRetryEvent[] = []
+  const failures: ShrinkRetryFailure[] = []
   const proxy = compactionLlm(llm, () => options.route)
-  const Bound = sessionBoundEngine(RefusingEngine as never, event => { events.push(event) }) as unknown as typeof RefusingEngine
-  return { engine: new Bound(proxy), seen, events }
+  const base = options.pressure ? PressureEngine : RefusingEngine
+  const Bound = sessionBoundEngine(base as never, event => { events.push(event) }, event => { failures.push(event) }) as unknown as typeof RefusingEngine
+  return { engine: new Bound(proxy), seen, events, failures }
 }
 
 describe('shrinkRefusalOf', () => {
@@ -87,33 +132,45 @@ describe('shrinkRefusalOf', () => {
   })
 
   it('reports nothing for any other failure', () => {
-    expect(shrinkRefusalOf(new Error('summarization truncated at the token cap (incomplete checkpoint)'))).toBeUndefined()
+    expect(shrinkRefusalOf(truncated())).toBeUndefined()
     expect(shrinkRefusalOf(undefined)).toBeUndefined()
     expect(shrinkRefusalOf({ message: 'summary is not smaller than the shadowed content' })).toBeUndefined()
   })
-})
+}) 
 
 describe('shrinkRetryCapOf', () => {
-  it('caps a retry at half the replaced span', () => {
-    expect(shrinkRetryCapOf({ framed: 1999, shadowed: 1966 })).toBe(983)
-    expect(shrinkRetryCapOf({ framed: 3486, shadowed: 3256 })).toBe(1628)
+  it('caps a retry at half the replaced span, minus the checkpoint framing', () => {
+    expect(shrinkRetryCapOf({ framed: 1999, shadowed: 1966 })).toBe(885)
+    expect(shrinkRetryCapOf({ framed: 3486, shadowed: 3256 })).toBe(1530)
   })
 
-  it('never asks for a degenerate summary', () => {
-    expect(shrinkRetryCapOf({ framed: 600, shadowed: SHRINK_RETRY_MIN_SHADOWED })).toBe(SHRINK_RETRY_MIN_CAP)
+  it('leaves the framing room to stay under the refused span', () => {
+    const refusalShape = { framed: 2245, shadowed: 2231 }
+    const cap = shrinkRetryCapOf(refusalShape)
+    expect(cap).toBeDefined()
+    // The check compares framed tokens against the span, so a cap that ignores
+    // the framing can never win even when the model obeys it exactly.
+    expect((cap ?? 0) + SHRINK_RETRY_FRAMING_TOKENS).toBeLessThan(refusalShape.shadowed)
   })
 
-  it('leaves a span too small to summarize alone', () => {
+  it('refuses to retry a span too small to survive the framing', () => {
+    // floor(512 * 0.5) is exactly the floor, before any framing is charged.
+    expect(shrinkRetryCapOf({ framed: 600, shadowed: SHRINK_RETRY_MIN_SHADOWED })).toBeUndefined()
     expect(shrinkRetryCapOf({ framed: 300, shadowed: SHRINK_RETRY_MIN_SHADOWED - 1 })).toBeUndefined()
   })
-})
+
+  it('still retries the smallest span that can land a real summary', () => {
+    expect(shrinkRetryCapOf({ framed: 700, shadowed: 708 })).toBe(SHRINK_RETRY_MIN_CAP)
+    expect(shrinkRetryCapOf({ framed: 700, shadowed: 707 })).toBeUndefined()
+  })
+}) 
 
 describe('sessionBoundEngine shrink retry', () => {
   it('retries once with the summary capped below the refused span', async () => {
     const { engine, seen, events } = bench({ refusals: 1 })
     await expect(engine.compactRegion(1, 2, { session: { id: 's1' } })).resolves.toBe('compacted')
-    expect(seen.map(request => request.maxTokens)).toEqual([65_536, 983])
-    expect(events).toEqual([{ sessionId: 's1', framed: 1999, shadowed: 1966, cap: 983 }])
+    expect(seen.map(request => request.maxTokens)).toEqual([65_536, 885])
+    expect(events).toEqual([{ sessionId: 's1', framed: 1999, shadowed: 1966, cap: 885 }])
   })
 
   it('keeps the routed summarization target on the retry', async () => {
@@ -121,7 +178,7 @@ describe('sessionBoundEngine shrink retry', () => {
     await engine.compactRegion(1, 2, { session: { id: 's1' } })
     expect(seen.map(request => [request.provider, request.model, request.maxTokens])).toEqual([
       ['group', 'compact-model', 65_536],
-      ['group', 'compact-model', 983],
+      ['group', 'compact-model', 885],
     ])
   })
 
@@ -134,7 +191,7 @@ describe('sessionBoundEngine shrink retry', () => {
   })
 
   it('leaves every other failure exactly as the engine raised it', async () => {
-    const failure = new Error('summarization truncated at the token cap (incomplete checkpoint)')
+    const failure = truncated()
     const { engine, seen, events } = bench({ refusals: 1, failure })
     await expect(engine.compactRegion(1, 2, { session: { id: 's1' } })).rejects.toBe(failure)
     expect(seen).toHaveLength(1)
@@ -158,10 +215,36 @@ describe('sessionBoundEngine shrink retry', () => {
     expect(events).toEqual([])
   })
 
-  it('gives up after one retry', async () => {
-    const { engine, seen, events } = bench({ refusals: 2 })
-    await expect(engine.compactRegion(1, 2, { session: { id: 's1' } })).rejects.toThrow(/not smaller than the shadowed content/)
-    expect(seen.map(request => request.maxTokens)).toEqual([65_536, 983])
+  it('gives up after one retry and keeps the refusal it started from', async () => {
+    const failure = refusal(1999, 1966)
+    const { engine, seen, events, failures } = bench({ refusals: 2, failure })
+    await expect(engine.compactRegion(1, 2, { session: { id: 's1' } })).rejects.toBe(failure)
+    expect(seen.map(request => request.maxTokens)).toEqual([65_536, 885])
+    expect(events).toHaveLength(1)
+    expect(failures).toHaveLength(1)
+    expect(failures[0]?.cause).toBe(failure)
+  })
+
+  it('re-raises the refusal when the retry fails for another reason', async () => {
+    const failure = refusal(2245, 2231)
+    const secondary = truncated()
+    const { engine, seen, events, failures } = bench({ refusals: 2, failure, retryFailure: secondary })
+    // The user was owed the shrink refusal; the truncation is a diagnostic only.
+    await expect(engine.compactRegion(1, 2, { session: { id: 's1' } })).rejects.toBe(failure)
+    expect(seen.map(request => request.maxTokens)).toEqual([65_536, 1017])
+    expect(events).toHaveLength(1)
+    expect(failures).toHaveLength(1)
+    expect(failures[0]).toEqual({ sessionId: 's1', framed: 2245, shadowed: 2231, cap: 1017, cause: secondary })
+  })
+
+  it('spends at most one retry per compactIfNeeded invocation', async () => {
+    const { engine, seen, events } = bench({ refusals: 3, pressure: true })
+    const outcomes = await (engine as unknown as PressureEngine).compactIfNeeded()
+    expect(outcomes).toHaveLength(2)
+    expect(outcomes.every(outcome => outcome instanceof Error)).toBe(true)
+    // One refusal retried, the second refusal in the same call answered without
+    // another summarization request.
+    expect(seen.map(request => request.maxTokens)).toEqual([65_536, 885, 65_536])
     expect(events).toHaveLength(1)
   })
 
@@ -176,7 +259,7 @@ describe('sessionBoundEngine shrink retry', () => {
     await expect(engine.compactRegion(1, 2, { session: { id: 's1' } })).resolves.toBe('compacted')
     expect(seen.map(request => [request.provider, request.model, request.maxTokens])).toEqual([
       ['group', 'compact-model', 65_536],
-      ['group', 'compact-model', 983],
+      ['group', 'compact-model', 885],
     ])
   })
 

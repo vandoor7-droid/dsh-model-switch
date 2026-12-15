@@ -73,6 +73,20 @@ export declare const SHRINK_RETRY_MIN_SHADOWED = 512;
 export declare const SHRINK_RETRY_MIN_CAP = 256;
 /** Share of the replaced span one retry may spend on its summary. */
 export declare const SHRINK_RETRY_RATIO = 0.5;
+/**
+ * Heuristic tokens the official checkpoint framing costs.
+ *
+ * `frameSummary` wraps the model output in a preamble block that ends with
+ * `<compacted-summary>` plus a closing-tag block, and the shrink check prices
+ * the whole message with the token meter fixed density (4 characters per token,
+ * 4 tokens of block overhead, 4 tokens of role framing). That framing is
+ * charged against the replaced span before the summary itself, so a retry cap
+ * that ignores it can ask for a summary the same check must reject again - and
+ * a cap smaller than the framing guarantees a truncation instead of an answer.
+ *
+ * 85 (preamble + open tag) + 9 (close tag) + 4 (role framing) = 98.
+ */
+export declare const SHRINK_RETRY_FRAMING_TOKENS = 98;
 /** The two token counts the official refusal reports. */
 export interface ShrinkRefusal {
     /** Estimated tokens of the framed summary the engine rejected. */
@@ -89,7 +103,8 @@ export declare function shrinkRefusalOf(error: unknown): ShrinkRefusal | undefin
 /**
  * The summary output cap one retry may use for a refused span.
  * @param refusal - the parsed official refusal.
- * @returns the cap, or undefined when the span is too small to summarize usefully.
+ * @returns the cap left after the checkpoint framing, or undefined when the span
+ *   is too small to summarize usefully (then the official refusal is the whole story).
  */
 export declare function shrinkRetryCapOf(refusal: ShrinkRefusal): number | undefined;
 /** What one shrink retry reports to the row's logger. */
@@ -102,6 +117,19 @@ export interface ShrinkRetryEvent {
     readonly shadowed: number;
     /** Summary output cap the retry runs under. */
     readonly cap: number;
+}
+/** What one failed shrink retry reports to the row's logger. */
+export interface ShrinkRetryFailure {
+    /** Session the retry belonged to, when the engine was handed one. */
+    readonly sessionId: string | undefined;
+    /** Estimated tokens of the summary the engine refused. */
+    readonly framed: number;
+    /** Estimated tokens of the span it would have replaced. */
+    readonly shadowed: number;
+    /** Summary output cap the failed retry ran under. */
+    readonly cap: number;
+    /** Whatever the retry raised; logged only, never surfaced to the user. */
+    readonly cause: unknown;
 }
 /**
  * The session id one engine call belongs to.
@@ -127,9 +155,10 @@ export declare function boundCompactionRoute(settings: RouteBearingSettings | un
  * failing, which is exactly the pre-binding behaviour.
  * @param base - the official engine class.
  * @param onShrinkRetry - optional diagnostic sink for one capped shrink retry.
+ * @param onShrinkRetryFailure - optional sink for a retry that did not land.
  * @returns the wrapped class, or `base` when the entry is not overridable.
  */
-export declare function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void): EngineClass;
+export declare function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void, onShrinkRetryFailure?: (event: ShrinkRetryFailure) => void): EngineClass;
 /**
  * Merge the resolved route over the official row's own config.
  * @param forwarded - config the official compaction-basic row was configured with.
