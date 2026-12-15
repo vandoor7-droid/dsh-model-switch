@@ -1,3 +1,8 @@
+## v0.16.1
+
+- **重新发布同一份修复，让 npm 产物与源码严格一致。** 0.16.0 的首次发布是在一次 API 补推上触发的：那次推送用 `git diff -M` 取变更，把 `lib/compaction-Cosjcjwl.js → lib/compaction-IZqV6p84.js` 当成纯新增，远端树上因此**残留了旧的构建产物**（npm 上的 0.16.0 因此多带一个没有任何模块引用的孤儿 chunk；`lib/compaction.js` 只 import 新 chunk，行为不受影响）。修正树后的第二次发布被 npm 以「同版本不可重复发布」拒绝（发布闸门本身全绿：tag 校验、依赖安装、build+test+pack 闸门、OIDC 授权确认都通过，只有 publish 这一步失败）。
+- **本版零行为改动**：只把版本号推进，让发布流水线从与本地完全一致的树上重新出一个包。教训已固化：走 Git Data API 补推时必须用 `--no-renames`，并校验远端 tree 哈希 == 本地 `HEAD^{tree}` 再动 ref。
+- **验证**：`pnpm run check` 全绿；lab 验收沿用 0.16.0 那一轮（同一份 `src/compaction.ts`，未再改动）。
 ## v0.16.0
 
 - **压缩兜底不再把「摘要不够小」变成更糟的错误。** 用户报的两次压缩失败已逐条定位（取证见 `docs/compaction-shrink-failure.md` 新增的「2026-12-15 复现」两节）：
