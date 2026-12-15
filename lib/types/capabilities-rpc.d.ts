@@ -39,6 +39,17 @@ export interface ReviewStatus {
         readonly replays?: number | undefined;
     } | undefined;
     /** Timeline report budget adapter: what the official row actually carries. */
+    /**
+     * Compaction engine mounts, counted process-wide.
+     *
+     * A profile-patch replay reloads this row, which builds a fresh per-row ledger; only
+     * a module-level count can show a writer that remounts the engine for a config that
+     * did not change.
+     */
+    readonly compaction?: {
+        readonly mounts: number;
+        readonly lastMountAt?: number | undefined;
+    } | undefined;
     readonly timelineReport?: {
         readonly installed: boolean;
         readonly maxTokens?: number | undefined;

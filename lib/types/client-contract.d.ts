@@ -233,6 +233,11 @@ export interface ReviewStatusView {
         readonly routeSkipped?: string | undefined;
         readonly replays?: number | undefined;
     } | undefined;
+    /** Compaction engine mounts, counted process-wide (a row reload resets a per-row count). */
+    readonly compaction?: {
+        readonly mounts: number;
+        readonly lastMountAt?: number | undefined;
+    } | undefined;
 }
 /**
  * Decode the reviewer counters from a `tools` RPC payload.

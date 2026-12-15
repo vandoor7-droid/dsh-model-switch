@@ -39,9 +39,37 @@ export declare const MOUNT_COOLDOWN_MS = 5000;
  * Remaining wait before the next real mount is allowed, or undefined to run now.
  * @param lastMountAt - when the row last finished a successful mount (0 = never).
  * @param now - current clock, same unit as `lastMountAt`.
- * @param cooldownMs - spacing policy; defaults to {@link MOUNT_COOLDOWN_MS}.
+* @param cooldownMs - spacing policy; defaults to {@link MOUNT_COOLDOWN_MS}.
  */
 export declare function remountDelayOf(lastMountAt: number, now: number, cooldownMs?: number): number | undefined;
+/**
+ * Mount telemetry for the whole process, not one row lifetime.
+ *
+ * A writer that replays the profile patch — Magpie's `wrote dsh's route again` loop
+ * does it every minute — reloads this row, which builds a fresh ledger inside
+ * `apply()`. A counter kept there would restart at 1 on every replay and could never
+ * show the churn; the module instance survives a reload, so the count and the
+ * spacing between mounts live here.
+ */
+export interface CompactionMountTelemetry {
+    /** Real engine mounts since this process loaded the module. */
+    mounts: number;
+    /** When the previous mount finished; 0 before the first one. */
+    lastMountAt: number;
+}
+/** The process-wide mount ledger, readable from a probe or a status line. */
+export declare const compactionMountTelemetry: CompactionMountTelemetry;
+/**
+ * Record one successful mount.
+ *
+ * The gap to the previous mount is the churn signature this row cares about: a
+ * replay-driven remount lands seconds after its predecessor, while a genuine
+ * settings change is minutes apart.
+ * @param telemetry - the ledger to update.
+ * @param now - current clock, same unit as `lastMountAt`.
+ * @returns A short label for the row's log line.
+ */
+export declare function recordMount(telemetry: CompactionMountTelemetry, now: number): string;
 /** One engine mount that stayed pending past its deadline. */
 export declare class MountTimeoutError extends Error {
     readonly timeoutMs: number;

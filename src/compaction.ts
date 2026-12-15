@@ -55,12 +55,48 @@ export const MOUNT_COOLDOWN_MS = 5_000
  * Remaining wait before the next real mount is allowed, or undefined to run now.
  * @param lastMountAt - when the row last finished a successful mount (0 = never).
  * @param now - current clock, same unit as `lastMountAt`.
- * @param cooldownMs - spacing policy; defaults to {@link MOUNT_COOLDOWN_MS}.
+* @param cooldownMs - spacing policy; defaults to {@link MOUNT_COOLDOWN_MS}.
  */
 export function remountDelayOf(lastMountAt: number, now: number, cooldownMs: number = MOUNT_COOLDOWN_MS): number | undefined {
   if (lastMountAt <= 0) return undefined
   const elapsed = now - lastMountAt
   return elapsed >= cooldownMs ? undefined : cooldownMs - elapsed
+}
+
+/**
+ * Mount telemetry for the whole process, not one row lifetime.
+ *
+ * A writer that replays the profile patch — Magpie's `wrote dsh's route again` loop
+ * does it every minute — reloads this row, which builds a fresh ledger inside
+ * `apply()`. A counter kept there would restart at 1 on every replay and could never
+ * show the churn; the module instance survives a reload, so the count and the
+ * spacing between mounts live here.
+ */
+export interface CompactionMountTelemetry {
+  /** Real engine mounts since this process loaded the module. */
+  mounts: number
+  /** When the previous mount finished; 0 before the first one. */
+  lastMountAt: number
+}
+
+/** The process-wide mount ledger, readable from a probe or a status line. */
+export const compactionMountTelemetry: CompactionMountTelemetry = { mounts: 0, lastMountAt: 0 }
+
+/**
+ * Record one successful mount.
+ *
+ * The gap to the previous mount is the churn signature this row cares about: a
+ * replay-driven remount lands seconds after its predecessor, while a genuine
+ * settings change is minutes apart.
+ * @param telemetry - the ledger to update.
+ * @param now - current clock, same unit as `lastMountAt`.
+ * @returns A short label for the row's log line.
+ */
+export function recordMount(telemetry: CompactionMountTelemetry, now: number): string {
+  const previous = telemetry.lastMountAt
+  telemetry.mounts += 1
+  telemetry.lastMountAt = now
+  return previous === 0 ? `#${telemetry.mounts}` : `#${telemetry.mounts}, ${now - previous} ms after the previous one`
 }
 /** One engine mount that stayed pending past its deadline. */
 export class MountTimeoutError extends Error {
@@ -1023,6 +1059,11 @@ async function runReconcile(ctx: Context, state: CompactionRowState): Promise<vo
   const fiber = await mountEngine(ctx, config, 'the configured summarization route')
   if (fiber) {
     state.engine = fiber
+    state.lastMountAt = Date.now()
+    // Every real mount is logged with the PROCESS-wide counter, so a replay-driven
+    // remount is visible as a high number with a tiny gap rather than an invisible
+    // reload. This is the evidence the cooldown policy has to be argued from.
+    ctx.logger.info(`model-switch: compaction engine mounted (${recordMount(compactionMountTelemetry, state.lastMountAt)})`)
     return
   }
   ctx.logger.error('model-switch: compaction engine is unmounted; /compact and automatic compaction are unavailable until settings change')

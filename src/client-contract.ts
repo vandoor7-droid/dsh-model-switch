@@ -211,6 +211,11 @@ export interface ReviewStatusView {
     readonly routeSkipped?: string | undefined
     readonly replays?: number | undefined
   } | undefined
+  /** Compaction engine mounts, counted process-wide (a row reload resets a per-row count). */
+  readonly compaction?: {
+    readonly mounts: number
+    readonly lastMountAt?: number | undefined
+  } | undefined
 }
 
 /**
@@ -223,6 +228,7 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
   const raw = (value as { status?: unknown }).status
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const status = raw as { held?: unknown; allowedCalls?: unknown; skippedReadOnly?: unknown; automode?: unknown; primeMemory?: unknown; visionRouter?: unknown; timelineReport?: unknown }
+  const statusWithCompaction = status as typeof status & { compaction?: unknown }
   const count = (input: unknown): number => (typeof input === 'number' && Number.isFinite(input) && input >= 0 ? input : 0)
   const route = (input: unknown): string | undefined => (typeof input === 'string' && input.trim() !== '' ? input.trim() : undefined)
   const automode = status.automode !== null && typeof status.automode === 'object' && !Array.isArray(status.automode)
@@ -252,6 +258,15 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
       const row = input as { installed?: unknown; maxTokens?: unknown; wanted?: unknown; routeSkipped?: unknown; replays?: unknown }
       const num = (value: unknown): number | undefined => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined)
       return { installed: row.installed === true, maxTokens: num(row.maxTokens), wanted: num(row.wanted), routeSkipped: route(row.routeSkipped), replays: count(row.replays) }
+    })(),
+    compaction: (() => {
+      const input = statusWithCompaction.compaction
+      if (input === null || typeof input !== 'object' || Array.isArray(input)) return undefined
+      const row = input as { mounts?: unknown; lastMountAt?: unknown }
+      return {
+        mounts: count(row.mounts),
+        ...(typeof row.lastMountAt === 'number' && Number.isFinite(row.lastMountAt) && row.lastMountAt > 0 ? { lastMountAt: row.lastMountAt } : {}),
+      }
     })(),
   }
 }

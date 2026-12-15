@@ -153,6 +153,14 @@ Official DSH is a read-only dependency. This plugin degrades on a clean tag when
 - **Handling:** the card asked the Host over this plugin's own RPC before committing anything; the Host measured with `ctx.tokenMeter` (larger of the two envelope prices), compared against the user's threshold, and drove an isolated `compaction-basic` engine pinned to the switched-to route via `compactIfNeeded(..., 'context-overflow')`. Failure kept the Plan pending and retryable; `null` (nothing compactable) proceeded after a notice; threshold 0 disabled. No transcript notices were appended while the ask tool is suspended — the compaction's own durable marker pair and summary replacement are the record.
 - **Upstream:** an official pre-plan-exit/pre-answer hook (or a named "manual, turn-safe" `compactIfNeeded` trigger, and/or a public session-level `compactFor(route)` entry) would let plugins express this without borrowing the overflow trigger's name.
 
+## Compaction engine mount churn: measured, not assumed (0.18.1)
+
+- **Question:** does an external writer that replays the profile patch — Magpie's `wrote dsh's route again` loop rewrites rows every minute — make this row remount its compaction engine for a config that did not change?
+- **Instrument:** `compactionMountTelemetry` in `src/compaction.ts`, counted at module scope on purpose: a replay reloads the row, so a per-row ledger restarts at 1 and hides exactly the thing being measured. It is surfaced as `status.compaction` on the existing `plugin-rpc/model-switch` response (a log line at `info` is not enough — the Host's log level can make a real remount look like silence).
+- **Result (lab, `probe-churn-0181b.mjs`, 0.18.1, virtual only):** six profile-patch rewrites five seconds apart gained **0** mounts (`churnPerWrite: 0`). The suspected chain is **not reproduced**: rewriting the patch file does not reload this row, so no cooldown is warranted for it.
+- **What the same run did find:** **6 mounts during boot** for one unchanged config (`mountsAtBoot: 6`, before any write). That is the real, quantified churn, and it is a different problem from the one this probe was built for — each mount constructs and activates the official engine and disposes the previous one, which cancels in-flight compaction.
+- **Decision:** the unwired `MOUNT_COOLDOWN_MS` / `remountDelayOf` surface stays unwired. A gate whose trigger we could not reproduce would only delay genuine settings changes. The boot-time remounts are recorded as the next lead (their signatures have to be compared first: six mounts means six distinct composed configs during startup).
+- **Evidence:** `D:/dsh-artifacts/rc3-lab/evidence/probe-churn-0181b.json`, `probe-churn-0181b-host.out`/-`.err`.
 ## Automatic compaction thrash under sustained pressure
 
 - **Needed for:** predictable official automatic compaction when a session runs above the pressure threshold for hours (long tool-heavy turns).

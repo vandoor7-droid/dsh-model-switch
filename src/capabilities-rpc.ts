@@ -11,6 +11,7 @@ import { reviewTimeoutStatus } from './review-timeout.js'
 import { primeMemoryCompatStatus } from './prime-memory-compat.js'
 import { visionRouterCompatStatus } from './vision-router-compat.js'
 import { timelineReportConfigStatus } from './timeline-report-config.js'
+import { compactionMountTelemetry } from './compaction.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import { answerSwitchGroup, releaseStoredGroup, type GroupApplyResult, type GroupReleaseResult } from './session-group-apply.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
@@ -51,6 +52,17 @@ export interface ReviewStatus {
     readonly replays?: number | undefined
   } | undefined
   /** Timeline report budget adapter: what the official row actually carries. */
+  /**
+   * Compaction engine mounts, counted process-wide.
+   *
+   * A profile-patch replay reloads this row, which builds a fresh per-row ledger; only
+   * a module-level count can show a writer that remounts the engine for a config that
+   * did not change.
+   */
+  readonly compaction?: {
+    readonly mounts: number
+    readonly lastMountAt?: number | undefined
+  } | undefined
   readonly timelineReport?: {
     readonly installed: boolean
     readonly maxTokens?: number | undefined
@@ -252,6 +264,10 @@ export function installCapabilitiesRpc(
           wanted: timelineReportConfigStatus.wanted,
           routeSkipped: timelineReportConfigStatus.skipped,
           replays: timelineReportConfigStatus.replays,
+        },
+        compaction: {
+          mounts: compactionMountTelemetry.mounts,
+          ...(compactionMountTelemetry.lastMountAt === 0 ? {} : { lastMountAt: compactionMountTelemetry.lastMountAt }),
         },
         reviewTimeout: {
           configuredMs: reviewTimeoutStatus.configuredMs,

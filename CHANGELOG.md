@@ -1,3 +1,14 @@
+## v0.18.1
+
+- **压缩引擎重挂从「猜测」变成「可测」。** 新增模块级挂载遥测 `compactionMountTelemetry`（`src/compaction.ts`）与 `status.compaction`（`mounts` / `lastMountAt`，挂在已有的 `plugin-rpc/model-switch` 响应里），并在每次真实挂载时写一行 `compaction engine mounted (#N, N ms after the previous one)`。计数放在**模块级**不是随手：一次 patch 重放会重载这一行，行内台账会从 1 重新开始，恰好把要找的东西藏起来。
+- **取证结论（lab，virtual / 零真实额度）**：按计划 E1 先测再决定，结果与假设相反——
+  - **重写 profile patch 不会让我们重挂**：六次改写（间隔 5s）后 `mountsGained: 0`、`churnPerWrite: 0`。「Magpie 写 patch → 行重载 → 挂载 churn」这条链**没有复现**。
+  - **真正的 churn 在启动阶段**：同一份未变的配置在 boot 期间挂了 **6 次**（`mountsAtBoot: 6`，发生在任何一次改写之前）。每次挂载都会构造并激活官方引擎、处置上一个，从而取消在途压缩。
+- **因此不接入冷却**：未接线的 `MOUNT_COOLDOWN_MS` / `remountDelayOf` 保持未接线。对没复现的触发条件加闸门，只会把真实的设置变更也推迟；启动期 6 次重挂另立线索（下一步要逐次比对组合出的 config 签名，六次意味着启动期出现了六份不同签名）。
+- **附带**：`ReviewStatusView.compaction` 与解码器同步（`decodeReviewStatus` 现在会带出 `compaction`），设置页可据此显示挂载次数。
+- **验证**：`pnpm run check` 全绿——97 文件 / **1197** 测试 + pack 闸门（0.18.0 为 96/1194）。新增 `tests/compaction-mount-telemetry.spec.ts` 3 项。
+- **证据**：`D:/dsh-artifacts/rc3-lab/evidence/probe-churn-0181b.json`、`probe-churn-0181b-host.out` / `.err`。
+- **回滚**：`git revert` 本次提交；遥测与状态字段都是纯增量，不填时行为与 0.18.0 完全一致。
 ## v0.18.0
 
 - **时间线报告只接管路由，不再改写官方请求。** 官方时间线在自己的 `prepareCall` 回调里算报告的控制项（它的行配置 `reportReasoningEffort`，以及 `min(模型输出上限, reportMaxTokens)`），但本插件的两层改派各自又算了一遍：影子层与组路由适配器都把那个回调整个换掉，于是**官方行的输出预算对被改派的报告根本不生效**，还会把请求改写成官方从没要过的样子。现在两条路径都只换 `provider`/`model`：影子层原样透传调用方的配置器，组路由把官方已解析好的控制项原样交给服务。钉住的模型服务不了官方那套控制项时，报告**回落到自己的路由**，而不是被改写成一个「能跑」的请求。
