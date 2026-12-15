@@ -15,7 +15,7 @@ describe('timelineReportRouteOf', () => {
     expect(timelineReportRouteOf(undefined, 'apigoto', 'session-1')).toBeUndefined()
   })
 
-  it('prefers the global group the session runs, with that group own effort', () => {
+  it('prefers the global group the session runs, and answers only the pair', () => {
     const route = timelineReportRouteOf(settings({
       configGroups: [{
         groupId: 'deep',
@@ -27,7 +27,8 @@ describe('timelineReportRouteOf', () => {
       timelineReportProvider: 'flat',
       timelineReportModel: 'flat-model',
     }), 'ms-deep', 'session-1')
-    expect(route).toEqual({ provider: 'cheap', model: 'tiny', reasoningEffort: 'low' })
+    // The stored effort is ignored: report controls belong to the official row.
+    expect(route).toEqual({ provider: 'cheap', model: 'tiny' })
   })
 
   it('falls to the provider default group when the group pins no report model', () => {
@@ -44,7 +45,7 @@ describe('timelineReportRouteOf', () => {
     const route = timelineReportRouteOf(settings({
       providerGroups: { deepseek: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny', timelineReportReasoningEffort: 'medium' } },
     }), 'deepseek', 'session-1')
-    expect(route).toEqual({ provider: 'cheap', model: 'tiny', reasoningEffort: 'medium' })
+    expect(route).toEqual({ provider: 'cheap', model: 'tiny' })
   })
 
   it('folds a -vision twin onto its base provider group', () => {
@@ -61,7 +62,7 @@ describe('timelineReportRouteOf', () => {
       timelineReportModel: 'flat-model',
       timelineReportReasoningEffort: 'high',
     }), 'deepseek', 'session-1')
-    expect(route).toEqual({ provider: 'flat', model: 'flat-model', reasoningEffort: 'high' })
+    expect(route).toEqual({ provider: 'flat', model: 'flat-model' })
   })
 
   it('ignores a half-written layer instead of running a model with no provider', () => {
@@ -139,18 +140,36 @@ describe('createTimelineReportLlm', () => {
   it('prepares a report on the configured route and marks the dispatch', async () => {
     const real = fakeLlm({ defaultMaxTokens: 2048, efforts: ['low'] })
     const shadow = createTimelineReportLlm(real.face, () => settings({
-      providerGroups: { deepseek: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny', timelineReportReasoningEffort: 'low' } },
+      providerGroups: { deepseek: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny' } },
     }))
     const prepared = await shadow.prepareCall({ provider: 'deepseek', model: 'big', maxTokens: 4096 })
-    expect(real.prepared).toEqual([{ provider: 'cheap', model: 'tiny', reasoningEffort: 'low', maxTokens: 2048 }])
+    // Only the pair moves: the shadow adds no controls of its own, so a caller that
+    // passed no configurator prepares with none.
+    expect(real.prepared).toEqual([{ provider: 'cheap', model: 'tiny' }])
     await drain(prepared.stream({ provider: 'cheap', model: 'tiny' }))
     expect(real.dispatched[0]).toMatchObject({ provider: 'cheap', model: 'tiny', [TIMELINE_REPORT_REDIRECT_MARKER]: true })
   })
 
-  it('drops an effort the pinned model does not publish instead of failing', async () => {
-    const real = fakeLlm({ efforts: ['high'] })
+  it('passes the caller own configurator straight through', async () => {
+    // Timeline resolves a report's controls inside this callback: its row's effort,
+    // and min(model.defaultMaxTokens, reportMaxTokens) for the output budget. The
+    // shadow must let that decision, not one of its own, reach the prepared call.
+    const real = fakeLlm({ defaultMaxTokens: 2048, efforts: ['low'] })
     const shadow = createTimelineReportLlm(real.face, () => settings({
-      providerGroups: { deepseek: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny', timelineReportReasoningEffort: 'low' } },
+      providerGroups: { deepseek: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny' } },
+    }))
+    await shadow.prepareCall({ provider: 'deepseek', model: 'big' }, undefined, (_controls, model) => ({
+      reasoningEffort: 'low',
+      maxTokens: Math.min(model.defaultMaxTokens ?? 8192, 8192),
+    }))
+    expect(real.prepared[0]).toEqual({ provider: 'cheap', model: 'tiny', reasoningEffort: 'low', maxTokens: 2048 })
+  })
+
+  it('leaves the controls out when the caller asked for none', async () => {
+    // The official row's own defaults, not the pinned model's: nothing is invented.
+    const real = fakeLlm({ defaultMaxTokens: 16_384 })
+    const shadow = createTimelineReportLlm(real.face, () => settings({
+      providerGroups: { deepseek: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny' } },
     }))
     await shadow.prepareCall({ provider: 'deepseek', model: 'big' })
     expect(real.prepared[0]).toEqual({ provider: 'cheap', model: 'tiny' })

@@ -22,17 +22,24 @@
  * Consequence worth stating plainly: only a session running on a group route can
  * be redirected. A session on an ordinary provider has no adapter here to ask.
  *
+ * Rerouting moves the PAIR and nothing else. The official caller resolves the
+ * report's controls (its row's `reportReasoningEffort`, and
+ * `min(model.defaultMaxTokens, reportMaxTokens)`) in the configurator it passes to
+ * `prepareCall`, and those resolved controls are what the request being dispatched
+ * already carries. Deciding them again here — as this module used to — silently
+ * replaced the row's own budget with the pinned model's default cap and attached a
+ * reasoning effort the official request never asked for.
+ *
  * @module
  */
 /** The request marker Timeline sets on every report call. */
 export declare const TIMELINE_REPORT_PURPOSE = "timeline-report";
 /** Marks a request this module already redirected, so a pinned group route cannot redirect it again. */
 export declare const TIMELINE_REPORT_REDIRECT_MARKER = "__modelSwitchTimelineReportRedirected";
-/** The route one report should run on. */
+/** The route one report should run on. Only the pair moves; controls never do. */
 export interface TimelineReportRoute {
     readonly provider: string;
     readonly model: string;
-    readonly reasoningEffort?: string | undefined;
 }
 /** The model metadata the service hands to a control-selection callback. */
 export interface ReportModelInfo {

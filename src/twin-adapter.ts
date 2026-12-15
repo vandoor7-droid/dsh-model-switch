@@ -30,7 +30,7 @@ import type {} from '@deepseek-ai/dsh-llm'
 import { configGroupOf, type ConfigGroup } from './config-group.js'
 import { deriveTwinCapacity, twinRouteOf, type TwinCapacityResult } from './twin-route.js'
 import { resolveEnginePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
-import { forwardedConfig, officialCompactionEntry } from './compaction.js'
+import { effectiveCompactionConfig, forwardedConfig, officialCompactionEntry } from './compaction.js'
 import { redirectTimelineReport, type ReportLlmFace, type ReportModelInfo, type TimelineReportRoute } from './timeline-report.js'
 import { timelineReportRouteOf } from './session-route.js'
 import type { ModelSwitchSettings } from './host-settings.js'
@@ -159,11 +159,23 @@ function registryOf(ctx: Context): LlmRegistryFace | undefined {
   return llm !== undefined && typeof llm.registerAdapter === 'function' ? llm : undefined
 }
 
-/** The official compaction row's stored config, or undefined when the row is absent. */
+/**
+ * The config the routed policy is priced from, or undefined when the row is absent.
+ *
+ * The official row's own config with this plugin's threshold overrides applied —
+ * the same composition the engine is constructed with, so the window badge and the
+ * "compact before switching" gate price exactly what the engine will use.
+ */
 function officialConfig(ctx: Context): PolicyBearingConfig | undefined {
   const loader = serviceOf<Parameters<typeof officialCompactionEntry>[0]>(ctx, 'loader')
   const entry = officialCompactionEntry(loader)
-  return entry === undefined ? undefined : forwardedConfig(entry)
+  if (entry === undefined) return undefined
+  const host = serviceOf<{ currentSettings?(): ModelSwitchSettings | undefined }>(ctx, 'modelSwitch')
+  const settings = host?.currentSettings?.()
+  return effectiveCompactionConfig(forwardedConfig(entry), {
+    headroomTokens: settings?.compactionHeadroomTokens,
+    maxTokens: settings?.compactionMaxTokens,
+  })
 }
 
 /** One route's adapter capacity, or undefined when it declares none. */

@@ -7,7 +7,6 @@ export declare const zh: {
     readonly 'menu.default': "默认（供应商默认组）";
     readonly 'menu.empty': "还没有可切换的全局配置组。";
     readonly 'menu.active': "当前";
-    readonly 'menu.windowHint': "窗口 {window}";
     readonly 'menu.overThreshold': "需先压缩才能切换";
     readonly 'menu.unavailable': "该组当前不可用";
     readonly 'error.action': "切换失败：{message}";
@@ -23,7 +22,6 @@ export declare const en: {
     readonly 'menu.default': "Default (provider group)";
     readonly 'menu.empty': "No switchable global group yet.";
     readonly 'menu.active': "Current";
-    readonly 'menu.windowHint': "window {window}";
     readonly 'menu.overThreshold': "Compact before switching";
     readonly 'menu.unavailable': "This group is unavailable right now";
     readonly 'error.action': "Switch failed: {message}";
@@ -47,7 +45,6 @@ export declare const groupSwitchLocale: {
         readonly 'menu.default': "默认（供应商默认组）";
         readonly 'menu.empty': "还没有可切换的全局配置组。";
         readonly 'menu.active': "当前";
-        readonly 'menu.windowHint': "窗口 {window}";
         readonly 'menu.overThreshold': "需先压缩才能切换";
         readonly 'menu.unavailable': "该组当前不可用";
         readonly 'error.action': "切换失败：{message}";
@@ -63,7 +60,6 @@ export declare const groupSwitchLocale: {
         readonly 'menu.default': "Default (provider group)";
         readonly 'menu.empty': "No switchable global group yet.";
         readonly 'menu.active': "Current";
-        readonly 'menu.windowHint': "window {window}";
         readonly 'menu.overThreshold': "Compact before switching";
         readonly 'menu.unavailable': "This group is unavailable right now";
         readonly 'error.action': "Switch failed: {message}";

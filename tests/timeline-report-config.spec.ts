@@ -154,10 +154,13 @@ describe('installTimelineReportConfig', () => {
       logger: { info: vi.fn(), warn: vi.fn() },
       on: (): (() => void) => () => {},
     }
-    installTimelineReportConfig(ctx as never, () => REPORT_MAX_TOKENS_TARGET)
+    const adapter = installTimelineReportConfig(ctx as never, () => REPORT_MAX_TOKENS_TARGET)
     await new Promise(resolve => setTimeout(resolve, 30))
     expect(timelineReportConfigStatus.skipped).toBe('no-row')
     expect(timelineReportConfigStatus.installed).toBe(false)
+    // This row stays absent, so its bounded retry would otherwise keep reporting
+    // into the module-global status while a later case is examining it.
+    adapter.dispose()
   })
 
   it('reports no-seam without the configEditor service', async () => {

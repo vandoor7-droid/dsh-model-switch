@@ -25,7 +25,11 @@ export interface ModelSwitchSettingsView {
   visionProvider?: string; visionModel?: string
   /** Report route for the official Timeline plugin; both unset means it follows the conversation model. */
   timelineReportProvider?: string; timelineReportModel?: string
-  /** Report reasoning effort; unset means the pinned model's own default. */
+  /**
+   * Report reasoning effort.
+   * @deprecated No longer read or written: the official Timeline row owns every
+   * report control, and this plugin only decides which model answers.
+   */
   timelineReportReasoningEffort?: string
   /** Output budget written onto the official Timeline row; unset/0 means the plugin target. */
   timelineReportMaxTokens?: number
@@ -38,6 +42,10 @@ export interface ModelSwitchSettingsView {
    * value is an explicit `false`, matching the host's own `!== false` read.
    */
   contextWindowSync?: boolean
+  /** Compaction headroom in tokens, replacing the official 65,536; unset keeps it. */
+  compactionHeadroomTokens?: number
+  /** Summarization output budget; unset keeps the official `maxTokens ?? headroom` rule. */
+  compactionMaxTokens?: number
   /**
    * Session → pinned group; the switcher writes this and nothing else.
    * @deprecated Frozen with the per-provider multi-group feature; the switcher no longer writes it.
@@ -101,7 +109,11 @@ export interface CapabilityRouteView { provider?: string; model?: string }
 /** The memory distillation route plus the reasoning effort a distillation call carries. */
 export interface MemoryRouteView { provider?: string; model?: string; reasoningEffort?: string }
 /** The report route plus the output budget this plugin writes onto the official row. */
-export interface TimelineReportView extends MemoryRouteView { maxTokens?: number }
+/** The report row this plugin edits: the pinned pair and the official row's budget. */
+export interface TimelineReportView extends CapabilityRouteView { maxTokens?: number }
+
+/** This plugin's compaction-threshold overrides; both unset keeps official behaviour. */
+export interface CompactionThresholdView { headroomTokens?: number | undefined; maxTokens?: number | undefined }
 
 export const SUBAGENT_SETTINGS_FIELDS = Object.freeze({ mode: 'subagentMode', provider: 'subagentProvider', model: 'subagentModel', reasoningEffort: 'subagentReasoningEffort' } as const)
 
@@ -139,8 +151,16 @@ export const TITLE_SETTINGS_FIELDS = Object.freeze({ provider: 'titleProvider', 
 export const MEMORY_SETTINGS_FIELDS = Object.freeze({ provider: 'memoryProvider', model: 'memoryModel', reasoningEffort: 'memoryReasoningEffort' } as const)
 /** Vision backend route handed to dsh-vision-router when it follows its own chain. */
 export const VISION_SETTINGS_FIELDS = Object.freeze({ provider: 'visionProvider', model: 'visionModel' } as const)
-/** Report route handed to the official Timeline plugin when it follows its own default. */
-export const TIMELINE_REPORT_SETTINGS_FIELDS = Object.freeze({ provider: 'timelineReportProvider', model: 'timelineReportModel', reasoningEffort: 'timelineReportReasoningEffort', maxTokens: 'timelineReportMaxTokens' } as const)
+/**
+ * Report route handed to the official Timeline plugin when it follows its own default.
+ *
+ * No reasoning effort: a report's controls belong to the official row, so this row
+ * edits only the answering pair and the budget written onto that row.
+ */
+export const TIMELINE_REPORT_SETTINGS_FIELDS = Object.freeze({ provider: 'timelineReportProvider', model: 'timelineReportModel', maxTokens: 'timelineReportMaxTokens' } as const)
+
+/** Compaction thresholds; both unset leaves the official 65,536 headroom in charge. */
+export const COMPACTION_THRESHOLD_SETTINGS_FIELDS = Object.freeze({ headroomTokens: 'compactionHeadroomTokens', maxTokens: 'compactionMaxTokens' } as const)
 
 export function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView {
   return { mode: settings.subagentMode, ...(settings.subagentProvider === undefined ? {} : { provider: settings.subagentProvider }), ...(settings.subagentModel === undefined ? {} : { model: settings.subagentModel }), ...(settings.subagentReasoningEffort === undefined ? {} : { reasoningEffort: settings.subagentReasoningEffort }) }
@@ -150,7 +170,8 @@ export function deriveCompactionSettings(settings: ModelSwitchSettingsView): Cap
 export function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.titleProvider === undefined ? {} : { provider: settings.titleProvider }), ...(settings.titleModel === undefined ? {} : { model: settings.titleModel }) } }
 export function deriveMemorySettings(settings: ModelSwitchSettingsView): MemoryRouteView { return { ...(settings.memoryProvider === undefined ? {} : { provider: settings.memoryProvider }), ...(settings.memoryModel === undefined ? {} : { model: settings.memoryModel }), ...(settings.memoryReasoningEffort === undefined ? {} : { reasoningEffort: settings.memoryReasoningEffort }) } }
 export function deriveVisionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.visionProvider === undefined ? {} : { provider: settings.visionProvider }), ...(settings.visionModel === undefined ? {} : { model: settings.visionModel }) } }
-export function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): TimelineReportView { return { ...(settings.timelineReportProvider === undefined ? {} : { provider: settings.timelineReportProvider }), ...(settings.timelineReportModel === undefined ? {} : { model: settings.timelineReportModel }), ...(settings.timelineReportReasoningEffort === undefined ? {} : { reasoningEffort: settings.timelineReportReasoningEffort }), ...(settings.timelineReportMaxTokens === undefined ? {} : { maxTokens: settings.timelineReportMaxTokens }) } }
+export function deriveCompactionThresholdSettings(settings: ModelSwitchSettingsView): CompactionThresholdView { return { ...(settings.compactionHeadroomTokens === undefined ? {} : { headroomTokens: settings.compactionHeadroomTokens }), ...(settings.compactionMaxTokens === undefined ? {} : { maxTokens: settings.compactionMaxTokens }) } }
+export function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): TimelineReportView { return { ...(settings.timelineReportProvider === undefined ? {} : { provider: settings.timelineReportProvider }), ...(settings.timelineReportModel === undefined ? {} : { model: settings.timelineReportModel }), ...(settings.timelineReportMaxTokens === undefined ? {} : { maxTokens: settings.timelineReportMaxTokens }) } }
 /** Whether both fields of a model route form a complete pair; an incomplete pair stays off. */
 export function routePairConfigured(route: CapabilityRouteView | undefined): boolean {
   return route !== undefined && (route.provider ?? '').trim() !== '' && (route.model ?? '').trim() !== ''

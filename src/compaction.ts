@@ -409,6 +409,74 @@ export function composeCompactionConfig(
   return { ...forwarded, summarizationProvider: route.provider, summarizationModel: route.model }
 }
 
+/** This plugin's own compaction-threshold overrides, as one settings slice. */
+export interface CompactionThresholdOverrides {
+  /** Replacement for the official `headroomTokens`; absent keeps the official value. */
+  readonly headroomTokens?: number | undefined
+  /** Explicit summarization output budget; absent keeps the official derivation. */
+  readonly maxTokens?: number | undefined
+}
+
+/**
+ * The official `compaction-basic` headroom default (`config.ts:75`), in tokens.
+ *
+ * It is a FIXED subtraction, not a fraction: the engine triggers at
+ * `min(0.8W, W - reserved - headroom)`, so on any window below roughly 330k this
+ * term — not the 80% fraction — decides when a session compacts, and a 200k group
+ * compacts at about half full.
+ */
+export const OFFICIAL_HEADROOM_TOKENS = 65_536
+
+/** Smallest headroom this plugin will write; below it no window can hold a session. */
+export const MIN_HEADROOM_TOKENS = 1_024
+
+/** Smallest summarization budget this plugin will write. */
+export const MIN_SUMMARY_TOKENS = 256
+
+/** A token count this module accepts, or undefined for anything else. */
+function tokenCountOf(value: unknown, minimum: number): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum ? value : undefined
+}
+
+/**
+ * The official row's config with this plugin's threshold overrides applied.
+ *
+ * Both consumers must read the SAME config or the settings page and the engine
+ * disagree about when a session compacts: the engine this row constructs, and the
+ * policy the group routes price (see `officialConfig` in `twin-adapter.ts`).
+ *
+ * Only the two threshold keys are touched. A deployment that set neither gets the
+ * forwarded object back unchanged, so its behaviour is byte-identical, and a
+ * malformed value is ignored rather than handed to the engine (which answers a bad
+ * policy by throwing on every pressure check, silently disabling compaction).
+ * @param forwarded - config the official compaction-basic row was configured with.
+ * @param overrides - the two values live settings ask for.
+ * @returns The config to construct the engine with.
+ */
+export function effectiveCompactionConfig(
+  forwarded: BasicCompactionConfig,
+  overrides: CompactionThresholdOverrides,
+): BasicCompactionConfig {
+  const headroomTokens = tokenCountOf(overrides.headroomTokens, MIN_HEADROOM_TOKENS)
+  const explicitTokens = tokenCountOf(overrides.maxTokens, MIN_SUMMARY_TOKENS)
+  if (headroomTokens === undefined && explicitTokens === undefined) return forwarded
+  const carried = forwarded as { readonly headroomTokens?: unknown; readonly maxTokens?: unknown }
+  // The engine derives its summarization budget as `maxTokens ?? headroomTokens`
+  // (`config.ts:76`), so lowering the headroom alone would squeeze the summary call
+  // too — the exact trap the headroom doc warns about. Whenever an override is in
+  // play the budget is pinned: to the explicit value, else to whatever the row
+  // already carried, else to the official default.
+  const maxTokens = explicitTokens
+    ?? tokenCountOf(carried.maxTokens, MIN_SUMMARY_TOKENS)
+    ?? tokenCountOf(carried.headroomTokens, MIN_SUMMARY_TOKENS)
+    ?? OFFICIAL_HEADROOM_TOKENS
+  return {
+    ...forwarded,
+    ...(headroomTokens === undefined ? {} : { headroomTokens }),
+    maxTokens,
+  }
+}
+
 /**
  * Locate the official compaction row in the loader tree.
  * Disabled entries stay in the tree, so a name-matched disable still matches.
@@ -456,6 +524,27 @@ function currentCompactionRoute(ctx: Context): CompactionRoute | undefined {
     return undefined
   }
   return compactionRouteOf(settings)
+}
+
+/**
+ * The threshold overrides live settings ask for.
+ *
+ * Read structurally, exactly like the summarization route above, so this row keeps
+ * working on official defaults when the `model-switch` host row is disabled.
+ * @param ctx - a context that can reach the host settings.
+ * @returns The two overrides; both absent unless the deployment set them.
+ */
+export function thresholdOverridesOf(ctx: Context): CompactionThresholdOverrides {
+  let settings: ModelSwitchSettings | undefined
+  try {
+    settings = ctx.get('modelSwitch', false)?.currentSettings()
+  } catch {
+    settings = undefined
+  }
+  return {
+    ...(settings?.compactionHeadroomTokens === undefined ? {} : { headroomTokens: settings.compactionHeadroomTokens }),
+    ...(settings?.compactionMaxTokens === undefined ? {} : { maxTokens: settings.compactionMaxTokens }),
+  }
 }
 
 /**
@@ -923,7 +1012,10 @@ async function runReconcile(ctx: Context, state: CompactionRowState): Promise<vo
     return
   }
   state.missingRow = false
-  const config = composeCompactionConfig(forwardedConfig(entry), currentCompactionRoute(ctx))
+  const config = composeCompactionConfig(
+    effectiveCompactionConfig(forwardedConfig(entry), thresholdOverridesOf(ctx)),
+    currentCompactionRoute(ctx),
+  )
   const signature = JSON.stringify(config)
   if (state.signature === signature && state.engine) return
   await disposeEngine(ctx, state)

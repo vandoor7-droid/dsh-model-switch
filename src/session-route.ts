@@ -297,11 +297,6 @@ export function resolveCapabilityRoute(
   return groupRoute(settings, provider, capability, sessionId) ?? deploymentRoute(settings, capability)
 }
 
-/** The report route plus the reasoning effort the report call carries. */
-export interface TimelineReportResolvedRoute extends CapabilityRoute {
-  readonly reasoningEffort?: string
-}
-
 /**
  * The route one Timeline interval report should run on.
  *
@@ -312,8 +307,9 @@ export interface TimelineReportResolvedRoute extends CapabilityRoute {
  * too — the group table is read for the provider a report is about to use, not
  * only for the group routes this plugin registers adapters for.
  *
- * The effort rides the same layering: the layer that pinned the pair also names
- * its effort, so a group never borrows another layer's effort for its own model.
+ * Only the pair is answered. The report's controls — reasoning effort, output
+ * budget — belong to the official Timeline row that builds the request, and this
+ * plugin never supplies them: a pin decides which model answers, nothing else.
  * @param settings - live Model Switch settings.
  * @param provider - the provider the report would otherwise use (the session's).
  * @param sessionId - the session the report belongs to, when known.
@@ -323,25 +319,16 @@ export function timelineReportRouteOf(
   settings: RouteBearingSettings | undefined,
   provider: string | undefined,
   sessionId?: string,
-): TimelineReportResolvedRoute | undefined {
+): CapabilityRoute | undefined {
   const globalGroup = timelineReportGlobalGroup(settings, provider, sessionId)
   const fromGroup = pairOf(globalGroup?.routes, CAPABILITY_FIELDS.timelineReport)
-  if (fromGroup !== undefined) return withEffort(fromGroup, globalGroup?.routes.timelineReportReasoningEffort)
+  if (fromGroup !== undefined) return fromGroup
   // A group route names its own main provider, so that provider's default group is
   // the next layer; an ordinary provider is its own key.
   const groupProvider = globalGroup?.main?.provider ?? provider ?? ''
   const fromProvider = pairOf(groupOfCanonical(settings?.providerGroups, groupProvider), CAPABILITY_FIELDS.timelineReport)
-  if (fromProvider !== undefined) {
-    return withEffort(fromProvider, groupOfCanonical(settings?.providerGroups, groupProvider)?.timelineReportReasoningEffort)
-  }
-  const flat = deploymentRoute(settings, 'timelineReport')
-  if (flat === undefined) return undefined
-  return withEffort(flat, settings?.timelineReportReasoningEffort)
-}
-
-/** Attach one layer's own reasoning effort, when that layer named one. */
-function withEffort(route: CapabilityRoute, effort: string | undefined): TimelineReportResolvedRoute {
-  return present(effort) ? { ...route, reasoningEffort: effort } : route
+  if (fromProvider !== undefined) return fromProvider
+  return deploymentRoute(settings, 'timelineReport')
 }
 
 /**

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import type { InjectFace, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { deriveAutoReviewAllowlist, routePairConfigured, subagentModeForEnabled, type CapabilityRouteView, type MemoryRouteView, type ModelSwitchSettingsView, type TimelineReportView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js'
+import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots'
+import { deriveAutoReviewAllowlist, routePairConfigured, subagentModeForEnabled, type CapabilityRouteView, type CompactionThresholdView, type MemoryRouteView, type ModelSwitchSettingsView, type TimelineReportView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js'
 import { DEFAULT_READ_ONLY_TOOLS, isAllowedByList, resolveToolSource, validateAllowEntry } from '../tool-allowlist.js'
 import { groupOf, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
 import { normalizeConfigGroups, type ConfigGroup } from '../config-group.js'
@@ -10,6 +10,7 @@ import { ConfigGroupsCard } from './ConfigGroupsCard.js'
 import { capabilityGroupPins, type CapabilityGroupPin } from '../session-route.js'
 import type { RuntimeCapabilities } from '../runtime-capabilities.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
+import { DEFAULT_ENGINE_POLICY, type EnginePressurePolicy } from '../context-window-sync.js'
 import { isAgentRole, matchCatalogModel } from './antigravity-catalog.ts'
 import { deriveRouteChoices, groupProviderChoices as groupProviderOptions, selectRouteModel, useSettingsCatalog, type Choice, type RouteModelSelection, type SettingsCatalogPayload } from './main-row-controller.js'
 import css from './ModelSwitchSettings.module.css'
@@ -17,7 +18,7 @@ import type { ConfigViewForm, ConfigViewOp } from './derived-config-form.js'
 
 export interface ModelSwitchSettingsFace {
   t: (key: ModelSwitchLocaleKey) => string
-  hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; timelineReportSettings: ConfigViewForm<TimelineReportView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
+  hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; timelineReportSettings: ConfigViewForm<TimelineReportView>; compactionThresholdSettings: ConfigViewForm<CompactionThresholdView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
   capabilities: RuntimeCapabilities
   /**
    * Apply one row's changes as a SINGLE revision-fenced write, so a refused
@@ -29,6 +30,8 @@ export interface ModelSwitchSettingsFace {
   saveMemory: (ops: readonly ConfigViewOp<MemoryRouteView>[]) => Promise<void>
   /** The Timeline report row save; its ops carry the reasoning-effort field and the output budget alongside the pair. */
   saveTimelineReport: (ops: readonly ConfigViewOp<TimelineReportView>[]) => Promise<void>
+  /** The compaction threshold save; headroom and summary budget land as one write. */
+  saveCompactionThreshold: (ops: readonly ConfigViewOp<CompactionThresholdView>[]) => Promise<void>
   /** Persist the read-only skip switch and its allowlist as one atomic write. */
   saveReviewAllowlist: (value: { enabled: boolean; tools: readonly string[] }) => Promise<void>
   /** The Host's live tool catalog; absent on a Host without the `tools` RPC endpoint. */
@@ -39,6 +42,8 @@ export interface ModelSwitchSettingsFace {
   saveConfigGroup: (groupId: string, group: ConfigGroup | undefined) => Promise<void>
   /** Flip the global-groups switch. */
   setConfigGroupsEnabled: (enabled: boolean) => Promise<void>
+  /** Flip the effective-window narrowing switch. */
+  setContextWindowSync: (enabled: boolean) => Promise<void>
   loadCatalog: () => Promise<SettingsCatalogPayload>
   /** Host capabilities long-poll; absent in legacy faces, which keep the static-capabilities path. */
   subscribeProviderOrder?: (listener: () => void) => () => void
@@ -46,8 +51,15 @@ export interface ModelSwitchSettingsFace {
   providerRoleOf?: (key: string) => string
 }
 
-export type ModelSwitchSettingsProps = PropsRuntime<'settings.section'> & InjectFace<ModelSwitchSettingsFace>
-type RouteId = 'subagent' | 'autoReview' | 'compaction' | 'sessionTitle' | 'memory' | 'vision' | 'timelineReport' | 'providerGroups' | 'allowlist'
+/**
+ * The page's props: only the injected face.
+ *
+ * It reads nothing from the surface that renders it, so the Settings section and the
+ * sidebar panel render the SAME component from the same face — a control can never
+ * exist in one projection and not the other.
+ */
+export type ModelSwitchSettingsProps = InjectFace<ModelSwitchSettingsFace>
+type RouteId = 'subagent' | 'autoReview' | 'compaction' | 'compactionThreshold' | 'windowSync' | 'sessionTitle' | 'memory' | 'vision' | 'timelineReport' | 'providerGroups' | 'allowlist'
 type RouteIconKind = RouteId
 
 /** The report budget written onto the official row when the deployment set none. */
@@ -55,6 +67,32 @@ const REPORT_BUDGET_TARGET = 8192
 
 /** 16384 is the largest value the official response byte cap can still hold. */
 const REPORT_BUDGET_CHOICES: Choice[] = [4096, 8192, 12288, 16384].map(value => ({ id: String(value), name: String(value) }))
+
+/**
+ * The report budget the card SHOWS for one draft.
+ *
+ * A stored 0 means "use the plugin target" everywhere else in this plugin
+ * (`reportMaxTokensOf` reads it that way, and the host drops 0 from its snapshot),
+ * so the card must never render it as a literal 0.
+ */
+function reportBudgetOf(draft: TimelineReportView | undefined): number {
+  const stored = draft?.maxTokens
+  return stored !== undefined && stored > 0 ? stored : REPORT_BUDGET_TARGET
+}
+
+/**
+ * Headroom choices: the official 65,536, then the values that actually move a
+ * short window. Every one of them is a number the engine's own schema accepts.
+ */
+const HEADROOM_CHOICES: Choice[] = [65_536, 32_768, 16_384, 8_192].map(value => ({ id: String(value), name: String(value) }))
+
+/** Summarization budgets; the official rule derives one from the headroom when empty. */
+const SUMMARY_BUDGET_CHOICES: Choice[] = [16_384, 32_768, 65_536].map(value => ({ id: String(value), name: String(value) }))
+
+/** A token count worth writing, or undefined to unset the field. */
+function writableTokens(value: number | undefined, minimum: number): number | undefined {
+  return value !== undefined && Number.isSafeInteger(value) && value >= minimum ? value : undefined
+}
 
 function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
 function compact(...values: Array<string | undefined>): string { return values.filter((value): value is string => value !== undefined && value !== '').join(' · ') }
@@ -249,6 +287,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const memory = props.useMemorySettings(value => value)
   const vision = props.useVisionSettings(value => value)
   const timelineReport = props.useTimelineReportSettings(value => value)
+  const compactionThreshold = props.useCompactionThresholdSettings(value => value)
   const switchSettings = props.useSwitchSettings(value => value)
   const [open, setOpen] = useState<RouteId | undefined>()
   const [subagentDraft, setSubagentDraft, resetSubagent] = useDraft(subagent)
@@ -258,6 +297,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const [memoryDraft, setMemoryDraft, resetMemory] = useDraft(memory)
   const [visionDraft, setVisionDraft, resetVision] = useDraft(vision)
   const [timelineReportDraft, setTimelineReportDraft, resetTimelineReport] = useDraft(timelineReport)
+  const [compactionThresholdDraft, setCompactionThresholdDraft, resetCompactionThreshold] = useDraft(compactionThreshold)
   const [busy, setBusy] = useState<RouteId | undefined>()
   const [message, setMessage] = useState<{ route: RouteId; text: string } | undefined>()
   /** The provider whose single (default) group the card below edits. */
@@ -373,20 +413,31 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const autoReviewOn = routePairConfigured(autoReview.value)
   const compactionChoices = deriveRouteChoices(groups, compactionDraft)
   const compactionOn = routePairConfigured(compaction.value)
+  /**
+   * The policy the engine will be built with, as far as this page can price it.
+   *
+   * The derivation also merges the official row's own `modelPolicies`, which this page
+   * cannot read, so a group's preview stays an estimate that now tracks the headroom
+   * this plugin actually writes.
+   */
+  const thresholdPolicy: EnginePressurePolicy = compactionThreshold.value?.headroomTokens === undefined
+    ? DEFAULT_ENGINE_POLICY
+    : { ...DEFAULT_ENGINE_POLICY, headroomTokens: compactionThreshold.value.headroomTokens }
+  const thresholdSummary = ((): string => {
+    const headroom = compactionThresholdDraft?.headroomTokens
+    const budget = compactionThresholdDraft?.maxTokens
+    if (headroom === undefined && budget === undefined) return props.t('compactionThresholdOff')
+    const effectiveHeadroom = headroom ?? DEFAULT_ENGINE_POLICY.headroomTokens
+    return props.t('compactionThresholdSummary')
+      .replace('{headroom}', String(effectiveHeadroom))
+      .replace('{budget}', String(budget ?? effectiveHeadroom))
+  })()
+  /** The narrowing switch reads the stored document, so both projections agree. */
+  const windowSyncOn = switchSettings.value?.contextWindowSync !== false
   const titleChoices = deriveRouteChoices(groups, titleDraft)
   const memoryChoices = deriveRouteChoices(groups, memoryDraft)
   const visionChoices = deriveRouteChoices(groups, visionDraft)
   const timelineReportChoices = deriveRouteChoices(groups, timelineReportDraft)
-  const timelineReportCatalogModel = matchCatalogModel(groups.find(group => group.id === timelineReportDraft?.provider)?.models ?? [], timelineReportDraft?.model)
-  // The effort list is what the PINNED model publishes, so a model without any
-  // effort is gated rather than offered an empty choice.
-  const timelineReportEffortAvailable = (timelineReportCatalogModel?.model.reasoning?.efforts ?? []).length > 0
-  const timelineReportEfforts = ((): Choice[] => {
-    const efforts = (timelineReportCatalogModel?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
-    const current = timelineReportDraft?.reasoningEffort
-    if (current !== undefined && current !== '' && !efforts.some(option => option.id === current)) efforts.push({ id: current, name: current })
-    return efforts
-  })()
   const memoryCatalogModel = matchCatalogModel(groups.find(group => group.id === memoryDraft?.provider)?.models ?? [], memoryDraft?.model)
   const memoryEfforts = ((): Choice[] => {
     const efforts = (memoryCatalogModel?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
@@ -624,13 +675,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     if (current !== undefined && current !== '' && !efforts.some(option => option.id === current)) efforts.push({ id: current, name: current })
     return efforts
   })()
-  const groupReportMatched = matchCatalogModel(groups.find(group => group.id === (groupDraft?.timelineReportProvider ?? ''))?.models ?? [], groupDraft?.timelineReportModel ?? '')
-  const groupReportEfforts = ((): Choice[] => {
-    const efforts: Choice[] = (groupReportMatched?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
-    const current = groupDraft?.timelineReportReasoningEffort
-    if (current !== undefined && current !== '' && !efforts.some(option => option.id === current)) efforts.push({ id: current, name: current })
-    return efforts
-  })()
   const groupSubMatched = matchCatalogModel(groups.find(group => group.id === (groupDraft?.subagentProvider ?? ''))?.models ?? [], groupDraft?.subagentModel ?? '')
   const groupSubEfforts = ((): Choice[] => {
     const efforts: Choice[] = (groupSubMatched?.model.reasoning?.efforts ?? []).map(effort => ({ id: effort.id, name: effort.name }))
@@ -683,8 +727,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         const provider = timelineReportDraft?.provider ?? catalogSeed?.provider
         const model = timelineReportDraft?.model ?? catalogSeed?.model
         if (provider === undefined || model === undefined) return draft
-        const effort = timelineReportDraft?.reasoningEffort
-        return { ...draft, timelineReportProvider: provider, timelineReportModel: model, ...(effort === undefined || effort === '' ? {} : { timelineReportReasoningEffort: effort }) }
+        return { ...draft, timelineReportProvider: provider, timelineReportModel: model }
       }
       const provider = active.subagentProvider ?? catalogSeed?.provider
       const model = active.subagentModel ?? catalogSeed?.model
@@ -777,6 +820,21 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         </div><Actions t={props.t} busy={busy === 'compaction'} disabled={compactionDisabled} {...(message?.route === 'compaction' ? { message: message.text } : {})} onCancel={() => { resetCompaction(); setMessage(undefined) }} onSave={saveCompaction} /></>}
       </RouteCard>
 
+      <RouteCard title={props.t('compactionThreshold')} summary={thresholdSummary} hint={props.t('compactionThresholdHelp')} icon="compaction" open={open === 'compactionThreshold'} onToggle={() => { toggle('compactionThreshold') }}>
+        {compactionThresholdDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <>
+          <div className={css.formGrid}>
+            <Field label={props.t('compactionThresholdHeadroom')} value={String(compactionThresholdDraft.headroomTokens ?? DEFAULT_ENGINE_POLICY.headroomTokens)} disabled={busy !== undefined || !compactionThreshold.writable} choices={HEADROOM_CHOICES} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, headroomTokens: Number.isFinite(next) && next > 0 ? next : undefined }) }} />
+            <Field label={props.t('compactionThresholdBudget')} value={compactionThresholdDraft.maxTokens === undefined ? '' : String(compactionThresholdDraft.maxTokens)} disabled={busy !== undefined || !compactionThreshold.writable} choices={SUMMARY_BUDGET_CHOICES} emptyLabel={props.t('compactionThresholdFollow')} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, maxTokens: value === '' || !Number.isFinite(next) || next <= 0 ? undefined : next }) }} />
+          </div>
+          <p className={css.hint}>{props.t('compactionThresholdEffective')}</p>
+          <Actions t={props.t} busy={busy === 'compactionThreshold'} disabled={busy !== undefined || !compactionThreshold.writable} {...(message?.route === 'compactionThreshold' ? { message: message.text } : {})} onCancel={() => { resetCompactionThreshold(); setMessage(undefined) }} onSave={() => { void run('compactionThreshold', () => props.saveCompactionThreshold([{ field: 'headroomTokens', value: writableTokens(compactionThresholdDraft.headroomTokens, 1024) }, { field: 'maxTokens', value: writableTokens(compactionThresholdDraft.maxTokens, 256) }])) }} />
+        </>}
+      </RouteCard>
+
+      <RouteCard title={props.t('windowSync')} summary={windowSyncOn ? props.t('windowSyncOn') : props.t('windowSyncOff')} hint={props.t('windowSyncHelp')} icon="compaction" open={open === 'windowSync'} onToggle={() => { toggle('windowSync') }} trailing={<InstantSwitch checked={windowSyncOn} disabled={busy !== undefined || !switchSettings.writable} label={props.t('windowSync')} onChange={value => { void run('windowSync', () => props.setContextWindowSync(value)) }} />}>
+        <p className={css.hint}>{props.t('windowSyncHelp')}</p>
+      </RouteCard>
+
       <RouteCard title={props.t('sessionTitle')} summary={titleDraft === undefined ? props.t('loading') : titleOn ? routeName(groups, titleDraft) : props.t('titleFollow')} hint={props.t('titleHelp')} note={groupNote(props.t, groupPins.title)} icon="sessionTitle" open={open === 'sessionTitle' && titleOn} onToggle={() => { if (titleOn) toggle('sessionTitle') }} expandable={titleOn} trailing={titleDraft === undefined ? undefined : <InstantSwitch checked={titleOn} disabled={titleSwitchDisabled} label={props.t('sessionTitle')} onChange={persistTitleEnabled} />}>
         {titleDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('titleRouteHelp')}</p><div className={css.formGrid}>
           <Field label={props.t('provider')} value={titleDraft.provider ?? ''} disabled={busy !== undefined || !sessionTitle.writable} choices={titleChoices.providers} onChange={provider => { const first = groups.find(group => group.id === provider)?.models[0]; setTitleDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />
@@ -803,16 +861,18 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         </div><Actions t={props.t} busy={busy === 'vision'} disabled={busy !== undefined || !vision.writable} {...(message?.route === 'vision' ? { message: message.text } : {})} onCancel={() => { resetVision(); setMessage(undefined) }} onSave={() => { void run('vision', () => props.saveCapability('vision', pairOps(visionDraft))) }} /></>}
       </RouteCard> : null}
 
-      {TIMELINE_REPORT_CAPABILITY_UI ? <RouteCard title={props.t('timelineReport')} summary={timelineReportDraft === undefined ? props.t('loading') : routePairConfigured(timelineReportDraft) ? routeName(groups, timelineReportDraft) : props.t('timelineReportFollow')} hint={props.t('timelineReportHelp')} note={groupNote(props.t, groupPins.timelineReport)} icon="timelineReport" open={open === 'timelineReport'} onToggle={() => { toggle('timelineReport') }}>
+      {TIMELINE_REPORT_CAPABILITY_UI ? <RouteCard title={props.t('timelineReport')} summary={timelineReportDraft === undefined ? props.t('loading') : compact(routePairConfigured(timelineReportDraft) ? routeName(groups, timelineReportDraft) : props.t('timelineReportFollow'), props.t('timelineReportBudgetSummary').replace('{tokens}', String(reportBudgetOf(timelineReportDraft))))} hint={props.t('timelineReportHelp')} note={groupNote(props.t, groupPins.timelineReport)} icon="timelineReport" open={open === 'timelineReport'} onToggle={() => { toggle('timelineReport') }}>
         {timelineReportDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('timelineReportRouteHelp')}</p>
+          <p className={css.hint}>{props.t('timelineReportRouteOnly')}</p>
           <p className={css.hint}>{props.t('timelineReportBudgetHelp')}</p>
-          {reviewStatus?.timelineReport === undefined ? null : <p className={css.statusLine}>{(() => { const status = reviewStatus.timelineReport; return status.installed && status.maxTokens !== undefined ? props.t('timelineReportBudgetArmed').replace('{tokens}', String(status.maxTokens)) : props.t('timelineReportBudgetIdle').replace('{reason}', status.routeSkipped ?? 'no-row') })()}</p>}
+          {reviewStatus?.timelineReport === undefined
+            ? <p className={css.statusLine}>{props.t('timelineReportBudgetUnreported').replace('{tokens}', String(reportBudgetOf(timelineReportDraft)))}</p>
+            : <p className={css.statusLine}>{(() => { const status = reviewStatus.timelineReport; return status.installed && status.maxTokens !== undefined ? props.t('timelineReportBudgetArmed').replace('{tokens}', String(status.maxTokens)) : props.t('timelineReportBudgetIdle').replace('{reason}', status.routeSkipped ?? 'no-row') })()}</p>}
           <div className={css.formGrid}>
           <Field label={props.t('provider')} value={timelineReportDraft.provider ?? ''} disabled={busy !== undefined || !timelineReport.writable} choices={timelineReportChoices.providers} onChange={provider => { const first = groups.find(group => group.id === provider)?.models[0]; setTimelineReportDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />
           <Field label={props.t('model')} value={timelineReportDraft.model ?? ''} disabled={busy !== undefined || !timelineReport.writable} choices={timelineReportChoices.models} onChange={model => { setTimelineReportDraft({ ...timelineReportDraft, model }) }} />
-          <Field label={props.t('memoryEffort')} value={timelineReportDraft.reasoningEffort ?? ''} disabled={busy !== undefined || !timelineReport.writable || !timelineReportEffortAvailable} choices={timelineReportEfforts} emptyLabel={props.t('effortAuto')} onChange={effort => { setTimelineReportDraft({ ...timelineReportDraft, reasoningEffort: effort }) }} />
-          <Field label={props.t('timelineReportBudget')} value={String(timelineReportDraft.maxTokens ?? REPORT_BUDGET_TARGET)} disabled={busy !== undefined || !timelineReport.writable} choices={REPORT_BUDGET_CHOICES} onChange={value => { const next = Number(value); setTimelineReportDraft({ ...timelineReportDraft, maxTokens: Number.isFinite(next) && next > 0 ? next : REPORT_BUDGET_TARGET }) }} />
-        </div><Actions t={props.t} busy={busy === 'timelineReport'} disabled={busy !== undefined || !timelineReport.writable} {...(message?.route === 'timelineReport' ? { message: message.text } : {})} onCancel={() => { resetTimelineReport(); setMessage(undefined) }} onSave={() => { const effort = (timelineReportDraft.reasoningEffort ?? '').trim(); const budget = timelineReportDraft.maxTokens; void run('timelineReport', () => props.saveTimelineReport([...pairOps(timelineReportDraft), { field: 'reasoningEffort', value: effort === '' ? undefined : effort }, { field: 'maxTokens', value: budget === undefined || budget === 0 ? undefined : budget }])) }} /></>}
+          <Field label={props.t('timelineReportBudget')} value={String(reportBudgetOf(timelineReportDraft))} disabled={busy !== undefined || !timelineReport.writable} choices={REPORT_BUDGET_CHOICES} onChange={value => { const next = Number(value); setTimelineReportDraft({ ...timelineReportDraft, maxTokens: Number.isFinite(next) && next > 0 ? next : REPORT_BUDGET_TARGET }) }} />
+        </div><Actions t={props.t} busy={busy === 'timelineReport'} disabled={busy !== undefined || !timelineReport.writable} {...(message?.route === 'timelineReport' ? { message: message.text } : {})} onCancel={() => { resetTimelineReport(); setMessage(undefined) }} onSave={() => { const budget = timelineReportDraft.maxTokens; void run('timelineReport', () => props.saveTimelineReport([...pairOps(timelineReportDraft), { field: 'maxTokens', value: budget === undefined || budget === 0 ? undefined : budget }])) }} /></>}
       </RouteCard> : null}
     </section>
 
@@ -862,6 +922,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       t={props.t}
       catalog={groups}
       groups={configGroups}
+      policy={thresholdPolicy}
       enabled={switchSettings.value?.configGroupsEnabled !== false}
       disabled={busy !== undefined || switchSettings.status !== 'ready' || !switchSettings.writable}
       busy={configGroupBusy}
@@ -984,13 +1045,13 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <div className={css.rowCopy}>
               <span className={css.rowTitle}>{props.t('timelineReport')}</span>
               <p className={css.hint}>{groupTimelineReport === undefined ? props.t('timelineReportFollow') : routeName(groups, groupTimelineReport)}</p>
+              <p className={css.hint}>{props.t('timelineReportBudgetDeployment')}</p>
             </div>
             <InstantSwitch checked={groupTimelineReport !== undefined} disabled={groupControlsDisabled || (groupTimelineReport === undefined && catalogSeed === undefined && timelineReportDraft === undefined)} label={props.t('timelineReport')} onChange={value => { if (value) enableGroupCapability('timelineReport'); else disableGroupCapability('timelineReport') }} />
           </div>
           {groupTimelineReport === undefined ? null : <div className={css.formGrid}>
             <Field label={props.t('provider')} value={groupTimelineReport.provider} disabled={groupControlsDisabled} choices={groupTimelineReportChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportProvider: provider, timelineReportModel: first?.id ?? '' }) }} />
             <Field label={props.t('model')} value={groupTimelineReport.model} disabled={groupControlsDisabled} choices={groupTimelineReportChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportModel: model }) }} />
-            <Field label={props.t('effort')} value={groupDraft.timelineReportReasoningEffort ?? ''} disabled={groupControlsDisabled} choices={groupReportEfforts} emptyLabel={props.t('providerDefault')} onChange={effort => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportReasoningEffort: effort }) }} />
           </div>}
 
           <Actions t={props.t} busy={busy === 'providerGroups'} disabled={groupControlsDisabled || groupProvider === ''}

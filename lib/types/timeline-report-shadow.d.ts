@@ -23,7 +23,13 @@
  * resolve shortly after boot. Where the context never resolves through a plain
  * property, the redirect needs an upstream seam (see `docs/seam-gap.md`).
  *
- * Only `prepareCall` is redirected. Timeline is the sole consumer of that
+ * Only `prepareCall` is redirected, and only its `(provider, model)` pair. The
+ * caller's own control configurator is passed straight through, because that
+ * callback is where Timeline resolves the report's controls — its row's
+ * `reportReasoningEffort`, and `min(model.defaultMaxTokens, reportMaxTokens)` for
+ * the output budget. Providing a configurator of our own would answer "which
+ * model" AND "with what budget", and the row's own settings would silently stop
+ * applying to a redirected report. Timeline is the sole consumer of that
  * context's `llm`, and every call it makes there is a report, so no marker is
  * needed to tell reports from conversation traffic. Redirecting at
  * `prepareCall` rather than at the stream keeps two things intact: the

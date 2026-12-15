@@ -30,7 +30,11 @@ export interface ModelSwitchSettingsView {
     /** Report route for the official Timeline plugin; both unset means it follows the conversation model. */
     timelineReportProvider?: string;
     timelineReportModel?: string;
-    /** Report reasoning effort; unset means the pinned model's own default. */
+    /**
+     * Report reasoning effort.
+     * @deprecated No longer read or written: the official Timeline row owns every
+     * report control, and this plugin only decides which model answers.
+     */
     timelineReportReasoningEffort?: string;
     /** Output budget written onto the official Timeline row; unset/0 means the plugin target. */
     timelineReportMaxTokens?: number;
@@ -43,6 +47,10 @@ export interface ModelSwitchSettingsView {
      * value is an explicit `false`, matching the host's own `!== false` read.
      */
     contextWindowSync?: boolean;
+    /** Compaction headroom in tokens, replacing the official 65,536; unset keeps it. */
+    compactionHeadroomTokens?: number;
+    /** Summarization output budget; unset keeps the official `maxTokens ?? headroom` rule. */
+    compactionMaxTokens?: number;
     /**
      * Session → pinned group; the switcher writes this and nothing else.
      * @deprecated Frozen with the per-provider multi-group feature; the switcher no longer writes it.
@@ -103,8 +111,14 @@ export interface MemoryRouteView {
     reasoningEffort?: string;
 }
 /** The report route plus the output budget this plugin writes onto the official row. */
-export interface TimelineReportView extends MemoryRouteView {
+/** The report row this plugin edits: the pinned pair and the official row's budget. */
+export interface TimelineReportView extends CapabilityRouteView {
     maxTokens?: number;
+}
+/** This plugin's compaction-threshold overrides; both unset keeps official behaviour. */
+export interface CompactionThresholdView {
+    headroomTokens?: number | undefined;
+    maxTokens?: number | undefined;
 }
 export declare const SUBAGENT_SETTINGS_FIELDS: Readonly<{
     readonly mode: "subagentMode";
@@ -159,12 +173,21 @@ export declare const VISION_SETTINGS_FIELDS: Readonly<{
     readonly provider: "visionProvider";
     readonly model: "visionModel";
 }>;
-/** Report route handed to the official Timeline plugin when it follows its own default. */
+/**
+ * Report route handed to the official Timeline plugin when it follows its own default.
+ *
+ * No reasoning effort: a report's controls belong to the official row, so this row
+ * edits only the answering pair and the budget written onto that row.
+ */
 export declare const TIMELINE_REPORT_SETTINGS_FIELDS: Readonly<{
     readonly provider: "timelineReportProvider";
     readonly model: "timelineReportModel";
-    readonly reasoningEffort: "timelineReportReasoningEffort";
     readonly maxTokens: "timelineReportMaxTokens";
+}>;
+/** Compaction thresholds; both unset leaves the official 65,536 headroom in charge. */
+export declare const COMPACTION_THRESHOLD_SETTINGS_FIELDS: Readonly<{
+    readonly headroomTokens: "compactionHeadroomTokens";
+    readonly maxTokens: "compactionMaxTokens";
 }>;
 export declare function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView;
 export declare function deriveAutoReviewSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
@@ -172,6 +195,7 @@ export declare function deriveCompactionSettings(settings: ModelSwitchSettingsVi
 export declare function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
 export declare function deriveMemorySettings(settings: ModelSwitchSettingsView): MemoryRouteView;
 export declare function deriveVisionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView;
+export declare function deriveCompactionThresholdSettings(settings: ModelSwitchSettingsView): CompactionThresholdView;
 export declare function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): TimelineReportView;
 /** Whether both fields of a model route form a complete pair; an incomplete pair stays off. */
 export declare function routePairConfigured(route: CapabilityRouteView | undefined): boolean;

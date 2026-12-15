@@ -14,6 +14,7 @@
 import { type ReactNode } from 'react';
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import { type ConfigGroup } from '../config-group.js';
+import { type EnginePressurePolicy } from '../context-window-sync.js';
 import type { ModelSwitchLocaleKey } from './locales.js';
 /** What the card reads and writes. */
 export interface ConfigGroupsCardProps {
@@ -30,6 +31,11 @@ export interface ConfigGroupsCardProps {
     onToggleEnabled: (enabled: boolean) => Promise<void>;
     /** The open group vanished from storage, so the editor closed. */
     onDraftDropped?: (groupId: string) => void;
+    /**
+     * The engine policy this deployment prices with, so a preview's threshold matches
+     * the engine. Absent prices the official defaults.
+     */
+    policy?: EnginePressurePolicy;
 }
 /** Render the global-groups card. */
-export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped }: ConfigGroupsCardProps): ReactNode;
+export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy }: ConfigGroupsCardProps): ReactNode;

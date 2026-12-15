@@ -110,6 +110,23 @@ export interface ModelSwitchSettings {
      * Absent/false keeps the adapter's own window (the pre-0.6 behaviour).
      */
     contextWindowSync?: boolean;
+    /**
+     * Compaction headroom in tokens, replacing the official 65,536.
+     *
+     * The official engine triggers at `min(0.8W, W - reserved - headroom)`, and that
+     * headroom is a FIXED subtraction: below roughly a 330k window it, not the 80%
+     * fraction, decides the trigger, so a 200k group compacts at about half full.
+     * Unset keeps the official value; the routed engine is built with this value, so
+     * the card, the switcher's threshold gate and the engine all agree.
+     */
+    compactionHeadroomTokens?: number;
+    /**
+     * Output budget of the summarization call.
+     *
+     * The official rule is `maxTokens ?? headroomTokens`, so lowering the headroom
+     * alone would also squeeze the summary. Unset keeps the official derivation.
+     */
+    compactionMaxTokens?: number;
 }
 /** One session's pinned group. */
 /** Loader-owned references; every field is directly editable in the profile form. */
@@ -156,6 +173,10 @@ export interface Config {
     configGroupsEnabled: Volatile<boolean>;
     /** Shipped default narrows the effective window to min(main, group compaction model). */
     contextWindowSync: Volatile<boolean>;
+    /** Compaction headroom in tokens; unset keeps the official 65,536. */
+    compactionHeadroomTokens: Volatile<number | undefined>;
+    /** Summarization output budget; unset keeps the official `maxTokens ?? headroom` rule. */
+    compactionMaxTokens: Volatile<number | undefined>;
 }
 /** Stored form of one session's pin. */
 /**

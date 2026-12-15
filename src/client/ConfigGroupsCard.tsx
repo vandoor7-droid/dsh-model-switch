@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { validateConfigGroupId, type ConfigGroup, type ConfigGroupIdRejection, type ConfigGroupMain } from '../config-group.js'
-import { DEFAULT_ENGINE_POLICY } from '../context-window-sync.js'
+import { DEFAULT_ENGINE_POLICY, type EnginePressurePolicy } from '../context-window-sync.js'
 import { deriveTwinCapacity } from '../twin-route.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
 import { deriveRouteChoices, selectRouteModel, type Choice } from './main-row-controller.js'
@@ -33,8 +33,9 @@ const ROUTES: readonly RouteSpec[] = [
   { provider: 'visionProvider', model: 'visionModel', label: 'vision' },
   { provider: 'subagentProvider', model: 'subagentModel', label: 'subagent', effort: 'subagentReasoningEffort' },
   // Timeline reports are background work on the conversation route; the pin moves
-  // only the report, and only for a session running this group.
-  { provider: 'timelineReportProvider', model: 'timelineReportModel', label: 'timelineReport', effort: 'timelineReportReasoningEffort' },
+  // only which model answers the report, never its controls — the official row owns
+  // the reasoning effort and the output budget.
+  { provider: 'timelineReportProvider', model: 'timelineReportModel', label: 'timelineReport' },
 ]
 
 type RouteField = string
@@ -54,6 +55,11 @@ export interface ConfigGroupsCardProps {
   onToggleEnabled: (enabled: boolean) => Promise<void>
   /** The open group vanished from storage, so the editor closed. */
   onDraftDropped?: (groupId: string) => void
+  /**
+   * The engine policy this deployment prices with, so a preview's threshold matches
+   * the engine. Absent prices the official defaults.
+   */
+  policy?: EnginePressurePolicy
 }
 
 function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
@@ -131,7 +137,7 @@ function parsePositive(text: string): number | undefined {
 }
 
 /** The derived window line for one draft. */
-function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProviderGroup[], draft: ConfigGroup, windowText: string, outputText: string): string {
+function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProviderGroup[], draft: ConfigGroup, windowText: string, outputText: string, policy: EnginePressurePolicy): string {
   const mainWindow = draft.main === undefined ? undefined : windowOf(catalog, draft.main.provider, draft.main.model)
   const compactWindow = draft.routes.compactProvider === undefined || draft.routes.compactModel === undefined
     ? undefined
@@ -144,7 +150,7 @@ function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProvi
     compact: compactWindow === undefined ? undefined : { contextWindow: compactWindow },
     ...(override === undefined ? {} : { contextWindow: override }),
     ...(outputOverride === undefined ? {} : { maxOutputTokens: outputOverride }),
-    policy: DEFAULT_ENGINE_POLICY,
+    policy,
   })
   if (result.kind === 'narrowed') {
     return t('configGroupsPreviewNarrowed')
@@ -165,7 +171,7 @@ function rejectionKey(reason: ConfigGroupIdRejection): ModelSwitchLocaleKey {
 }
 
 /** Render the global-groups card. */
-export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped }: ConfigGroupsCardProps): ReactNode {
+export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy = DEFAULT_ENGINE_POLICY }: ConfigGroupsCardProps): ReactNode {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState<ConfigGroup | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -417,7 +423,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
               <input className={css.textInput} inputMode="numeric" value={outputText} disabled={controlsDisabled} placeholder="32K / 64K / 128K"
                 onChange={event => { markEdited(); setOutputText(event.target.value) }} /></label>
           </div>
-          <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText)}</p>
+          <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText, policy)}</p>
           <div className={css.cardFooter}>
             {message === undefined ? null : <p className={cx(css.hint, css.message)}>{message}</p>}
             <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={() => { void onSave(draft.groupId, undefined) }}>{t('configGroupsDelete')}</button>

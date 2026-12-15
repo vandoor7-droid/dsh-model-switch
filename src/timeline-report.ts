@@ -22,6 +22,14 @@
  * Consequence worth stating plainly: only a session running on a group route can
  * be redirected. A session on an ordinary provider has no adapter here to ask.
  *
+ * Rerouting moves the PAIR and nothing else. The official caller resolves the
+ * report's controls (its row's `reportReasoningEffort`, and
+ * `min(model.defaultMaxTokens, reportMaxTokens)`) in the configurator it passes to
+ * `prepareCall`, and those resolved controls are what the request being dispatched
+ * already carries. Deciding them again here — as this module used to — silently
+ * replaced the row's own budget with the pinned model's default cap and attached a
+ * reasoning effort the official request never asked for.
+ *
  * @module
  */
 
@@ -31,11 +39,10 @@ export const TIMELINE_REPORT_PURPOSE = 'timeline-report'
 /** Marks a request this module already redirected, so a pinned group route cannot redirect it again. */
 export const TIMELINE_REPORT_REDIRECT_MARKER = '__modelSwitchTimelineReportRedirected'
 
-/** The route one report should run on. */
+/** The route one report should run on. Only the pair moves; controls never do. */
 export interface TimelineReportRoute {
   readonly provider: string
   readonly model: string
-  readonly reasoningEffort?: string | undefined
 }
 
 /** The model metadata the service hands to a control-selection callback. */
@@ -119,41 +126,31 @@ export async function* redirectTimelineReport(input: ReportRedirectInput): Async
     return
   }
   const signal = options['signal'] instanceof AbortSignal ? options['signal'] : undefined
-  const wanted = route.reasoningEffort ?? (typeof options['reasoningEffort'] === 'string' ? options['reasoningEffort'] : undefined)
-  const requested = typeof options['maxTokens'] === 'number' ? options['maxTokens'] : undefined
+  // The controls the official caller already resolved for this report. They travel
+  // untouched: a reroute answers "which model", never "with what budget".
+  const maxTokens = typeof options['maxTokens'] === 'number' ? options['maxTokens'] : undefined
+  const reasoningEffort = typeof options['reasoningEffort'] === 'string' ? options['reasoningEffort'] : undefined
   let prepared: ReportPrepared
-  let supported: string | undefined
   try {
     prepared = await llm.prepareCall(
       { provider: route.provider, model: route.model },
       signal,
-      (controls, info) => {
-        // The pinned model decides: an effort it does not publish is dropped, and the
-        // output cap never exceeds what the report asked for or what the model allows.
-        supported = wanted === undefined
-          ? undefined
-          : info.reasoning?.efforts?.find(item => item.id === wanted)?.id
-        const modelCap = info.defaultMaxTokens
-        const cap = requested === undefined
-          ? modelCap
-          : modelCap === undefined ? requested : Math.min(requested, modelCap)
-        return {
-          ...controls,
-          ...(supported === undefined ? {} : { reasoningEffort: supported }),
-          ...(cap === undefined ? {} : { maxTokens: cap }),
-        }
-      },
+      () => ({
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+      }),
     )
   } catch {
+    // A pinned model that cannot serve the official controls (an effort it does not
+    // publish, an output cap it rejects) leaves the report on its own route. The
+    // alternative — rewriting the controls to fit — would change official behaviour.
     onSkip?.('prepare-failed')
     yield* fallback()
     return
   }
   // The prepared configuration wins over the request, exactly as the official caller
-  // does; the effort is removed when the pinned model cannot serve it, so the
-  // dispatched request still matches what was prepared.
+  // does, so the dispatched request still matches what the service prepared.
   const resolved: Record<string, unknown> = { ...options, ...prepared.config }
-  if (supported === undefined) delete resolved['reasoningEffort']
   resolved[TIMELINE_REPORT_REDIRECT_MARKER] = true
   yield* prepared.stream(resolved)
 }

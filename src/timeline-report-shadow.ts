@@ -23,7 +23,13 @@
  * resolve shortly after boot. Where the context never resolves through a plain
  * property, the redirect needs an upstream seam (see `docs/seam-gap.md`).
  *
- * Only `prepareCall` is redirected. Timeline is the sole consumer of that
+ * Only `prepareCall` is redirected, and only its `(provider, model)` pair. The
+ * caller's own control configurator is passed straight through, because that
+ * callback is where Timeline resolves the report's controls — its row's
+ * `reportReasoningEffort`, and `min(model.defaultMaxTokens, reportMaxTokens)` for
+ * the output budget. Providing a configurator of our own would answer "which
+ * model" AND "with what budget", and the row's own settings would silently stop
+ * applying to a redirected report. Timeline is the sole consumer of that
  * context's `llm`, and every call it makes there is a report, so no marker is
  * needed to tell reports from conversation traffic. Redirecting at
  * `prepareCall` rather than at the stream keeps two things intact: the
@@ -129,12 +135,12 @@ export function createTimelineReportLlm(
     }
     let prepared: ReportPrepared
     try {
-      prepared = await real.prepareCall(
-        { provider: route.provider, model: route.model },
-        signal,
-        (controls, info) => pinnedControls(controls, info, route.reasoningEffort, config.maxTokens),
-      )
+      // The caller's configurator, untouched: it resolves this report's controls
+      // against whichever model ends up answering.
+      prepared = await real.prepareCall({ provider: route.provider, model: route.model }, signal, configure)
     } catch {
+      // A pinned model that cannot serve the official controls leaves the report on
+      // its own route rather than having those controls rewritten to fit.
       hooks.onSkip?.('prepare-failed', provider, model)
       return prepareDirect(real, config, signal, configure)
     }
@@ -161,34 +167,6 @@ function prepareDirect(
   return configure === undefined
     ? real.prepareCall(config, signal)
     : real.prepareCall(config, signal, configure)
-}
-
-/**
- * The controls a redirected report carries.
- *
- * The pinned model decides: an effort it does not publish is dropped rather
- * than raised, because the caller's requested effort belongs to the model it
- * expected to run; the output cap never exceeds what the report asked for or
- * what the pinned model allows.
- */
-function pinnedControls(
-  controls: ReportControls,
-  info: ReportModelInfo,
-  wanted: string | undefined,
-  requested: number | undefined,
-): ReportControls {
-  const supported = wanted === undefined
-    ? undefined
-    : info.reasoning?.efforts?.find(item => item.id === wanted)?.id
-  const cap = info.defaultMaxTokens
-  const maxTokens = cap === undefined
-    ? requested
-    : requested === undefined ? cap : Math.min(requested, cap)
-  return {
-    ...controls,
-    ...(supported === undefined ? {} : { reasoningEffort: supported }),
-    ...(maxTokens === undefined ? {} : { maxTokens }),
-  }
 }
 
 /**

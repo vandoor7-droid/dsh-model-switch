@@ -5,7 +5,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveMemorySettings, deriveSubagentSettings, deriveTimelineReportSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TIMELINE_REPORT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
+import { AUTO_REVIEW_SETTINGS_FIELDS, decodeReviewStatus, decodeToolCatalog, deriveAutoReviewSettings, deriveCompactionSettings, deriveCompactionThresholdSettings, deriveMemorySettings, deriveSubagentSettings, deriveTimelineReportSettings, deriveTitleSettings, deriveVisionSettings, COMPACTION_SETTINGS_FIELDS, COMPACTION_THRESHOLD_SETTINGS_FIELDS, MEMORY_SETTINGS_FIELDS, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, SUBAGENT_SETTINGS_FIELDS, TIMELINE_REPORT_SETTINGS_FIELDS, TITLE_SETTINGS_FIELDS, VISION_SETTINGS_FIELDS } from '../client-contract.js'
 import type { ProviderGroupConfig } from '../provider-group.js'
 import { normalizeConfigGroups, normalizeSessionGroupState, type ConfigGroup } from '../config-group.js'
 import { isTwinRoute } from '../twin-route.js'
@@ -24,7 +24,7 @@ import { saveSessionGroupStateFenced } from './session-group-state.js'
 import { decodeGroupSwitchView } from '../client-contract.js'
 import { GroupSwitcher } from './GroupSwitcher.tsx'
 import { installModelDirectoryProjection } from './model-directory-projection.ts'
-import { GroupPanel, GroupPanelIcon, type GroupPanelRow } from './GroupPanel.tsx'
+import { ModelSwitchPanel, ModelSwitchPanelIcon } from './ModelSwitchPanel.tsx'
 import { en as groupEn, zh as groupZh, type GroupSwitchKey } from './group-locales.ts'
 import type { ProviderOrderSettings } from 'dsh-llm-providers-ui/order'
 import { readCatalogRoutes, sortCatalogGroupsWithRoutes, type ProviderDirectoryFace } from './provider-directory.ts'
@@ -82,6 +82,9 @@ export function apply(ctx: ClientContext): void {
 // The Timeline report route: the deployment-wide pair a report falls back to when
 // no group pins one.
 const timelineReport = deriveConfigForm(owned, deriveTimelineReportSettings, TIMELINE_REPORT_SETTINGS_FIELDS)
+// Compaction thresholds: the headroom and the summarization budget this plugin
+// writes onto the engine it constructs, and prices every group route with.
+const compactionThreshold = deriveConfigForm(owned, deriveCompactionThresholdSettings, COMPACTION_THRESHOLD_SETTINGS_FIELDS)
   const connectionRpc = ((): PluginRpcClient | undefined => {
     try {
       const connection = ctx.get('connection', false) as ConnectionHandle | undefined
@@ -106,9 +109,13 @@ const timelineReport = deriveConfigForm(owned, deriveTimelineReportSettings, TIM
   })
   const providerRoleOf = (key: string) => readProviderRole(directory, key) ?? 'llm'
   const subscribeProviderOrder = orderStore.subscribe
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: 'model-switch', order: 9, label: () => t('nav'), locale: localeNamespace,
-    inject: (): ModelSwitchSettingsFace => ({ t, hooks: { subagentSettings: subagent, autoReviewSettings: autoReview, compactionSettings: compaction, titleSettings: sessionTitle, memorySettings: memory, visionSettings: vision, timelineReportSettings: timelineReport, switchSettings: owned }, capabilities: RUNTIME_CAPABILITIES, saveSubagent: ops => subagent.mutate(ops), saveCapability: (route, ops) => { const scope = route === 'compaction' ? compaction : route === 'title' ? sessionTitle : route === 'memory' ? memory : route === 'vision' ? vision : route === 'timelineReport' ? timelineReport : autoReview; return scope.mutate(ops) }, saveMemory: ops => memory.mutate(ops), saveTimelineReport: ops => timelineReport.mutate(ops),
+  /**
+   * The one face both surfaces render from.
+   *
+   * The Settings section and the sidebar panel register this SAME function, so every
+   * control exists once and is reachable from both entry points.
+   */
+  const settingsFace = (): ModelSwitchSettingsFace => ({ t, hooks: { subagentSettings: subagent, autoReviewSettings: autoReview, compactionSettings: compaction, titleSettings: sessionTitle, memorySettings: memory, visionSettings: vision, timelineReportSettings: timelineReport, compactionThresholdSettings: compactionThreshold, switchSettings: owned }, capabilities: RUNTIME_CAPABILITIES, saveSubagent: ops => subagent.mutate(ops), saveCompactionThreshold: ops => compactionThreshold.mutate(ops), saveCapability: (route, ops) => { const scope = route === 'compaction' ? compaction : route === 'title' ? sessionTitle : route === 'memory' ? memory : route === 'vision' ? vision : route === 'timelineReport' ? timelineReport : autoReview; return scope.mutate(ops) }, saveMemory: ops => memory.mutate(ops), saveTimelineReport: ops => timelineReport.mutate(ops),
             saveReviewAllowlist: async ({ enabled, tools }: { enabled: boolean; tools: readonly string[] }) => {
         // One atomic write: the switch and the list are one setting unit, so a
         // refused write can never leave "enabled" pointing at a stale list.
@@ -138,6 +145,11 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       setConfigGroupsEnabled: async (enabled: boolean) => {
         await saveConfigGroupsEnabledFenced(owned, enabled)
       },
+      setContextWindowSync: async (enabled: boolean) => {
+        // Deployment-wide, like every other switch on this page: one write, and the
+        // routed engine re-prices its window on the next reconcile.
+        await owned.mutate([{ op: 'set', path: ['contextWindowSync'], value: enabled }])
+      },
       providerRoleOf, loadCatalog: async () => {
       // DSH 0.2.3-alpha.3 moved the catalog to the `models` namespace; one build serves both Hosts.
       const response = await readCatalog(catalogRemote ?? remote).catch((cause: unknown) => {
@@ -153,7 +165,11 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
         groups: sortCatalogGroupsWithRoutes(withAntigravityCatalog(response.value.groups, enabled), order, readCatalogRoutes(directory)),
         failures: response.value.failures,
       }
-        }, subscribeProviderOrder }),
+        }, subscribeProviderOrder })
+
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section', id: 'model-switch', order: 9, label: () => t('nav'), locale: localeNamespace,
+    inject: settingsFace,
   }, ModelSwitchSettings))
 
   // Composer group switcher: the compact control left of the model seat.
@@ -234,35 +250,21 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
     }),
   }, GroupSwitcher))
 
-  // Sidebar entry: a panel row that opens the deployment-wide group overview.
+  // Sidebar entry: the whole page, not a summary of it. The row is labelled and
+  // titled with the SAME text the Settings navigation uses, so both entry points
+  // read as one feature, and the panel is rendered from the same injected face —
+  // there is exactly one implementation of every control.
   // The id doubles as the `main` key, which is how the row addresses its panel.
   const PANEL_ID = 'model-switch-groups' as MainPanelId
-  const panelRows = (): readonly GroupPanelRow[] => {
-    const view = owned.getSnapshot().value
-    return normalizeConfigGroups(view?.configGroups).map(group => ({
-      groupId: group.groupId,
-      label: group.label,
-      main: group.main === undefined ? '' : group.main.provider + ' · ' + group.main.model,
-      routes: Math.floor(Object.keys(group.routes).length / 2),
-    }))
-  }
-  const syncEnabled = (): boolean => owned.getSnapshot().value?.contextWindowSync !== false
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
     name: 'sidebar.panellist',
     id: PANEL_ID,
     order: 12,
-    label: () => ctx.locale.bind(groupNs)('menu.title'),
-  }, GroupPanelIcon))
+    label: () => t('nav'),
+  }, ModelSwitchPanelIcon))
   ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main',
     key: PANEL_ID,
-    locale: groupNs,
-    inject: () => ({
-      rows: panelRows,
-      syncEnabled,
-      toggleSync: async () => {
-        await owned.mutate([{ op: 'set', path: ['contextWindowSync'], value: !syncEnabled() }])
-      },
-    }),
-  }, GroupPanel))
+    inject: settingsFace,
+  }, ModelSwitchPanel))
 }

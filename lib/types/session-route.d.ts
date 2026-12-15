@@ -187,10 +187,6 @@ export declare function capabilityGroupPins(groups: ProviderGroups | undefined, 
  * @returns The complete pair, or undefined for the capability's official default.
  */
 export declare function resolveCapabilityRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): CapabilityRoute | undefined;
-/** The report route plus the reasoning effort the report call carries. */
-export interface TimelineReportResolvedRoute extends CapabilityRoute {
-    readonly reasoningEffort?: string;
-}
 /**
  * The route one Timeline interval report should run on.
  *
@@ -201,14 +197,15 @@ export interface TimelineReportResolvedRoute extends CapabilityRoute {
  * too — the group table is read for the provider a report is about to use, not
  * only for the group routes this plugin registers adapters for.
  *
- * The effort rides the same layering: the layer that pinned the pair also names
- * its effort, so a group never borrows another layer's effort for its own model.
+ * Only the pair is answered. The report's controls — reasoning effort, output
+ * budget — belong to the official Timeline row that builds the request, and this
+ * plugin never supplies them: a pin decides which model answers, nothing else.
  * @param settings - live Model Switch settings.
  * @param provider - the provider the report would otherwise use (the session's).
  * @param sessionId - the session the report belongs to, when known.
  * @returns The complete route, or undefined to keep the conversation route.
  */
-export declare function timelineReportRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): TimelineReportResolvedRoute | undefined;
+export declare function timelineReportRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): CapabilityRoute | undefined;
 /** The `modelSelection` projection state this module reads. */
 interface ModelSelectionState {
     readonly lastUsed?: ModelSelection | null;

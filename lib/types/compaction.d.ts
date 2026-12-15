@@ -186,6 +186,42 @@ export declare function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (e
  * @returns A detached config safe to hand to a fresh engine construction.
  */
 export declare function composeCompactionConfig(forwarded: BasicCompactionConfig, route: CompactionRoute | undefined): BasicCompactionConfig;
+/** This plugin's own compaction-threshold overrides, as one settings slice. */
+export interface CompactionThresholdOverrides {
+    /** Replacement for the official `headroomTokens`; absent keeps the official value. */
+    readonly headroomTokens?: number | undefined;
+    /** Explicit summarization output budget; absent keeps the official derivation. */
+    readonly maxTokens?: number | undefined;
+}
+/**
+ * The official `compaction-basic` headroom default (`config.ts:75`), in tokens.
+ *
+ * It is a FIXED subtraction, not a fraction: the engine triggers at
+ * `min(0.8W, W - reserved - headroom)`, so on any window below roughly 330k this
+ * term — not the 80% fraction — decides when a session compacts, and a 200k group
+ * compacts at about half full.
+ */
+export declare const OFFICIAL_HEADROOM_TOKENS = 65536;
+/** Smallest headroom this plugin will write; below it no window can hold a session. */
+export declare const MIN_HEADROOM_TOKENS = 1024;
+/** Smallest summarization budget this plugin will write. */
+export declare const MIN_SUMMARY_TOKENS = 256;
+/**
+ * The official row's config with this plugin's threshold overrides applied.
+ *
+ * Both consumers must read the SAME config or the settings page and the engine
+ * disagree about when a session compacts: the engine this row constructs, and the
+ * policy the group routes price (see `officialConfig` in `twin-adapter.ts`).
+ *
+ * Only the two threshold keys are touched. A deployment that set neither gets the
+ * forwarded object back unchanged, so its behaviour is byte-identical, and a
+ * malformed value is ignored rather than handed to the engine (which answers a bad
+ * policy by throwing on every pressure check, silently disabling compaction).
+ * @param forwarded - config the official compaction-basic row was configured with.
+ * @param overrides - the two values live settings ask for.
+ * @returns The config to construct the engine with.
+ */
+export declare function effectiveCompactionConfig(forwarded: BasicCompactionConfig, overrides: CompactionThresholdOverrides): BasicCompactionConfig;
 /**
  * Locate the official compaction row in the loader tree.
  * Disabled entries stay in the tree, so a name-matched disable still matches.
@@ -199,6 +235,15 @@ export declare function officialCompactionEntry(loader: Loader | undefined): Ent
  * @returns A plain object spread; missing or invalid configs become `{}`.
  */
 export declare function forwardedConfig(entry: Entry): BasicCompactionConfig;
+/**
+ * The threshold overrides live settings ask for.
+ *
+ * Read structurally, exactly like the summarization route above, so this row keeps
+ * working on official defaults when the `model-switch` host row is disabled.
+ * @param ctx - a context that can reach the host settings.
+ * @returns The two overrides; both absent unless the deployment set them.
+ */
+export declare function thresholdOverridesOf(ctx: Context): CompactionThresholdOverrides;
 /**
  * Resolve the compaction summarization route for one session id.
  *

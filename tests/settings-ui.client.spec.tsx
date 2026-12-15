@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModelSwitchSettings } from '../src/client/ModelSwitchSettings.js'
+import { ModelSwitchPanel } from '../src/client/ModelSwitchPanel.tsx'
 import { en, zh } from '../src/client/locales.js'
 import { entryOf, type ProviderGroupConfig, type ProviderGroupsStorage } from '../src/provider-group.js'
 
@@ -68,6 +69,7 @@ function face(options?: {
   memory?: { provider?: string; model?: string; reasoningEffort?: string }
   vision?: { provider?: string; model?: string }
   timelineReport?: { provider?: string; model?: string; reasoningEffort?: string; maxTokens?: number }
+  compactionThreshold?: { headroomTokens?: number; maxTokens?: number }
   saveSubagent?: ReturnType<typeof vi.fn>
   saveCapability?: ReturnType<typeof vi.fn>
   saveProviderGroup?: ReturnType<typeof vi.fn>
@@ -93,6 +95,8 @@ function face(options?: {
   const visionSettings = snapshot(options?.vision ?? {})
   // The Timeline report row: unset = the report follows the conversation model.
   const timelineReportSettings = snapshot(options?.timelineReport ?? {})
+  // The compaction threshold row: unset = the official 65,536 headroom stays in charge.
+  const compactionThresholdSettings = snapshot(options?.compactionThreshold ?? {})
   return {
     t: (key: string) => key,
     capabilities: {
@@ -104,12 +108,14 @@ function face(options?: {
     useMemorySettings: () => memorySettings,
     useVisionSettings: () => visionSettings,
     useTimelineReportSettings: () => timelineReportSettings,
+    useCompactionThresholdSettings: () => compactionThresholdSettings,
     useSwitchSettings: () => switchSettings,
     useSubagentSettings: () => subagentSnapshot,
     saveSubagent: options?.saveSubagent ?? vi.fn(async () => undefined),
     saveCapability: options?.saveCapability ?? vi.fn(),
     saveMemory: vi.fn(async () => undefined),
     saveTimelineReport: vi.fn(async () => undefined),
+    saveCompactionThreshold: vi.fn(async () => undefined),
     saveProviderGroup: options?.saveProviderGroup ?? vi.fn(async () => undefined),
     ...(options?.scanTools === undefined ? {} : { scanTools: options.scanTools }),
   } as never
@@ -273,10 +279,14 @@ describe('Model Switch settings menu', () => {
   it('shows the Timeline report card following the conversation model when unset', () => {
     const markup = renderSettings()
     expect(markup).toContain('>timelineReport<')
-    expect(markup).toContain('>timelineReportFollow<')
+    // The summary names the follow state AND the output budget, so the budget is
+    // readable while the card stays collapsed (the shipped 4096 is the failure).
+    expect(markup).toContain('timelineReportFollow')
+    expect(markup).toContain('timelineReportBudgetSummary')
     expect(markup).toContain('>timelineReportHelp<')
     expect(zh.timelineReportFollow).toContain('跟随会话当前模型')
     expect(en.timelineReportFollow).toContain('conversation model')
+    expect(zh.timelineReportBudgetSummary).toContain('{tokens}')
     // The card says the report is a separate background call that still costs quota.
     expect(zh.timelineReportHelp).toContain('额度')
     expect(en.timelineReportHelp).toContain('quota')
@@ -295,6 +305,15 @@ describe('Model Switch settings menu', () => {
     expect(zh.timelineReportBudgetHelp).toContain('4096')
   })
 
+it('shows the plugin target, not a literal 0, when the stored budget is 0', () => {
+    // 0 means "use the target" on the host side (reportMaxTokensOf), so the card must
+    // not render it as a budget of zero -- the lab acceptance caught exactly that.
+    // The rendered copy comes from the zh dictionary here, so the substitution is visible.
+    const props = { ...face({ timelineReport: { maxTokens: 0 } }), t: (key: string) => (zh as Record<string, string>)[key] ?? key }
+    const markup = renderToStaticMarkup(<ModelSwitchSettings {...props} />)
+    expect(markup).toContain('报告上限 8192 tokens')
+    expect(markup).not.toContain('报告上限 0 tokens')
+  })
   it('names the budget the official Timeline row currently carries', async () => {
     const { container } = await mountSettings({
       timelineReport: { provider: 'codex', model: 'gpt-report' },
@@ -547,6 +566,49 @@ describe('Model Switch settings menu', () => {
     expect(zh.compactionHelp).toContain('/compact')
     expect(en.compactionHelp).toContain('/compact')
     expect(zh.compactionRouteHelp).toContain('Provider')
+  })
+
+  it('offers the compaction threshold row with the official headroom as its default', async () => {
+    const { container } = await mountSettings({ compactionThreshold: { headroomTokens: 8192, maxTokens: 16384 } })
+    const header = headerOf(container, 'compactionThreshold')
+    expect(header).toBeDefined()
+    await act(async () => { header?.click() })
+    expect(container.innerHTML).toContain('compactionThresholdHeadroom')
+    expect(container.innerHTML).toContain('compactionThresholdBudget')
+    expect(container.innerHTML).toContain('compactionThresholdEffective')
+    expect(zh.compactionThresholdSummary).toContain('{headroom}')
+    expect(en.compactionThresholdSummary).toContain('{budget}')
+  })
+
+  it('renders the same page in the sidebar panel', () => {
+    // One implementation, two projections: the panel adds only a scrolling wrapper,
+    // so no control can exist in one entry point and not the other.
+    const props = face()
+    const page = renderToStaticMarkup(<ModelSwitchSettings {...props} />)
+    const panel = renderToStaticMarkup(<ModelSwitchPanel {...props} />)
+    expect(panel).toContain(page)
+    expect(panel).toContain('_panel_')
+  })
+
+  it('offers the window-narrowing switch as a card of its own', () => {
+    // It used to live in the sidebar panel as a bare button whose label still carried
+    // the unsubstituted placeholder; it is a card on the page now.
+    const markup = renderSettings()
+    expect(markup).toContain('>windowSync<')
+    // Absent in the stored document means enabled, matching the host's own read.
+    expect(markup).toContain('windowSyncOn')
+    expect(markup).not.toContain('{window}')
+    expect(zh.windowSyncHelp).toContain('压缩模型')
+  })
+
+  it('shows the switch off when the deployment opted out of narrowing', () => {
+    const props = { ...face(), useSwitchSettings: () => snapshot({ contextWindowSync: false }) }
+    expect(renderToStaticMarkup(<ModelSwitchSettings {...props} />)).toContain('windowSyncOff')
+  })
+  it('says the official headroom is in charge until one is written', () => {
+    // Unset is the shipped state: the engine keeps the official 65,536 headroom.
+    expect(renderSettings()).toContain('compactionThresholdOff')
+    expect(zh.compactionThresholdHelp).toContain('65536')
   })
 
   it('shows the Session title card collapsed and following the session model by default', () => {
