@@ -584,6 +584,10 @@ export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   // on-demand video index/danmaku reads, plus the external feedback submission
   // (dsh_feedback) that the user chose to release explicitly.
   'dshm_search', 'dshm_list', 'dsh_feedback',
+  // Explicit user decision 2026-12-16 (follow-up): the timeline task-tree writes.
+  // They only update this session's timeline plan/tasks; shell and file writes
+  // stay reviewed, and timeline_reply stays reviewed as well.
+  'timeline_tree', 'timeline_tasks',
   'timeline_pull', 'timeline_read',
   'video_index', 'video_danmaku',
   'mcp__tencent-docs__load_tools',

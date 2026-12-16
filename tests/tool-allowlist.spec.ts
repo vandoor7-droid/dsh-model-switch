@@ -59,8 +59,8 @@ const DELEGATION_SPAWNS = ['subagent', 'subagent_fork', 'spawn_teammate']
 
 describe('DEFAULT_READ_ONLY_TOOLS', () => {
   it('ships the calibrated catalog', () => {
-    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(252)
-    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(252)
+    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(254)
+    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(254)
   })
 
   it('never covers a mutating tool', () => {
@@ -385,13 +385,14 @@ describe('2026-12-16 released inventory', () => {
     'read_biorxiv_paper', 'search_medrxiv', 'download_medrxiv', 'read_medrxiv_paper',
     'dshm_search', 'dshm_list', 'timeline_pull', 'timeline_read', 'video_index', 'video_danmaku',
     'mcp__tencent-docs__load_tools', 'auto_cite', 'sci_draw', 'dsh_feedback',
+    'timeline_tree', 'timeline_tasks',
   ]
   const WITHHELD = [
-    'timeline_tree', 'timeline_tasks', 'timeline_reply', 'schedule_edit', 'team_task_update',
+    'timeline_reply', 'schedule_edit', 'team_task_update',
     'dshm_install', 'dshm_toggle', 'dshm_uninstall', 'dshm_upgrade', 'dshm_restart',
   ]
-  it('releases all eighteen approved tools', () => {
-    expect(RELEASED).toHaveLength(18)
+  it('releases all twenty approved tools', () => {
+    expect(RELEASED).toHaveLength(20)
     for (const tool of RELEASED) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(true)
   })
   it('keeps the mutating timeline/plugin-management tools reviewed', () => {
@@ -402,6 +403,8 @@ describe('2026-12-16 released inventory', () => {
     expect(resolveToolSource('dshm_search').repo).toBe('https://github.com/iasiv5/dsh-m')
     expect(resolveToolSource('dsh_feedback').repo).toBe('https://github.com/WNLUO/dsh-mobile-plugin')
     expect(resolveToolSource('timeline_pull').repo).toBe('https://github.com/deepseek-ai/deepseek-harness')
+    expect(resolveToolSource('timeline_tree').repo).toBe('https://github.com/deepseek-ai/deepseek-harness')
+    expect(resolveToolSource('timeline_tasks').repo).toBe('https://github.com/deepseek-ai/deepseek-harness')
     expect(resolveToolSource('mcp__tencent-docs__load_tools').repo).toBe('https://github.com/deepseek-ai/deepseek-harness')
   })
 })

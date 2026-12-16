@@ -1,3 +1,10 @@
+## v0.21.1
+
+- **默认免审查白名单 252 → 254（2026-12-16 用户追加放行）**：新增 `timeline_tree`（新建/选择当前会话的任务树、启动计划）与 `timeline_tasks`（增改任务、状态和完成度）。两者只写当前会话的时间线任务树，不执行 shell/文件操作；与已放行的 `todo_write`、`create_goal`、`schedule_create` 同属会话内自治类。`timeline_reply`、`schedule_edit`、`team_task_update` 及所有 shell/文件写工具保持审查。
+- 来源：`timeline_tree`/`timeline_tasks` 均归 DSH 核心 `timeline` 工具组，来源解析仍指向 `https://github.com/deepseek-ai/deepseek-harness`。
+- 测试：`tests/tool-allowlist.spec.ts` 数量断言 252 → 254，2026-12-16 inventory 18 → 20，新增 `timeline_tree`、`timeline_tasks` 放行与来源断言，`timeline_reply` 等仍拒绝；`docs/allowlist-2026-12-16-review.md` 同步。
+- 验证：`pnpm run check` 全绿——**98 文件 / 1221 测试** + pack 闸门；无头 lab 0.21.1 工件回归 `D:/dsh-artifacts/rc3-lab/evidence/probe-ui-0211.json`（virtual / 零真实额度）。桌面已保存名单需用户用「恢复推荐」或手动追加生效。
+
 ## v0.21.0
 
 - **免审查白名单 234 → 252（2026-12-16 用户逐项批准）**：新增 `get_semantic_citations`、`get_semantic_references`、`search_biorxiv`、`download_biorxiv`、`read_biorxiv_paper`、`search_medrxiv`、`download_medrxiv`、`read_medrxiv_paper`（AI4Scholar/BioRxiv/MedRxiv 只读与下载）；`dshm_search`、`dshm_list`（dsh-m 只读）；`timeline_pull`、`timeline_read`（时间线只读；`timeline_tree`/`timeline_tasks`/`timeline_reply` 仍审查）；`video_index`、`video_danmaku`；官方腾讯文档连接器 `mcp__tencent-docs__load_tools`；以及用户明确放行的 `auto_cite`、`sci_draw`（耗 credits/生成输出）与 `dsh_feedback`（外发反馈）。
