@@ -210,3 +210,159 @@ export function applyNarrowing<T extends { readonly context?: { readonly context
   if (result.kind === 'kept' || info.context === undefined) return info
   return { ...info, context: { ...info.context, contextWindow: result.contextWindow } }
 }
+
+/** Smallest headroom the automatic mode will ever choose (same floor as the manual override). */
+export const MIN_AUTO_HEADROOM_TOKENS = 1_024
+
+/** How the effective headroom was chosen. */
+export type HeadroomSource = 'official' | 'manual' | 'auto'
+
+/** Input of the automatic headroom arithmetic. */
+export interface AutoHeadroomInput {
+  /** Effective context window after the main / compaction capacity narrowing. */
+  readonly windowTokens: number
+  /** The main route's output reservation for the request being priced. */
+  readonly reservedCompletionTokens: number
+  /** The routed policy's threshold fraction (official default 0.8). */
+  readonly thresholdRatio: number
+}
+
+/** What the automatic headroom resolves to for one route. */
+export interface AutoHeadroomPlan {
+  readonly headroomTokens: number
+  readonly thresholdTokens: number
+  readonly thresholdRatio: number
+  /** Whether the route can still reach the configured threshold fraction. */
+  readonly reachesRatio: boolean
+}
+
+/** A finite non-negative integer, or undefined. */
+function nonNegativeInteger(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined
+}
+
+/**
+ * Derive the largest headroom that still lets the official threshold reach its ratio cap.
+ *
+ * The official trigger is `min(r * W, W - O - H)`. Choosing
+ * `H = clamp(floor((1 - r) * W) - O, MIN, 65_536)` gives `H <= (1 - r)W - O`
+ * whenever that margin is positive, so the trigger sits at `r * W` (80% by default).
+ * Capping at the official default keeps a large window on the official value; when
+ * the output reservation already eats the whole margin the minimum is used, which
+ * is the largest threshold still affordable without pretending 80% is reachable.
+ * @param input - window, output reservation and threshold fraction of one priced route.
+ * @returns the headroom and the resulting threshold, or undefined for malformed input.
+ */
+export function autoHeadroomPolicy(input: AutoHeadroomInput): AutoHeadroomPlan | undefined {
+  const windowTokens = positiveIntValue(input.windowTokens)
+  const reserved = nonNegativeInteger(input.reservedCompletionTokens)
+  const ratio = input.thresholdRatio
+  if (windowTokens === undefined || reserved === undefined) return undefined
+  if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) return undefined
+  const margin = Math.floor((1 - ratio) * windowTokens + 1e-6) - reserved
+  const headroomTokens = Math.min(DEFAULT_ENGINE_POLICY.headroomTokens, Math.max(MIN_AUTO_HEADROOM_TOKENS, margin))
+  const pressureBudget = windowTokens - reserved - headroomTokens
+  if (pressureBudget <= 0) return { headroomTokens, thresholdTokens: 0, thresholdRatio: ratio, reachesRatio: false }
+  const thresholdTokens = Math.floor(Math.min(windowTokens * ratio, pressureBudget))
+  if (!Number.isFinite(thresholdTokens) || thresholdTokens <= 0) return { headroomTokens, thresholdTokens: 0, thresholdRatio: ratio, reachesRatio: false }
+  return {
+    headroomTokens,
+    thresholdTokens,
+    thresholdRatio: ratio,
+    reachesRatio: thresholdTokens >= Math.floor(windowTokens * ratio),
+  }
+}
+
+/** A positive safe integer. */
+function positiveIntValue(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+
+/** Input of one visible effective-context calculation. */
+export interface EffectiveContextInput {
+  /** Capacity the main adapter reports before this plugin narrows it. */
+  readonly nativeWindowTokens: number
+  /** Capacity of the group's compaction model, when one is named. */
+  readonly compactWindowTokens?: number | undefined
+  /** Whether the min(main, compaction) narrowing is enabled. */
+  readonly windowSync: boolean
+  /** The main request's output reservation used by the official engine. */
+  readonly reservedCompletionTokens: number
+  /** Merged engine policy for this route. */
+  readonly policy: EnginePressurePolicy
+  /** Automatic headroom mode is on. */
+  readonly autoHeadroom: boolean
+  /** Manually stored headroom, when any (undefined = official default). */
+  readonly manualHeadroomTokens?: number | undefined
+}
+
+/** What the engine will really price, shared by every readout. */
+export interface EffectiveContextPlan {
+  readonly nativeWindowTokens: number
+  readonly effectiveWindowTokens: number
+  readonly narrowed: boolean
+  readonly reservedCompletionTokens: number
+  readonly thresholdRatio: number
+  readonly headroomTokens: number
+  readonly headroomSource: HeadroomSource
+  /** True when automatic mode was requested and applied. */
+  readonly autoApplied: boolean
+  readonly thresholdTokens: number
+  /** Trigger line as a fraction of the effective window, one decimal. */
+  readonly thresholdPercent: number
+  readonly reachesRatio: boolean
+}
+
+/**
+ * Price the effective context and compaction trigger for one session route.
+ *
+ * This is the single arithmetic the engine proxy, the twin pricing and the visible
+ * readout all call, so a displayed threshold cannot drift from the engine's.
+ * @param input - native capacities, narrowing switch and headroom selection.
+ * @returns the effective numbers, or undefined when the native window is malformed.
+ */
+export function planEffectiveContext(input: EffectiveContextInput): EffectiveContextPlan | undefined {
+  const native = positiveIntValue(input.nativeWindowTokens)
+  if (native === undefined) return undefined
+  const compact = positiveIntValue(input.compactWindowTokens)
+  const effective = input.windowSync && compact !== undefined ? Math.min(native, compact) : native
+  const narrowed = effective < native
+  const reserved = nonNegativeInteger(input.reservedCompletionTokens) ?? 0
+  const ratio = input.policy.thresholdRatio
+  const manual = nonNegativeInteger(input.manualHeadroomTokens)
+  let headroomTokens = manual ?? input.policy.headroomTokens
+  let source: HeadroomSource = manual === undefined ? 'official' : 'manual'
+  let autoApplied = false
+  let reachesRatio = false
+  let thresholdTokens = 0
+  if (input.autoHeadroom) {
+    const auto = autoHeadroomPolicy({ windowTokens: effective, reservedCompletionTokens: reserved, thresholdRatio: ratio })
+    if (auto !== undefined) {
+      headroomTokens = auto.headroomTokens
+      source = 'auto'
+      autoApplied = true
+      reachesRatio = auto.reachesRatio
+      thresholdTokens = auto.thresholdTokens
+    }
+  }
+  if (!autoApplied) {
+    const pressureBudget = effective - reserved - headroomTokens
+    const threshold = pressureBudget > 0 ? Math.floor(Math.min(effective * ratio, pressureBudget)) : 0
+    thresholdTokens = Number.isFinite(threshold) && threshold > 0 ? threshold : 0
+    reachesRatio = Number.isFinite(ratio) && ratio > 0 && thresholdTokens >= Math.floor(effective * ratio)
+  }
+  const percent = effective > 0 ? Math.round((thresholdTokens / effective) * 1000) / 10 : 0
+  return {
+    nativeWindowTokens: native,
+    effectiveWindowTokens: effective,
+    narrowed,
+    reservedCompletionTokens: reserved,
+    thresholdRatio: ratio,
+    headroomTokens,
+    headroomSource: source,
+    autoApplied,
+    thresholdTokens,
+    thresholdPercent: percent,
+    reachesRatio,
+  }
+}

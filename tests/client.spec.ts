@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, subagentModeForEnabled, type ModelSwitchSettingsView } from '../src/client-contract.js'
+import { decodeGroupSwitchView, deriveCompactionThresholdSettings, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, subagentModeForEnabled, type ModelSwitchSettingsView } from '../src/client-contract.js'
 import { CATALOG_MOUNT_DELAY_MS, CATALOG_MOUNT_RETRIES } from '../src/client/main-row-controller.js'
 import { entryOf, type ProviderGroupConfig } from '../src/provider-group.js'
 
@@ -299,5 +299,18 @@ describe('Client ConfigForms surface', () => {
     expect(call[1]).toBe('plugin-rpc/model-switch')
     expect(call[2]).toEqual({ endpoint: 'release-group', payload: { sessionId: 's1' } })
     expect(owned.mutate).not.toHaveBeenCalled()
+  })
+})
+
+describe('effective context view contract', () => {
+  it('derives the auto headroom flag and keeps it off when absent', () => {
+    expect(deriveCompactionThresholdSettings({ subagentMode: 'follow-main', compactionAutoHeadroom: true, compactionHeadroomTokens: 32_768 })).toEqual({ headroomTokens: 32_768, auto: true })
+    expect(deriveCompactionThresholdSettings({ subagentMode: 'follow-main' })).toEqual({})
+  })
+  it('decodes the host effective plan and ignores malformed ones', () => {
+    const plan = { nativeWindowTokens: 1_048_000, effectiveWindowTokens: 960_000, narrowed: true, reservedCompletionTokens: 32_768, thresholdRatio: 0.8, headroomTokens: 65_536, headroomSource: 'auto', autoApplied: true, thresholdTokens: 768_000, thresholdPercent: 80, reachesRatio: true }
+    const view = decodeGroupSwitchView({ provider: 'open-design', activeId: 'free-01_1m', groups: [{ id: '', label: '', active: false }, { id: 'free-01_1m', label: 'Free', active: true }], effective: plan })
+    expect(view?.effective).toEqual(plan)
+    expect(decodeGroupSwitchView({ provider: 'p', activeId: '', groups: [{ id: '', label: '', active: true }], effective: { nativeWindowTokens: 'x' } })?.effective).toBeUndefined()
   })
 })

@@ -7,6 +7,11 @@ export declare const zh: {
     readonly 'menu.default': "默认（供应商默认组）";
     readonly 'menu.empty': "还没有可切换的全局配置组。";
     readonly 'menu.active': "当前";
+    readonly 'menu.effective': "有效窗口 {window}（主模型 {native} 经压缩模型收窄）";
+    readonly 'menu.threshold': "触发线 {threshold}（{percent}%）";
+    readonly 'menu.headroomAuto': "压缩预留 自动 {headroom}";
+    readonly 'menu.headroomManual': "压缩预留 手动 {headroom}";
+    readonly 'menu.headroomOfficial': "压缩预留 官方 {headroom}";
     readonly 'menu.overThreshold': "需先压缩才能切换";
     readonly 'menu.unavailable': "该组当前不可用";
     readonly 'error.action': "切换失败：{message}";
@@ -22,6 +27,11 @@ export declare const en: {
     readonly 'menu.default': "Default (provider group)";
     readonly 'menu.empty': "No switchable global group yet.";
     readonly 'menu.active': "Current";
+    readonly 'menu.effective': "effective window {window} (narrowed from main {native} by the compaction model)";
+    readonly 'menu.threshold': "trigger {threshold} ({percent}%)";
+    readonly 'menu.headroomAuto': "headroom auto {headroom}";
+    readonly 'menu.headroomManual': "headroom manual {headroom}";
+    readonly 'menu.headroomOfficial': "headroom official {headroom}";
     readonly 'menu.overThreshold': "Compact before switching";
     readonly 'menu.unavailable': "This group is unavailable right now";
     readonly 'error.action': "Switch failed: {message}";
@@ -45,6 +55,11 @@ export declare const groupSwitchLocale: {
         readonly 'menu.default': "默认（供应商默认组）";
         readonly 'menu.empty': "还没有可切换的全局配置组。";
         readonly 'menu.active': "当前";
+        readonly 'menu.effective': "有效窗口 {window}（主模型 {native} 经压缩模型收窄）";
+        readonly 'menu.threshold': "触发线 {threshold}（{percent}%）";
+        readonly 'menu.headroomAuto': "压缩预留 自动 {headroom}";
+        readonly 'menu.headroomManual': "压缩预留 手动 {headroom}";
+        readonly 'menu.headroomOfficial': "压缩预留 官方 {headroom}";
         readonly 'menu.overThreshold': "需先压缩才能切换";
         readonly 'menu.unavailable': "该组当前不可用";
         readonly 'error.action': "切换失败：{message}";
@@ -60,6 +75,11 @@ export declare const groupSwitchLocale: {
         readonly 'menu.default': "Default (provider group)";
         readonly 'menu.empty': "No switchable global group yet.";
         readonly 'menu.active': "Current";
+        readonly 'menu.effective': "effective window {window} (narrowed from main {native} by the compaction model)";
+        readonly 'menu.threshold': "trigger {threshold} ({percent}%)";
+        readonly 'menu.headroomAuto': "headroom auto {headroom}";
+        readonly 'menu.headroomManual': "headroom manual {headroom}";
+        readonly 'menu.headroomOfficial': "headroom official {headroom}";
         readonly 'menu.overThreshold': "Compact before switching";
         readonly 'menu.unavailable': "This group is unavailable right now";
         readonly 'error.action': "Switch failed: {message}";

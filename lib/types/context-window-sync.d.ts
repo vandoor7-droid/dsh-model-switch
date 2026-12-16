@@ -124,4 +124,80 @@ export declare function applyNarrowing<T extends {
         readonly contextWindow: number;
     };
 }>(info: T, result: WindowNarrowResult): T;
+/** Smallest headroom the automatic mode will ever choose (same floor as the manual override). */
+export declare const MIN_AUTO_HEADROOM_TOKENS = 1024;
+/** How the effective headroom was chosen. */
+export type HeadroomSource = 'official' | 'manual' | 'auto';
+/** Input of the automatic headroom arithmetic. */
+export interface AutoHeadroomInput {
+    /** Effective context window after the main / compaction capacity narrowing. */
+    readonly windowTokens: number;
+    /** The main route's output reservation for the request being priced. */
+    readonly reservedCompletionTokens: number;
+    /** The routed policy's threshold fraction (official default 0.8). */
+    readonly thresholdRatio: number;
+}
+/** What the automatic headroom resolves to for one route. */
+export interface AutoHeadroomPlan {
+    readonly headroomTokens: number;
+    readonly thresholdTokens: number;
+    readonly thresholdRatio: number;
+    /** Whether the route can still reach the configured threshold fraction. */
+    readonly reachesRatio: boolean;
+}
+/**
+ * Derive the largest headroom that still lets the official threshold reach its ratio cap.
+ *
+ * The official trigger is `min(r * W, W - O - H)`. Choosing
+ * `H = clamp(floor((1 - r) * W) - O, MIN, 65_536)` gives `H <= (1 - r)W - O`
+ * whenever that margin is positive, so the trigger sits at `r * W` (80% by default).
+ * Capping at the official default keeps a large window on the official value; when
+ * the output reservation already eats the whole margin the minimum is used, which
+ * is the largest threshold still affordable without pretending 80% is reachable.
+ * @param input - window, output reservation and threshold fraction of one priced route.
+ * @returns the headroom and the resulting threshold, or undefined for malformed input.
+ */
+export declare function autoHeadroomPolicy(input: AutoHeadroomInput): AutoHeadroomPlan | undefined;
+/** Input of one visible effective-context calculation. */
+export interface EffectiveContextInput {
+    /** Capacity the main adapter reports before this plugin narrows it. */
+    readonly nativeWindowTokens: number;
+    /** Capacity of the group's compaction model, when one is named. */
+    readonly compactWindowTokens?: number | undefined;
+    /** Whether the min(main, compaction) narrowing is enabled. */
+    readonly windowSync: boolean;
+    /** The main request's output reservation used by the official engine. */
+    readonly reservedCompletionTokens: number;
+    /** Merged engine policy for this route. */
+    readonly policy: EnginePressurePolicy;
+    /** Automatic headroom mode is on. */
+    readonly autoHeadroom: boolean;
+    /** Manually stored headroom, when any (undefined = official default). */
+    readonly manualHeadroomTokens?: number | undefined;
+}
+/** What the engine will really price, shared by every readout. */
+export interface EffectiveContextPlan {
+    readonly nativeWindowTokens: number;
+    readonly effectiveWindowTokens: number;
+    readonly narrowed: boolean;
+    readonly reservedCompletionTokens: number;
+    readonly thresholdRatio: number;
+    readonly headroomTokens: number;
+    readonly headroomSource: HeadroomSource;
+    /** True when automatic mode was requested and applied. */
+    readonly autoApplied: boolean;
+    readonly thresholdTokens: number;
+    /** Trigger line as a fraction of the effective window, one decimal. */
+    readonly thresholdPercent: number;
+    readonly reachesRatio: boolean;
+}
+/**
+ * Price the effective context and compaction trigger for one session route.
+ *
+ * This is the single arithmetic the engine proxy, the twin pricing and the visible
+ * readout all call, so a displayed threshold cannot drift from the engine's.
+ * @param input - native capacities, narrowing switch and headroom selection.
+ * @returns the effective numbers, or undefined when the native window is malformed.
+ */
+export declare function planEffectiveContext(input: EffectiveContextInput): EffectiveContextPlan | undefined;
 export {};

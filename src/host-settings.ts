@@ -138,6 +138,11 @@ export interface ModelSwitchSettings {
    */
   compactionHeadroomTokens?: number
   /**
+   * Derive the compaction headroom from the effective window and output reservation
+   * instead of using the fixed value above. Absent/false keeps the manual value.
+   */
+  compactionAutoHeadroom?: boolean
+  /**
    * Output budget of the summarization call.
    *
    * The official rule is `maxTokens ?? headroomTokens`, so lowering the headroom
@@ -193,6 +198,8 @@ export interface Config {
   contextWindowSync: Volatile<boolean>
   /** Compaction headroom in tokens; unset keeps the official 65,536. */
   compactionHeadroomTokens: Volatile<number | undefined>
+  /** Derive the headroom per session from the effective window and output reservation. */
+  compactionAutoHeadroom: Volatile<boolean>
   /** Summarization output budget; unset keeps the official `maxTokens ?? headroom` rule. */
   compactionMaxTokens: Volatile<number | undefined>
 }
@@ -295,6 +302,7 @@ export const Config: z<any, Config, 'plain'> = z.object({
   contextWindowSync: z.boolean().default(true).volatile(),
   /** 0 is treated as unset, like the other numeric overrides in this schema. */
   compactionHeadroomTokens: z.number().step(1).min(0).max(4_000_000).volatile(),
+  compactionAutoHeadroom: z.boolean().default(false).volatile(),
   compactionMaxTokens: z.number().step(1).min(0).max(1_000_000).volatile(),
 })
 
@@ -321,6 +329,7 @@ export function readConfig(config: Config): ModelSwitchSettings {
   const timelineReportReasoningEffort = config.timelineReportReasoningEffort.get()
   const timelineReportMaxTokens = config.timelineReportMaxTokens.get()
   const compactionHeadroomTokens = config.compactionHeadroomTokens.get()
+  const compactionAutoHeadroom = config.compactionAutoHeadroom.get()
   const compactionMaxTokens = config.compactionMaxTokens.get()
   const providerGroups = normalizeProviderGroups(config.providerGroups.get())
   const providerGroupExtras = normalizeProviderGroupExtras(config.providerGroups.get())
@@ -358,6 +367,7 @@ export function readConfig(config: Config): ModelSwitchSettings {
     ...(config.configGroupsEnabled.get() ? {} : { configGroupsEnabled: false }),
     ...(config.contextWindowSync.get() ? {} : { contextWindowSync: false }),
     ...(compactionHeadroomTokens === undefined || compactionHeadroomTokens === 0 ? {} : { compactionHeadroomTokens }),
+    ...(compactionAutoHeadroom ? { compactionAutoHeadroom: true } : {}),
     ...(compactionMaxTokens === undefined || compactionMaxTokens === 0 ? {} : { compactionMaxTokens }),
   }
 }

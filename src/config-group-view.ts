@@ -19,6 +19,7 @@ import { configGroupOf, type ConfigGroup } from './config-group.js'
 import { groupIdOfTwinRoute } from './twin-route.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import type { ModelSwitchSettings } from './host-settings.js'
+import type { EffectiveContextPlan } from './context-window-sync.js'
 
 /** Why one row cannot be chosen right now. */
 export type GroupSwitchBlock = 'already-active' | 'over-threshold' | 'unavailable'
@@ -47,6 +48,8 @@ export interface GroupSwitchView {
   readonly provider: string
   readonly activeId: string
   readonly groups: readonly GroupOption[]
+  /** Host-priced effective window and trigger for this session, when available. */
+  readonly effective?: EffectiveContextPlan | undefined
 }
 
 /** The settings slice the pure view reads. */
@@ -162,6 +165,7 @@ export function mergeSwitchViews(
     provider: host.provider === '' ? local.provider : host.provider,
     activeId: host.activeId === '' && host.groups.every(option => !option.active) ? local.activeId : host.activeId,
     groups: [...merged.values()],
+    ...((host.effective ?? local.effective) === undefined ? {} : { effective: host.effective ?? local.effective }),
   }
 }
 

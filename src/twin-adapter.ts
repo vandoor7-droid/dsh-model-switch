@@ -29,7 +29,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
 import { configGroupOf, type ConfigGroup } from './config-group.js'
 import { deriveTwinCapacity, twinRouteOf, type TwinCapacityResult } from './twin-route.js'
-import { resolveEnginePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
+import { autoHeadroomPolicy, resolveEnginePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
 import { effectiveCompactionConfig, forwardedConfig, officialCompactionEntry } from './compaction.js'
 import { redirectTimelineReport, type ReportLlmFace, type ReportModelInfo, type TimelineReportRoute } from './timeline-report.js'
 import { timelineReportRouteOf } from './session-route.js'
@@ -340,14 +340,25 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
       const compactOwner = group.routes.compactProvider ?? ''
       const compactModel = group.routes.compactModel ?? ''
       const compact = compactOwner === '' || compactModel === '' ? undefined : await capacityOfRoute(llm, compactOwner, compactModel)
-      return deriveTwinCapacity({
+      // The engine resolves modelPolicies by the session's route, which is the group route.
+      const basePolicy = resolveEnginePolicy(officialConfig(ctx), twinRouteOf(group.groupId), group.main.model)
+      let policy = basePolicy
+      const input = {
         main,
-        compact,
+        ...(compact === undefined ? {} : { compact }),
         ...(group.contextWindow === undefined ? {} : { contextWindow: group.contextWindow }),
         ...(group.maxOutputTokens === undefined ? {} : { maxOutputTokens: group.maxOutputTokens }),
-        // The engine resolves modelPolicies by the session's route, which is the group route.
-        policy: resolveEnginePolicy(officialConfig(ctx), twinRouteOf(group.groupId), group.main.model),
-      })
+      }
+      const first = deriveTwinCapacity({ ...input, policy: basePolicy })
+      if (first.kind === 'narrowed' && liveSettings()?.compactionAutoHeadroom === true) {
+        const auto = autoHeadroomPolicy({
+          windowTokens: first.capacity.contextWindow,
+          reservedCompletionTokens: first.capacity.maxOutput,
+          thresholdRatio: basePolicy.thresholdRatio,
+        })
+        if (auto !== undefined) policy = { ...basePolicy, headroomTokens: auto.headroomTokens }
+      }
+      return deriveTwinCapacity({ ...input, policy })
     })()
     capacities.set(groupId, { version, value })
     return value

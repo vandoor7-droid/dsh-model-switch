@@ -13,6 +13,7 @@ import { visionRouterCompatStatus } from './vision-router-compat.js'
 import { timelineReportConfigStatus } from './timeline-report-config.js'
 import { compactionMountTelemetry } from './compaction.js'
 import { answerConfigGroupView } from './config-group-view.js'
+import { effectiveContextForSession } from './context-budget.js'
 import { answerSwitchGroup, releaseStoredGroup, type GroupApplyResult, type GroupReleaseResult } from './session-group-apply.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import { resolvePlanEvent, writePlanFromClient } from './plan-doc.js'
@@ -283,7 +284,12 @@ export function installCapabilitiesRpc(
       }),
       // Read-only: the client writes the session's group state through its own
       // revision-fenced settings form, so this side never mutates settings.
-      payload => answerConfigGroupView(ctx, currentSettings(ctx), groupProviders, payload),
+      async payload => {
+        const settings = currentSettings(ctx)
+        const view = await answerConfigGroupView(ctx, settings, groupProviders, payload)
+        const effective = await effectiveContextForSession(ctx, settings, payload)
+        return effective === undefined ? view : { ...view, effective }
+      },
       // Applies that stored state to the live agent; settings stay client-owned.
       payload => answerSwitchGroup(ctx, currentSettings(ctx), groupProviders, payload),
       // The one settings write this side makes: a session that left its group

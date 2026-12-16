@@ -7,7 +7,7 @@ import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { resolveCapabilityRoute, sessionProviderOf, groupRoute, type RouteBearingSettings } from './session-route.js'
-import { applyNarrowing, narrowContextWindow, resolveEnginePolicy, type EnginePressurePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
+import { applyNarrowing, autoHeadroomPolicy, narrowContextWindow, resolveEnginePolicy, type EnginePressurePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
 
 /** Official compaction row this module supersedes. */
 const OFFICIAL_COMPACTION_ROW = 'compaction-basic'
@@ -215,6 +215,34 @@ const compactionRetryCap = new AsyncLocalStorage<number | undefined>()
  */
 const compactionRetryBudget = new AsyncLocalStorage<{ used: boolean }>()
 
+/**
+ * Per-call resolved engine config carrying an automatic headroom. Absent outside
+ * `compactIfNeeded`, where the instance's frozen base config remains in charge.
+ */
+const autoHeadroomConfig = new AsyncLocalStorage<{ readonly config: unknown }>()
+
+/** One automatic-headroom decision, for the structured diagnostic log. */
+export interface AutoHeadroomEvent {
+  readonly sessionId: string | undefined
+  readonly provider?: string | undefined
+  readonly model?: string | undefined
+  readonly windowTokens?: number | undefined
+  readonly reservedCompletionTokens?: number | undefined
+  readonly thresholdRatio?: number | undefined
+  readonly headroomTokens?: number | undefined
+  readonly thresholdTokens?: number | undefined
+  readonly applied: boolean
+  readonly reason?: string
+}
+
+/** Structural view of the official resolved config the dynamic getter wraps. */
+interface AutoEngineConfig {
+  readonly headroomTokens?: unknown
+  readonly thresholdRatio?: unknown
+  readonly modelPolicies?: readonly { readonly provider?: unknown; readonly model?: unknown; readonly headroomTokens?: unknown; readonly thresholdRatio?: unknown }[]
+  readonly [key: string]: unknown
+}
+
 /** The official refusal when a framed summary is not smaller than the span it replaces. */
 const SHRINK_REFUSAL = /summary is not smaller than the shadowed content \((\d+) estimated framed tokens >= (\d+)\)/
 
@@ -351,10 +379,31 @@ export function boundCompactionRoute(
  * @param onShrinkRetryFailure - optional sink for a retry that did not land.
  * @returns the wrapped class, or `base` when the entry is not overridable.
  */
+/** Runtime options for the session-bound engine wrapper. */
+export interface SessionBoundEngineOptions {
+  /** Whether automatic headroom is enabled (read live on each call). */
+  readonly autoHeadroom?: (() => boolean) | undefined
+  /** Diagnostic sink for one auto-headroom decision. */
+  readonly onAutoHeadroom?: ((event: AutoHeadroomEvent) => void) | undefined
+}
+
+/**
+ * Wrap the official engine class so every `compactIfNeeded` call carries its session.
+ *
+ * A Host that renames or drops that entry leaves the official class untouched:
+ * the narrowing then falls back to the provider's default group instead of
+ * failing, which is exactly the pre-binding behaviour.
+ * @param base - the official engine class.
+ * @param onShrinkRetry - optional diagnostic sink for one capped shrink retry.
+ * @param onShrinkRetryFailure - optional diagnostic sink for a retry that did not land.
+ * @param options - optional automatic-headroom switch and diagnostic sink.
+ * @returns the wrapped class, or `base` when the entry is not overridable.
+ */
 export function sessionBoundEngine(
   base: EngineClass,
   onShrinkRetry?: (event: ShrinkRetryEvent) => void,
   onShrinkRetryFailure?: (event: ShrinkRetryFailure) => void,
+  options?: SessionBoundEngineOptions,
 ): EngineClass {
   const proto = base.prototype as unknown as Record<string, unknown>
   if (typeof proto['compactIfNeeded'] !== 'function') return base
@@ -362,14 +411,85 @@ export function sessionBoundEngine(
   type BoundCall = EngineClass['prototype']['compactIfNeeded']
   type BoundAgent = Parameters<BoundCall>[0]
   type BoundTrigger = Parameters<BoundCall>[1]
-  type BoundResult = ReturnType<BoundCall>
+  type BoundResult = Awaited<ReturnType<BoundCall>>
+  /** Instance fields the official base owns, read structurally. */
+  interface Instance {
+    readonly ctx?: { readonly llm?: CompactionLlm } | undefined
+    readonly config: AutoEngineConfig
+    __modelSwitchAuto?: { readonly base: AutoEngineConfig } | null | undefined
+  }
   class SessionBoundEngine extends base {
-    override compactIfNeeded(agent: BoundAgent, trigger: BoundTrigger, signal: AbortSignal): BoundResult {
+    override async compactIfNeeded(agent: BoundAgent, trigger: BoundTrigger, signal: AbortSignal): Promise<BoundResult> {
       const session = sessionIdOfAgent(agent)
       const budget = { used: false }
-      const call = () => super.compactIfNeeded(agent, trigger, signal)
-      if (session === undefined) return compactionRetryBudget.run(budget, call)
-      return compactionSession.run(session, () => compactionRetryBudget.run(budget, call))
+      const self = this as unknown as Instance
+      const ordinary = (): Promise<BoundResult> => super.compactIfNeeded(agent, trigger, signal) as Promise<BoundResult>
+      const run = async (): Promise<BoundResult> => {
+        if (options?.autoHeadroom?.() !== true) return ordinary()
+        let state = self.__modelSwitchAuto
+        if (state === undefined) {
+          const desc = Object.getOwnPropertyDescriptor(this as object, 'config')
+          if (desc === undefined || desc.writable !== true || !('value' in desc)) {
+            self.__modelSwitchAuto = null
+            options.onAutoHeadroom?.({ sessionId: session, applied: false, reason: 'config-not-redefinable' })
+            return ordinary()
+          }
+          const baseConfig = desc.value as AutoEngineConfig
+          Object.defineProperty(this as object, 'config', {
+            configurable: true,
+            enumerable: desc.enumerable ?? true,
+            get: () => (autoHeadroomConfig.getStore()?.config ?? baseConfig) as AutoEngineConfig,
+          })
+          state = { base: baseConfig }
+          self.__modelSwitchAuto = state
+        }
+        if (state === null) return ordinary()
+        let provider = ''
+        let model = ''
+        let windowTokens: number | undefined
+        let reserved: number | undefined
+        let ratio: number | undefined
+        try {
+          type HeaderShape = { readonly config?: { readonly provider?: unknown; readonly model?: unknown; readonly maxTokens?: unknown } | undefined } | undefined
+          const sessionFace = (agent as unknown as { readonly session?: { requestHeader?(): HeaderShape } | undefined }).session
+          const config = sessionFace?.requestHeader?.()?.config
+          provider = typeof config?.provider === 'string' ? config.provider : ''
+          model = typeof config?.model === 'string' ? config.model : ''
+          if (provider === '' || model === '' || self.ctx?.llm === undefined) {
+            options?.onAutoHeadroom?.({ sessionId: session, applied: false, reason: 'no-route' })
+            return ordinary()
+          }
+          const info = await self.ctx.llm.resolveModelInfo(provider, model, signal)
+          windowTokens = info.context?.contextWindow
+          reserved = typeof config?.maxTokens === 'number' && Number.isSafeInteger(config.maxTokens) && config.maxTokens >= 0 ? config.maxTokens : info.defaultMaxTokens
+          if (windowTokens === undefined || reserved === undefined) {
+            options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, applied: false, reason: 'missing-capacity' })
+            return ordinary()
+          }
+          const policies = Array.isArray(state.base.modelPolicies) ? state.base.modelPolicies : []
+          const override = policies.find(entry => entry.provider === provider && entry.model === model)
+          if (typeof override?.headroomTokens === 'number') {
+            options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, applied: false, reason: 'policy-override' })
+            return ordinary()
+          }
+          ratio = typeof override?.thresholdRatio === 'number' ? override.thresholdRatio : typeof state.base.thresholdRatio === 'number' ? state.base.thresholdRatio : 0.8
+          const thresholdRatio: number = ratio ?? 0.8
+          const plan = autoHeadroomPolicy({ windowTokens, reservedCompletionTokens: reserved, thresholdRatio })
+          if (plan === undefined) {
+            options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio, applied: false, reason: 'invalid-input' })
+            return ordinary()
+          }
+          const adjusted: AutoEngineConfig = { ...state.base, headroomTokens: plan.headroomTokens }
+          options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio, headroomTokens: plan.headroomTokens, thresholdTokens: plan.thresholdTokens, applied: true })
+          return await autoHeadroomConfig.run({ config: adjusted }, ordinary)
+        } catch (cause) {
+          options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio: ratio, applied: false, reason: cause instanceof Error ? cause.message : String(cause) })
+          return ordinary()
+        }
+      }
+      const invoke = (): Promise<BoundResult> => compactionRetryBudget.run(budget, run)
+      if (session === undefined) return invoke()
+      return compactionSession.run(session, invoke)
     }
   }
   const wrapped = SessionBoundEngine as unknown as EngineClass
@@ -449,6 +569,8 @@ export function composeCompactionConfig(
 export interface CompactionThresholdOverrides {
   /** Replacement for the official `headroomTokens`; absent keeps the official value. */
   readonly headroomTokens?: number | undefined
+  /** Derive the headroom per call from the effective window and output reservation. */
+  readonly auto?: boolean | undefined
   /** Explicit summarization output budget; absent keeps the official derivation. */
   readonly maxTokens?: number | undefined
 }
@@ -495,7 +617,8 @@ export function effectiveCompactionConfig(
 ): BasicCompactionConfig {
   const headroomTokens = tokenCountOf(overrides.headroomTokens, MIN_HEADROOM_TOKENS)
   const explicitTokens = tokenCountOf(overrides.maxTokens, MIN_SUMMARY_TOKENS)
-  if (headroomTokens === undefined && explicitTokens === undefined) return forwarded
+  const auto = overrides.auto === true
+  if (headroomTokens === undefined && explicitTokens === undefined && !auto) return forwarded
   const carried = forwarded as { readonly headroomTokens?: unknown; readonly maxTokens?: unknown }
   // The engine derives its summarization budget as `maxTokens ?? headroomTokens`
   // (`config.ts:76`), so lowering the headroom alone would squeeze the summary call
@@ -579,6 +702,7 @@ export function thresholdOverridesOf(ctx: Context): CompactionThresholdOverrides
   }
   return {
     ...(settings?.compactionHeadroomTokens === undefined ? {} : { headroomTokens: settings.compactionHeadroomTokens }),
+    ...(settings?.compactionAutoHeadroom === true ? { auto: true } : {}),
     ...(settings?.compactionMaxTokens === undefined ? {} : { maxTokens: settings.compactionMaxTokens }),
   }
 }
@@ -970,6 +1094,22 @@ async function mountEngine(
         + `${event.sessionId === undefined ? '' : ` for session ${event.sessionId}`}`
         + '; reporting the original shrink refusal instead',
       )
+    }, {
+      autoHeadroom: () => thresholdOverridesOf(ctx).auto === true,
+      onAutoHeadroom: event => {
+        const fields = [
+          `session=${event.sessionId ?? 'unknown'}`,
+          `${event.provider ?? '?'}/${event.model ?? '?'}`,
+          `window=${event.windowTokens ?? '?'}`,
+          `reserved=${event.reservedCompletionTokens ?? '?'}`,
+          `ratio=${event.thresholdRatio ?? '?'}`,
+          `headroom=${event.headroomTokens ?? '?'}`,
+          `threshold=${event.thresholdTokens ?? '?'}`,
+          event.applied ? 'applied' : `skipped (${event.reason ?? 'unknown'})`,
+        ].join(' ');
+        if (event.applied) ctx.logger.info(`model-switch: auto compaction headroom ${fields}`);
+        else ctx.logger.warn(`model-switch: auto compaction headroom ${fields}`);
+      },
     }), config)
     await awaitMount(fiber, MOUNT_TIMEOUT_MS)
   } catch (cause) {

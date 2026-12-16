@@ -121,6 +121,11 @@ export interface ModelSwitchSettings {
      */
     compactionHeadroomTokens?: number;
     /**
+     * Derive the compaction headroom from the effective window and output reservation
+     * instead of using the fixed value above. Absent/false keeps the manual value.
+     */
+    compactionAutoHeadroom?: boolean;
+    /**
      * Output budget of the summarization call.
      *
      * The official rule is `maxTokens ?? headroomTokens`, so lowering the headroom
@@ -175,6 +180,8 @@ export interface Config {
     contextWindowSync: Volatile<boolean>;
     /** Compaction headroom in tokens; unset keeps the official 65,536. */
     compactionHeadroomTokens: Volatile<number | undefined>;
+    /** Derive the headroom per session from the effective window and output reservation. */
+    compactionAutoHeadroom: Volatile<boolean>;
     /** Summarization output budget; unset keeps the official `maxTokens ?? headroom` rule. */
     compactionMaxTokens: Volatile<number | undefined>;
 }

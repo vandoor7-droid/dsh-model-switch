@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyNarrowing,
+  autoHeadroomPolicy,
   DEFAULT_ENGINE_POLICY,
+  planEffectiveContext,
   narrowContextWindow,
   resolveEnginePolicy,
 } from '../src/context-window-sync.js'
@@ -145,5 +147,59 @@ describe('applyNarrowing', () => {
     expect(narrowed.defaultMaxTokens).toBe(8192)
     // The adapter's object is never mutated.
     expect(info.context.contextWindow).toBe(200_000)
+  })
+})
+
+describe('autoHeadroomPolicy', () => {
+  it('raises a small window back to the 80% trigger line by deriving the headroom', () => {
+    // W=200000, O=32768, r=0.8: margin = 40000 - 32768 = 7232 -> threshold = 160000 (80%).
+    expect(autoHeadroomPolicy({ windowTokens: 200_000, reservedCompletionTokens: 32_768, thresholdRatio: 0.8 }))
+      .toEqual({ headroomTokens: 7_232, thresholdTokens: 160_000, thresholdRatio: 0.8, reachesRatio: true })
+    // A 960k window keeps the official 65,536; 80% still wins the min.
+    expect(autoHeadroomPolicy({ windowTokens: 960_000, reservedCompletionTokens: 32_768, thresholdRatio: 0.8 }))
+      .toEqual({ headroomTokens: 65_536, thresholdTokens: 768_000, thresholdRatio: 0.8, reachesRatio: true })
+  })
+  it('uses the minimum headroom and reports when 80% is unattainable', () => {
+    const plan = autoHeadroomPolicy({ windowTokens: 100_000, reservedCompletionTokens: 30_000, thresholdRatio: 0.8 })
+    expect(plan?.headroomTokens).toBe(1_024)
+    expect(plan?.thresholdTokens).toBe(68_976)
+    expect(plan?.reachesRatio).toBe(false)
+  })
+  it('refuses malformed inputs instead of guessing', () => {
+    expect(autoHeadroomPolicy({ windowTokens: 0, reservedCompletionTokens: 1, thresholdRatio: 0.8 })).toBeUndefined()
+    expect(autoHeadroomPolicy({ windowTokens: 200_000, reservedCompletionTokens: -1, thresholdRatio: 0.8 })).toBeUndefined()
+    expect(autoHeadroomPolicy({ windowTokens: 200_000, reservedCompletionTokens: 1, thresholdRatio: 0 })).toBeUndefined()
+    expect(autoHeadroomPolicy({ windowTokens: 200_000, reservedCompletionTokens: 1, thresholdRatio: 1.2 })).toBeUndefined()
+  })
+})
+
+describe('planEffectiveContext', () => {
+  it('prices a routes-only session at the narrowed window and the auto headroom', () => {
+    const plan = planEffectiveContext({
+      nativeWindowTokens: 1_048_000, compactWindowTokens: 960_000, windowSync: true,
+      reservedCompletionTokens: 32_768, policy: DEFAULT_ENGINE_POLICY, autoHeadroom: true,
+    })
+    expect(plan).toMatchObject({
+      nativeWindowTokens: 1_048_000, effectiveWindowTokens: 960_000, narrowed: true,
+      headroomTokens: 65_536, headroomSource: 'auto', autoApplied: true,
+      thresholdTokens: 768_000, thresholdPercent: 80, reachesRatio: true,
+    })
+    // The same session with the old manual 32,768: the trigger is unchanged here,
+    // but the source is manual and a smaller window would show its lower threshold.
+    const manual = planEffectiveContext({
+      nativeWindowTokens: 200_000, compactWindowTokens: 960_000, windowSync: true,
+      reservedCompletionTokens: 32_768, policy: DEFAULT_ENGINE_POLICY, autoHeadroom: false, manualHeadroomTokens: 32_768,
+    })
+    expect(manual).toMatchObject({ effectiveWindowTokens: 200_000, narrowed: false, headroomTokens: 32_768, headroomSource: 'manual', thresholdTokens: 134_464, thresholdPercent: 67.2 })
+    const auto = planEffectiveContext({
+      nativeWindowTokens: 200_000, compactWindowTokens: 960_000, windowSync: true,
+      reservedCompletionTokens: 32_768, policy: DEFAULT_ENGINE_POLICY, autoHeadroom: true, manualHeadroomTokens: 32_768,
+    })
+    expect(auto).toMatchObject({ headroomTokens: 7_232, headroomSource: 'auto', thresholdTokens: 160_000, thresholdPercent: 80 })
+  })
+  it('keeps the official headroom when auto is off and there is no manual value', () => {
+    const plan = planEffectiveContext({ nativeWindowTokens: 960_000, windowSync: false, reservedCompletionTokens: 32_768, policy: DEFAULT_ENGINE_POLICY, autoHeadroom: false })
+    expect(plan).toMatchObject({ effectiveWindowTokens: 960_000, narrowed: false, headroomTokens: 65_536, headroomSource: 'official', autoApplied: false, thresholdTokens: 768_000 })
+    expect(planEffectiveContext({ nativeWindowTokens: 0, windowSync: true, reservedCompletionTokens: 0, policy: DEFAULT_ENGINE_POLICY, autoHeadroom: true })).toBeUndefined()
   })
 })

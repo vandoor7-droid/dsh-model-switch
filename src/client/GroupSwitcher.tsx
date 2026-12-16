@@ -252,12 +252,24 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   const rowLabel = (group: GroupOption): ReactNode => {
     const label = group.label === '' ? (group.id === '' ? t('menu.default') : group.id) : group.label
     const reason = blockReason(group)
+    const effective = group.active ? view.effective : undefined
+    const headroomLabel = effective === undefined
+      ? undefined
+      : effective.headroomSource === 'auto'
+        ? t('menu.headroomAuto', { headroom: formatWindow(effective.headroomTokens) })
+        : effective.headroomSource === 'manual'
+          ? t('menu.headroomManual', { headroom: formatWindow(effective.headroomTokens) })
+          : t('menu.headroomOfficial', { headroom: formatWindow(effective.headroomTokens) })
     return (
       <span className={css.row} title={reason}>
         <span className={css.rowName}>{label}</span>
         <span className={css.rowMeta}>
           {group.mainModel !== undefined && <span>{group.mainModel}</span>}
-          {group.windowTokens !== undefined && <span>{formatWindow(group.windowTokens)}</span>}
+          {effective !== undefined
+            ? <span>{t('menu.effective', { window: formatWindow(effective.effectiveWindowTokens), native: formatWindow(effective.nativeWindowTokens) })}</span>
+            : group.windowTokens !== undefined && <span>{formatWindow(group.windowTokens)}</span>}
+          {effective !== undefined && <span>{t('menu.threshold', { threshold: formatWindow(effective.thresholdTokens), percent: String(effective.thresholdPercent) })}</span>}
+          {headroomLabel !== undefined && <span>{headroomLabel}</span>}
           {group.active && <span>{t('menu.active')}</span>}
           {reason !== undefined && <span className={css.rowReason}>{reason}</span>}
         </span>
@@ -267,6 +279,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
 
   // The default row is the way back to the provider's own group, so it leads
   // the list even when the merged view appended it after a saved group.
+  const activeWindowTokens = view.effective?.effectiveWindowTokens ?? active?.windowTokens
   const ordered = [...view.groups].sort((left, right) => Number(right.id === '') - Number(left.id === ''))
   const items: MenuEntry[] = ordered.map(group => {
     // A blocked row is listed but not choosable, and the menu keeps the reason
@@ -318,8 +331,8 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
             onClick={toggle}
           >
             <span className={css.triggerLabel}>{activeLabel}</span>
-            {active?.windowTokens !== undefined && (
-              <span className={css.triggerMeta}>{formatWindow(active.windowTokens)}</span>
+            {activeWindowTokens !== undefined && (
+              <span className={css.triggerMeta}>{formatWindow(activeWindowTokens)}</span>
             )}
             {active?.mainModel !== undefined && (
               <span className={css.triggerMeta}>· {active.mainModel}</span>

@@ -115,6 +115,19 @@ export declare function compactionRouteOf(settings: {
     readonly compactProvider?: string;
     readonly compactModel?: string;
 } | undefined): CompactionRoute | undefined;
+/** One automatic-headroom decision, for the structured diagnostic log. */
+export interface AutoHeadroomEvent {
+    readonly sessionId: string | undefined;
+    readonly provider?: string | undefined;
+    readonly model?: string | undefined;
+    readonly windowTokens?: number | undefined;
+    readonly reservedCompletionTokens?: number | undefined;
+    readonly thresholdRatio?: number | undefined;
+    readonly headroomTokens?: number | undefined;
+    readonly thresholdTokens?: number | undefined;
+    readonly applied: boolean;
+    readonly reason?: string;
+}
 /** Smallest replaced span a capped retry can still summarize; below it nothing helps. */
 export declare const SHRINK_RETRY_MIN_SHADOWED = 512;
 /** Floor for a retry cap, so a retry never asks for a degenerate summary. */
@@ -206,7 +219,26 @@ export declare function boundCompactionRoute(settings: RouteBearingSettings | un
  * @param onShrinkRetryFailure - optional sink for a retry that did not land.
  * @returns the wrapped class, or `base` when the entry is not overridable.
  */
-export declare function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void, onShrinkRetryFailure?: (event: ShrinkRetryFailure) => void): EngineClass;
+/** Runtime options for the session-bound engine wrapper. */
+export interface SessionBoundEngineOptions {
+    /** Whether automatic headroom is enabled (read live on each call). */
+    readonly autoHeadroom?: (() => boolean) | undefined;
+    /** Diagnostic sink for one auto-headroom decision. */
+    readonly onAutoHeadroom?: ((event: AutoHeadroomEvent) => void) | undefined;
+}
+/**
+ * Wrap the official engine class so every `compactIfNeeded` call carries its session.
+ *
+ * A Host that renames or drops that entry leaves the official class untouched:
+ * the narrowing then falls back to the provider's default group instead of
+ * failing, which is exactly the pre-binding behaviour.
+ * @param base - the official engine class.
+ * @param onShrinkRetry - optional diagnostic sink for one capped shrink retry.
+ * @param onShrinkRetryFailure - optional diagnostic sink for a retry that did not land.
+ * @param options - optional automatic-headroom switch and diagnostic sink.
+ * @returns the wrapped class, or `base` when the entry is not overridable.
+ */
+export declare function sessionBoundEngine(base: EngineClass, onShrinkRetry?: (event: ShrinkRetryEvent) => void, onShrinkRetryFailure?: (event: ShrinkRetryFailure) => void, options?: SessionBoundEngineOptions): EngineClass;
 /**
  * Merge the resolved route over the official row's own config.
  * @param forwarded - config the official compaction-basic row was configured with.
@@ -218,6 +250,8 @@ export declare function composeCompactionConfig(forwarded: BasicCompactionConfig
 export interface CompactionThresholdOverrides {
     /** Replacement for the official `headroomTokens`; absent keeps the official value. */
     readonly headroomTokens?: number | undefined;
+    /** Derive the headroom per call from the effective window and output reservation. */
+    readonly auto?: boolean | undefined;
     /** Explicit summarization output budget; absent keeps the official derivation. */
     readonly maxTokens?: number | undefined;
 }

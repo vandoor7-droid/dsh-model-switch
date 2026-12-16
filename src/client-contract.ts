@@ -1,6 +1,7 @@
 import type { ProviderGroupsStorage } from './provider-group.js'
 import type { SessionGroupPinEntry } from './host-settings.js'
 import type { GroupSwitchView } from './config-group-view.js'
+import type { EffectiveContextPlan } from './context-window-sync.js'
 import type { ConfigGroupEntry, SessionGroupStateEntry } from './config-group.js'
 import { DEFAULT_READ_ONLY_TOOLS, hasConditionalRelease, isAllowedByList } from './tool-allowlist.js'
 
@@ -44,6 +45,8 @@ export interface ModelSwitchSettingsView {
   contextWindowSync?: boolean
   /** Compaction headroom in tokens, replacing the official 65,536; unset keeps it. */
   compactionHeadroomTokens?: number
+  /** Derive the headroom from the effective window and output reservation. */
+  compactionAutoHeadroom?: boolean
   /** Summarization output budget; unset keeps the official `maxTokens ?? headroom` rule. */
   compactionMaxTokens?: number
   /**
@@ -113,7 +116,7 @@ export interface MemoryRouteView { provider?: string; model?: string; reasoningE
 export interface TimelineReportView extends CapabilityRouteView { maxTokens?: number }
 
 /** This plugin's compaction-threshold overrides; both unset keeps official behaviour. */
-export interface CompactionThresholdView { headroomTokens?: number | undefined; maxTokens?: number | undefined }
+export interface CompactionThresholdView { headroomTokens?: number | undefined; auto?: boolean | undefined; maxTokens?: number | undefined }
 
 export const SUBAGENT_SETTINGS_FIELDS = Object.freeze({ mode: 'subagentMode', provider: 'subagentProvider', model: 'subagentModel', reasoningEffort: 'subagentReasoningEffort' } as const)
 
@@ -160,7 +163,7 @@ export const VISION_SETTINGS_FIELDS = Object.freeze({ provider: 'visionProvider'
 export const TIMELINE_REPORT_SETTINGS_FIELDS = Object.freeze({ provider: 'timelineReportProvider', model: 'timelineReportModel', maxTokens: 'timelineReportMaxTokens' } as const)
 
 /** Compaction thresholds; both unset leaves the official 65,536 headroom in charge. */
-export const COMPACTION_THRESHOLD_SETTINGS_FIELDS = Object.freeze({ headroomTokens: 'compactionHeadroomTokens', maxTokens: 'compactionMaxTokens' } as const)
+export const COMPACTION_THRESHOLD_SETTINGS_FIELDS = Object.freeze({ headroomTokens: 'compactionHeadroomTokens', auto: 'compactionAutoHeadroom', maxTokens: 'compactionMaxTokens' } as const)
 
 export function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView {
   return { mode: settings.subagentMode, ...(settings.subagentProvider === undefined ? {} : { provider: settings.subagentProvider }), ...(settings.subagentModel === undefined ? {} : { model: settings.subagentModel }), ...(settings.subagentReasoningEffort === undefined ? {} : { reasoningEffort: settings.subagentReasoningEffort }) }
@@ -170,7 +173,7 @@ export function deriveCompactionSettings(settings: ModelSwitchSettingsView): Cap
 export function deriveTitleSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.titleProvider === undefined ? {} : { provider: settings.titleProvider }), ...(settings.titleModel === undefined ? {} : { model: settings.titleModel }) } }
 export function deriveMemorySettings(settings: ModelSwitchSettingsView): MemoryRouteView { return { ...(settings.memoryProvider === undefined ? {} : { provider: settings.memoryProvider }), ...(settings.memoryModel === undefined ? {} : { model: settings.memoryModel }), ...(settings.memoryReasoningEffort === undefined ? {} : { reasoningEffort: settings.memoryReasoningEffort }) } }
 export function deriveVisionSettings(settings: ModelSwitchSettingsView): CapabilityRouteView { return { ...(settings.visionProvider === undefined ? {} : { provider: settings.visionProvider }), ...(settings.visionModel === undefined ? {} : { model: settings.visionModel }) } }
-export function deriveCompactionThresholdSettings(settings: ModelSwitchSettingsView): CompactionThresholdView { return { ...(settings.compactionHeadroomTokens === undefined ? {} : { headroomTokens: settings.compactionHeadroomTokens }), ...(settings.compactionMaxTokens === undefined ? {} : { maxTokens: settings.compactionMaxTokens }) } }
+export function deriveCompactionThresholdSettings(settings: ModelSwitchSettingsView): CompactionThresholdView { return { ...(settings.compactionHeadroomTokens === undefined ? {} : { headroomTokens: settings.compactionHeadroomTokens }), ...(settings.compactionAutoHeadroom === true ? { auto: true } : {}), ...(settings.compactionMaxTokens === undefined ? {} : { maxTokens: settings.compactionMaxTokens }) } }
 export function deriveTimelineReportSettings(settings: ModelSwitchSettingsView): TimelineReportView { return { ...(settings.timelineReportProvider === undefined ? {} : { provider: settings.timelineReportProvider }), ...(settings.timelineReportModel === undefined ? {} : { model: settings.timelineReportModel }), ...(settings.timelineReportMaxTokens === undefined ? {} : { maxTokens: settings.timelineReportMaxTokens }) } }
 /** Whether both fields of a model route form a complete pair; an incomplete pair stays off. */
 export function routePairConfigured(route: CapabilityRouteView | undefined): boolean {
@@ -356,5 +359,25 @@ export function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefin
       ...(typeof mainModel === 'string' && mainModel !== '' ? { mainModel } : {}),
     })
   }
-  return { provider, activeId, groups }
+  const rawEffective = record['effective']
+  let effective: EffectiveContextPlan | undefined
+  if (rawEffective !== null && typeof rawEffective === 'object' && !Array.isArray(rawEffective)) {
+    const e = rawEffective as Record<string, unknown>
+    const num = (key: string): number | undefined => typeof e[key] === 'number' && Number.isFinite(e[key] as number) ? e[key] as number : undefined
+    const source = e['headroomSource']
+    const nativeWindowTokens = num('nativeWindowTokens'); const effectiveWindowTokens = num('effectiveWindowTokens')
+    const reservedCompletionTokens = num('reservedCompletionTokens'); const thresholdRatio = num('thresholdRatio')
+    const headroomTokens = num('headroomTokens'); const thresholdTokens = num('thresholdTokens'); const thresholdPercent = num('thresholdPercent')
+    if (nativeWindowTokens !== undefined && effectiveWindowTokens !== undefined && reservedCompletionTokens !== undefined
+      && thresholdRatio !== undefined && headroomTokens !== undefined && thresholdTokens !== undefined && thresholdPercent !== undefined
+      && typeof e['narrowed'] === 'boolean' && typeof e['autoApplied'] === 'boolean' && typeof e['reachesRatio'] === 'boolean'
+      && (source === 'official' || source === 'manual' || source === 'auto')) {
+      effective = {
+        nativeWindowTokens, effectiveWindowTokens, narrowed: e['narrowed'], reservedCompletionTokens, thresholdRatio,
+        headroomTokens, headroomSource: source, autoApplied: e['autoApplied'], thresholdTokens, thresholdPercent,
+        reachesRatio: e['reachesRatio'],
+      }
+    }
+  }
+  return effective === undefined ? { provider, activeId, groups } : { provider, activeId, groups, effective }
 }

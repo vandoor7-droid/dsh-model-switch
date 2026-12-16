@@ -426,11 +426,15 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const thresholdSummary = ((): string => {
     const headroom = compactionThresholdDraft?.headroomTokens
     const budget = compactionThresholdDraft?.maxTokens
+    // Once any override is active the host pins the summary budget to the explicit
+    // value, else the official row's value, else 65,536; it never follows a smaller headroom.
+    const effectiveBudget = budget ?? 65_536
+    if (compactionThresholdDraft?.auto === true) return props.t('compactionThresholdSummaryAuto').replace('{budget}', String(effectiveBudget))
     if (headroom === undefined && budget === undefined) return props.t('compactionThresholdOff')
     const effectiveHeadroom = headroom ?? DEFAULT_ENGINE_POLICY.headroomTokens
     return props.t('compactionThresholdSummary')
       .replace('{headroom}', String(effectiveHeadroom))
-      .replace('{budget}', String(budget ?? effectiveHeadroom))
+      .replace('{budget}', String(budget ?? 65_536))
   })()
   /** The narrowing switch reads the stored document, so both projections agree. */
   const windowSyncOn = switchSettings.value?.contextWindowSync !== false
@@ -822,12 +826,16 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
 
       <RouteCard title={props.t('compactionThreshold')} summary={thresholdSummary} hint={props.t('compactionThresholdHelp')} icon="compaction" open={open === 'compactionThreshold'} onToggle={() => { toggle('compactionThreshold') }}>
         {compactionThresholdDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <>
+          <div className={css.rowCard}><div className={css.rowCopy}>
+            <span className={css.rowTitle}>{props.t('compactionThresholdAuto')}</span>
+            <p className={css.hint}>{props.t('compactionThresholdAutoHelp')}</p>
+          </div><InstantSwitch checked={compactionThresholdDraft.auto === true} disabled={busy !== undefined || !compactionThreshold.writable} label={props.t('compactionThresholdAuto')} onChange={value => { setCompactionThresholdDraft({ ...compactionThresholdDraft, auto: value ? true : undefined }) }} /></div>
           <div className={css.formGrid}>
-            <Field label={props.t('compactionThresholdHeadroom')} value={String(compactionThresholdDraft.headroomTokens ?? DEFAULT_ENGINE_POLICY.headroomTokens)} disabled={busy !== undefined || !compactionThreshold.writable} choices={HEADROOM_CHOICES} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, headroomTokens: Number.isFinite(next) && next > 0 ? next : undefined }) }} />
+            <Field label={props.t('compactionThresholdHeadroom')} value={String(compactionThresholdDraft.headroomTokens ?? DEFAULT_ENGINE_POLICY.headroomTokens)} disabled={busy !== undefined || !compactionThreshold.writable || compactionThresholdDraft.auto === true} choices={HEADROOM_CHOICES} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, headroomTokens: Number.isFinite(next) && next > 0 ? next : undefined }) }} />
             <Field label={props.t('compactionThresholdBudget')} value={compactionThresholdDraft.maxTokens === undefined ? '' : String(compactionThresholdDraft.maxTokens)} disabled={busy !== undefined || !compactionThreshold.writable} choices={SUMMARY_BUDGET_CHOICES} emptyLabel={props.t('compactionThresholdFollow')} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, maxTokens: value === '' || !Number.isFinite(next) || next <= 0 ? undefined : next }) }} />
           </div>
           <p className={css.hint}>{props.t('compactionThresholdEffective')}</p>
-          <Actions t={props.t} busy={busy === 'compactionThreshold'} disabled={busy !== undefined || !compactionThreshold.writable} {...(message?.route === 'compactionThreshold' ? { message: message.text } : {})} onCancel={() => { resetCompactionThreshold(); setMessage(undefined) }} onSave={() => { void run('compactionThreshold', () => props.saveCompactionThreshold([{ field: 'headroomTokens', value: writableTokens(compactionThresholdDraft.headroomTokens, 1024) }, { field: 'maxTokens', value: writableTokens(compactionThresholdDraft.maxTokens, 256) }])) }} />
+          <Actions t={props.t} busy={busy === 'compactionThreshold'} disabled={busy !== undefined || !compactionThreshold.writable} {...(message?.route === 'compactionThreshold' ? { message: message.text } : {})} onCancel={() => { resetCompactionThreshold(); setMessage(undefined) }} onSave={() => { void run('compactionThreshold', () => props.saveCompactionThreshold([{ field: 'headroomTokens', value: writableTokens(compactionThresholdDraft.headroomTokens, 1024) }, { field: 'auto', value: compactionThresholdDraft.auto === true }, { field: 'maxTokens', value: writableTokens(compactionThresholdDraft.maxTokens, 256) }])) }} />
         </>}
       </RouteCard>
 

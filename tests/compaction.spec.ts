@@ -634,3 +634,51 @@ describe('remount cooldown', () => {
     expect(remountDelayOf(-5, 10)).toBeUndefined()
   })
 })
+
+describe('automatic compaction headroom', () => {
+  const mkEngine = (enabled: boolean) => {
+    const seen: Array<Record<string, unknown>> = []
+    const events: Array<Record<string, unknown>> = []
+    class Base {
+      config: Record<string, unknown>
+      ctx: { llm: unknown }
+      constructor(config: Record<string, unknown>, ctx: { llm: unknown }) { this.config = config; this.ctx = ctx }
+      async compactIfNeeded(agent: { session: { id: string } }): Promise<null> {
+        const c = this.config as { headroomTokens: number; thresholdRatio: number; maxTokens: number }
+        seen.push({ session: agent.session.id, headroom: c.headroomTokens, threshold: c.thresholdRatio, maxTokens: c.maxTokens })
+        return null
+      }
+    }
+    const llm = {
+      async resolveModelInfo(provider: string, model: string) {
+        return model === 'm200'
+          ? { provider, id: model, name: model, context: { contextWindow: 200_000 }, defaultMaxTokens: 32_768 }
+          : { provider, id: model, name: model, context: { contextWindow: 1_000_000 }, defaultMaxTokens: 65_536 }
+      },
+    }
+    const Bound = sessionBoundEngine(Base as never, undefined, undefined, {
+      autoHeadroom: () => enabled,
+      onAutoHeadroom: event => { events.push(event as unknown as Record<string, unknown>) },
+    }) as unknown as new (config: Record<string, unknown>, ctx: { llm: unknown }) => Base
+    const engine = new Bound({ headroomTokens: 32_768, thresholdRatio: 0.8, maxTokens: 65_536, modelPolicies: [] }, { llm })
+    return { engine, seen, events, llm }
+  }
+  const agent = (id: string, model: string) => ({ session: { id, requestHeader: () => ({ config: { provider: 'p', model } }) } })
+  it('derives the headroom per call from the window and output reservation, leaving the summary budget alone', async () => {
+    const { engine, seen, events } = mkEngine(true)
+    await engine.compactIfNeeded(agent('s200', 'm200'))
+    await engine.compactIfNeeded(agent('s1m', 'm1m'))
+    expect(seen[0]).toEqual({ session: 's200', headroom: 7_232, threshold: 0.8, maxTokens: 65_536 })
+    expect(seen[1]).toEqual({ session: 's1m', headroom: 65_536, threshold: 0.8, maxTokens: 65_536 })
+    // The frozen base config is restored after the scoped call.
+    expect((engine.config as { headroomTokens?: number }).headroomTokens).toBe(32_768)
+    expect(events.filter(event => event['applied'] === true)).toHaveLength(2)
+    expect(events[0]).toMatchObject({ provider: 'p', model: 'm200', windowTokens: 200_000, reservedCompletionTokens: 32_768, headroomTokens: 7_232, thresholdTokens: 160_000 })
+  })
+  it('leaves the manual config untouched when automatic mode is off', async () => {
+    const { engine, seen, events } = mkEngine(false)
+    await engine.compactIfNeeded(agent('s200', 'm200'))
+    expect(seen[0]).toEqual({ session: 's200', headroom: 32_768, threshold: 0.8, maxTokens: 65_536 })
+    expect(events).toHaveLength(0)
+  })
+})

@@ -69,7 +69,10 @@ export declare const zh: {
     readonly compactionThresholdHelp: "官方压缩在 min(窗口×80%, 窗口−输出预留−压缩预留) 处触发。压缩预留是固定值 65536：窗口低于约 33 万时它才是真正的触发线，200k 的组因此只有一半满就压缩。改小预留可让阈值回到 80% 附近；摘要输出上限是摘要调用自己的上限——留空时官方直接拿这里的压缩预留当上限，所以只改预留会把摘要一起压小，建议把摘要上限单独填上（如 16384）。两个值都留空即官方行为。";
     readonly compactionThresholdHeadroom: "压缩预留（headroom）";
     readonly compactionThresholdBudget: "摘要输出上限";
-    readonly compactionThresholdFollow: "跟随预留";
+    readonly compactionThresholdFollow: "官方默认 65536";
+    readonly compactionThresholdAuto: "自动预留";
+    readonly compactionThresholdAutoHelp: "按有效窗口与输出预留自动取 1024–65536 之间最大的压缩预留，让触发线尽量落在 80%；摘要输出上限不随它缩小。";
+    readonly compactionThresholdSummaryAuto: "自动预留 · 摘要 {budget}";
     readonly compactionThresholdSummary: "预留 {headroom} · 摘要 {budget}";
     readonly compactionThresholdOff: "官方默认（预留 65536）";
     readonly compactionThresholdEffective: "按当前目录窗口估算：这些组的压缩阈值会随之变化（见全局配置组的派生预览）。";

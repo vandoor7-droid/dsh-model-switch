@@ -49,6 +49,8 @@ export interface ModelSwitchSettingsView {
     contextWindowSync?: boolean;
     /** Compaction headroom in tokens, replacing the official 65,536; unset keeps it. */
     compactionHeadroomTokens?: number;
+    /** Derive the headroom from the effective window and output reservation. */
+    compactionAutoHeadroom?: boolean;
     /** Summarization output budget; unset keeps the official `maxTokens ?? headroom` rule. */
     compactionMaxTokens?: number;
     /**
@@ -118,6 +120,7 @@ export interface TimelineReportView extends CapabilityRouteView {
 /** This plugin's compaction-threshold overrides; both unset keeps official behaviour. */
 export interface CompactionThresholdView {
     headroomTokens?: number | undefined;
+    auto?: boolean | undefined;
     maxTokens?: number | undefined;
 }
 export declare const SUBAGENT_SETTINGS_FIELDS: Readonly<{
@@ -187,6 +190,7 @@ export declare const TIMELINE_REPORT_SETTINGS_FIELDS: Readonly<{
 /** Compaction thresholds; both unset leaves the official 65,536 headroom in charge. */
 export declare const COMPACTION_THRESHOLD_SETTINGS_FIELDS: Readonly<{
     readonly headroomTokens: "compactionHeadroomTokens";
+    readonly auto: "compactionAutoHeadroom";
     readonly maxTokens: "compactionMaxTokens";
 }>;
 export declare function deriveSubagentSettings(settings: ModelSwitchSettingsView): SubagentSettingsView;
