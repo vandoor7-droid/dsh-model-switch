@@ -8,7 +8,7 @@ import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import { PROVIDERS_CONFIG_ID } from '../../client-contract.ts'
+import { decodeGroupSwitchView, MODEL_SWITCH_CONFIG_ID, PROVIDERS_CONFIG_ID, type ModelSwitchSettingsView } from '../../client-contract.ts'
 import { selectPlanReview, type PlanCommitOutcome } from '../../picker/plan-review.ts'
 import type { CancelTurn } from '../../picker/discuss-plan.ts'
 import type { GoalRemote } from '../../picker/plan-goal.ts'
@@ -29,6 +29,10 @@ import {
 import { isAgentRole, readProviderRole } from '../antigravity-catalog.ts'
 import { readCatalogRoutes, readNativeBindings, type ProviderDirectoryFace } from '../provider-directory.ts'
 import { en, zh, type PickerKey } from './locales.ts'
+import { normalizeConfigGroups, normalizeSessionGroupState } from '../../config-group.js'
+import { configGroupSwitchView, type GroupSwitchView } from '../../config-group-view.js'
+import { callPluginRpc, type PluginRpcClient } from '../plugin-rpc.ts'
+import { saveSessionGroupStateFenced } from '../session-group-state.js'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -135,6 +139,9 @@ interface DirectoryFace extends PickerDirectoryFace {
   catalogRoutes?: () => Readonly<Record<string, string>>
   /** Session-scoped turn cancellation (the official Stop path), when the Host exposes it. */
   cancelTurn?: CancelTurn
+  loadGroups?: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>
+  loadLocalGroups?: (sessionId: string, provider: string) => GroupSwitchView | undefined
+  switchGroup?: (sessionId: string, provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => Promise<void>
 }
 
 function readSessionState(sessions: unknown, sessionId: unknown): { blank?: boolean; active: boolean } | undefined {
@@ -180,6 +187,34 @@ export function installComposerPicker(ctx: ClientContext): void {
       })
     })
     const resolveInteractionOperations = (): PickerInteractionOperations | undefined => interactionOperationsFrom(scope)
+    const groupSettings = scope.configForms.get<ModelSwitchSettingsView>(MODEL_SWITCH_CONFIG_ID)
+    const pluginRpc = (): PluginRpcClient | undefined => {
+      try {
+        const connection = scope.get('connection', false) as { rpc?: PluginRpcClient } | undefined
+        return connection?.rpc
+      } catch { return undefined }
+    }
+    const loadGroups = async (sessionId: string, provider: string, signal?: AbortSignal, model?: string): Promise<GroupSwitchView | undefined> => {
+      const rpc = pluginRpc()
+      if (rpc === undefined) return undefined
+      const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'groups', { sessionId, provider, ...(model === undefined || model === '' ? {} : { model }) }, signal)
+      return response.ok ? decodeGroupSwitchView(response.value) : undefined
+    }
+    const loadLocalGroups = (sessionId: string, provider: string): GroupSwitchView | undefined => {
+      const value = groupSettings.getSnapshot().value
+      if ((value?.configGroups ?? []).length === 0) return undefined
+      return configGroupSwitchView({ configGroups: normalizeConfigGroups(value?.configGroups), sessionGroupState: normalizeSessionGroupState(value?.sessionGroupState) }, { provider, sessionId })
+    }
+    const switchGroup = async (sessionId: string, _provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }): Promise<void> => {
+      await saveSessionGroupStateFenced(groupSettings, sessionId, groupId, home)
+      const rpc = pluginRpc()
+      if (rpc === undefined) return
+      const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'switch-group', { sessionId, groupId })
+      if (!response.ok) throw new Error('switch-rejected')
+      const result = response.value as { status?: unknown } | undefined
+      if (result?.status === 'blocked') throw new Error('switch-blocked')
+      if (result?.status === 'unavailable' || result?.status === 'unknown-group') throw new Error('switch-unavailable')
+    }
     // ui-plan owns the review-preview address; the takeover card drives its opener.
     const planPreview = createPlanPreviewBinding(scope.slots)
     type SessionRpc = Parameters<typeof fetchSessionBinding>[0]
@@ -215,6 +250,9 @@ export function installComposerPicker(ctx: ClientContext): void {
       const providerLockStore = createProviderLockStore(readLock)
       return {
         available,
+        loadGroups,
+        loadLocalGroups,
+        switchGroup,
         roleOf,
         catalogRoutes: () => readCatalogRoutes(directoryService),
         providerLockStore,

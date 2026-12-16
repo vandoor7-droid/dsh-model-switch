@@ -308,3 +308,17 @@
     min-height: 32px;
   }
 }
+
+.groupSelect {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 160px;
+  margin-right: 6px;
+  padding: 3px 6px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+}

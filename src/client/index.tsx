@@ -10,6 +10,7 @@ import type { ProviderGroupConfig } from '../provider-group.js'
 import { configGroupOf, normalizeConfigGroups, normalizeSessionGroupState, type ConfigGroup } from '../config-group.js'
 import { isTwinRoute } from '../twin-route.js'
 import { configGroupSwitchView } from '../config-group-view.js'
+import { shouldReleaseGroupOnPick } from '../group-pick-policy.js'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { deriveConfigForm } from './derived-config-form.js'
 import { RUNTIME_CAPABILITIES } from '../runtime-capabilities.js'
@@ -240,7 +241,9 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
         const stored = normalizeSessionGroupState(snapshot?.sessionGroupState)[sessionId]
         if (stored !== undefined && stored.groupId !== '') {
           const storedGroup = configGroupOf(normalizeConfigGroups(snapshot?.configGroups), stored.groupId)
-          if (storedGroup !== undefined && storedGroup.main === undefined) return
+          // Routes-only groups are kept across same-supplier model changes and only
+          // released when the main provider changes; pinned groups release on a pick.
+          if (!shouldReleaseGroupOnPick(stored, storedGroup, provider)) return
         }
         if (switching.has(sessionId) || releasing.has(sessionId)) return
         releasing.add(sessionId)

@@ -6,6 +6,7 @@ import type { PlanEventPointer } from '../../plan-pointer.js';
 import type { PlanPreviewBinding } from './plan-preview.ts';
 import { type PickerDirectoryFace } from './PickerDirectory.ts';
 import type { PickerInteractionOperations } from './popup-dismissal.ts';
+import type { GroupSwitchView } from '../../config-group-view.ts';
 import { type RuntimeProviderLock } from '../runtime-lock.ts';
 export interface PlanReviewFace extends PickerDirectoryFace {
     available: boolean;
@@ -42,6 +43,14 @@ export interface PlanReviewFace extends PickerDirectoryFace {
      * then falls back to withdrawing the pending question.
      */
     cancelTurn?: CancelTurn;
+    /** Global config-group read/apply, shared with the composer group switcher. */
+    loadGroups?: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>;
+    loadLocalGroups?: (sessionId: string, provider: string) => GroupSwitchView | undefined;
+    switchGroup?: (sessionId: string, provider: string, groupId: string, home?: {
+        provider: string;
+        model: string;
+        reasoningEffort?: string;
+    }) => Promise<void>;
 }
 export type PlanReviewCardProps = PropsRuntime<'conversation.composer'> & PropsLocale<'composer-picker'> & InjectFace<PlanReviewFace> & {
     matched: PendingQuestion;

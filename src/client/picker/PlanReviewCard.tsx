@@ -14,6 +14,8 @@ import { ComposerPicker } from './ComposerPicker.tsx'
 import type { PlanPreviewBinding } from './plan-preview.ts'
 import { pickerDirectoryViewOrdered, type PickerDirectoryFace, type PickerDirectoryView } from './PickerDirectory.ts'
 import type { PickerInteractionOperations } from './popup-dismissal.ts'
+import type { GroupSwitchView } from '../../config-group-view.ts'
+import { groupIdOfTwinRoute, isTwinRoute } from '../../twin-route.ts'
 import { RetryBoundary } from './RetryBoundary.tsx'
 import { agentProviderLocked, effectiveProviderLock, runtimeChoiceAllowed, type RuntimeProviderLock } from '../runtime-lock.ts'
 import { isAgentRole } from '../antigravity-catalog.ts'
@@ -91,6 +93,10 @@ export interface PlanReviewFace extends PickerDirectoryFace {
    * then falls back to withdrawing the pending question.
    */
   cancelTurn?: CancelTurn
+  /** Global config-group read/apply, shared with the composer group switcher. */
+  loadGroups?: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>
+  loadLocalGroups?: (sessionId: string, provider: string) => GroupSwitchView | undefined
+  switchGroup?: (sessionId: string, provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => Promise<void>
 }
 
 export type PlanReviewCardProps = PropsRuntime<'conversation.composer'>
@@ -145,6 +151,12 @@ async function respondDismiss(
   }
 }
 
+function sourceProviderOf(provider: string, view: GroupSwitchView | undefined): string {
+  if (!isTwinRoute(provider)) return provider
+  const groupId = groupIdOfTwinRoute(provider)
+  return view?.groups.find(group => group.id === groupId)?.mainProvider ?? provider
+}
+
 interface PlanReviewStateProps {
   matched: PendingQuestion
   review: PlanReview
@@ -165,6 +177,9 @@ interface PlanReviewStateProps {
   roleOf?: (providerKey: string) => string | undefined
   /** Session-scoped turn cancellation; absent when the Host exposes no conversation service. */
   cancelTurn?: CancelTurn
+  loadGroups?: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>
+  loadLocalGroups?: (sessionId: string, provider: string) => GroupSwitchView | undefined
+  switchGroup?: (sessionId: string, provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => Promise<void>
 }
 
 /** Inline failed lock-read status; history and log reading stay unaffected. */
@@ -215,14 +230,21 @@ export function PlanReviewCard(props: PlanReviewCardProps) {
     {...props.resolveInteractionOperations === undefined ? {} : { resolveInteractionOperations: props.resolveInteractionOperations }}
     {...props.roleOf === undefined ? {} : { roleOf: props.roleOf }}
     {...props.cancelTurn === undefined ? {} : { cancelTurn: props.cancelTurn }}
+    {...props.loadGroups === undefined ? {} : { loadGroups: props.loadGroups }}
+    {...props.loadLocalGroups === undefined ? {} : { loadLocalGroups: props.loadLocalGroups }}
+    {...props.switchGroup === undefined ? {} : { switchGroup: props.switchGroup }}
   />
 }
 
 function PlanReviewState({
-  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planEvent, planWrite, planPreview, resolveInteractionOperations, roleOf, cancelTurn,
+  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planEvent, planWrite, planPreview, resolveInteractionOperations, roleOf, cancelTurn, loadGroups, loadLocalGroups, switchGroup,
 }: PlanReviewStateProps) {
   const { snapshot, getDirectorySnapshot, load, select } = directory
   const [execution, setExecution] = useState<ModelSelection | undefined>(snapshot.current ?? undefined)
+  const [groupView, setGroupView] = useState<GroupSwitchView | undefined>(undefined)
+  const [groupChoice, setGroupChoice] = useState<string | undefined>(undefined)
+  const supplierRef = useRef<string | undefined>(undefined)
+  const skipSupplierReset = useRef(false)
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const [blocked, setBlocked] = useState(false)
@@ -238,6 +260,33 @@ function PlanReviewState({
   useEffect(() => {
     if (execution === undefined && snapshot.current !== null) setExecution(snapshot.current)
   }, [execution, snapshot.current])
+  // Group list follows the execution route; the local settings view answers first when Host is cold.
+  useEffect(() => {
+    const provider = (execution?.provider ?? '').trim()
+    if (provider === '' || loadGroups === undefined) return
+    const controller = new AbortController()
+    let alive = true
+    const local = loadLocalGroups?.(matched.sessionId, provider)
+    if (local !== undefined) setGroupView(local)
+    void loadGroups(matched.sessionId, provider, controller.signal, execution?.model).then(view => {
+      if (alive && view !== undefined) setGroupView(view)
+    }, () => undefined)
+    return () => { alive = false; controller.abort() }
+  }, [loadGroups, loadLocalGroups, matched.sessionId, execution?.provider, execution?.model])
+  // A different supplier starts on that supplier's default group; another model of the same supplier keeps the choice.
+  useEffect(() => {
+    if (execution === undefined) return
+    const supplier = sourceProviderOf(execution.provider, groupView)
+    if (skipSupplierReset.current) {
+      skipSupplierReset.current = false
+      supplierRef.current = supplier
+      return
+    }
+    const previous = supplierRef.current
+    supplierRef.current = supplier
+    if (previous === undefined || previous === supplier || isTwinRoute(previous)) return
+    setGroupChoice('')
+  }, [execution?.provider, groupView])
   // Resolve the pointer before the click, so the card can say which objective
   // shape arming this plan will produce instead of reporting it after the fact.
   useEffect(() => {
@@ -320,16 +369,36 @@ function PlanReviewState({
    * @returns nothing; a refused commit throws so the card stays open with the
    *   error, exactly like a refused approval, instead of dropping the choice.
    */
+  const groupDraft = groupChoice ?? groupView?.activeId ?? ''
+  const commitGroupDraft = async (): Promise<void> => {
+    if (switchGroup === undefined || groupView === undefined || groupDraft === groupView.activeId) return
+    const provider = (execution?.provider ?? groupView.provider).trim()
+    if (provider === '') return
+    const home = execution === undefined ? undefined : {
+      provider: execution.provider, model: execution.model,
+      ...(execution.reasoningEffort === undefined ? {} : { reasoningEffort: execution.reasoningEffort }),
+    }
+    try {
+      await switchGroup(matched.sessionId, provider, groupDraft, home)
+    } catch (cause) {
+      const detail = cause instanceof Error ? cause.message : String(cause)
+      throw new Error(`${t('plan.groupFailed')} ${detail}`)
+    }
+  }
   const commitThen = async (model: ModelSelection | undefined, act: () => Promise<void>): Promise<void> => {
-    if (model === undefined) {
+    const finish = async (): Promise<void> => {
+      await commitGroupDraft()
       await act()
+    }
+    if (model === undefined) {
+      await finish()
       return
     }
     const committed = await approvePlanReview({
       select,
       selection: model,
       current: snapshot.current,
-      answer: act,
+      answer: finish,
     })
     if (!committed) {
       const message = getDirectorySnapshot().error
@@ -417,6 +486,31 @@ function PlanReviewState({
             aria-label={t('plan.execution')}
             onPointerDown={event => { event.stopPropagation() }}
           >
+            {loadGroups !== undefined && groupView !== undefined && groupView.groups.length >= 2 && (
+              <select
+                className={css.groupSelect}
+                aria-label={t('plan.groupAria')}
+                title={t('plan.group')}
+                value={groupDraft}
+                disabled={busy || blocked}
+                onChange={event => {
+                  const id = event.target.value
+                  setGroupChoice(id)
+                  const chosen = groupView.groups.find(group => group.id === id)
+                  if (chosen?.mainProvider !== undefined && chosen.mainModel !== undefined && execution !== undefined) {
+                    skipSupplierReset.current = true
+                    setExecution({ ...execution, provider: chosen.mainProvider, model: chosen.mainModel })
+                  }
+                }}
+              >
+                {[...groupView.groups].sort((left, right) => Number(right.id === '') - Number(left.id === '')).map(group => (
+                  <option key={group.id === '' ? '__default' : group.id} value={group.id} disabled={group.blocked !== undefined && group.blocked !== 'already-active'}>
+                    {(group.id === '' ? t('plan.groupDefault') : (group.label === '' ? group.id : group.label))
+                      + (group.blocked === 'over-threshold' ? t('plan.groupOver') : group.blocked === 'unavailable' ? t('plan.groupUnavailable') : '')}
+                  </option>
+                ))}
+              </select>
+            )}
             <PickerGuard
               errorLabel={message => t('plan.pickerCrash', { message })}
               retryLabel={t('retry')}

@@ -188,8 +188,12 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   useEffect(() => {
     if (releaseStale === undefined) return
     if (!freshPick || isTwinRoute(provider)) return
+    // Same-supplier model changes keep the selected group. A different supplier,
+    // twin→ordinary transition or a cold session (no lastUsed) asks the injected
+    // release policy to compare with the group's recorded home provider.
+    if (lastProvider !== '' && lastProvider === provider) return
     releaseStale(sessionId, provider)
-  }, [releaseStale, sessionId, freshPick, provider])
+  }, [releaseStale, sessionId, freshPick, provider, lastProvider])
 
   // The two dismissals the shared menu cannot see. Its own listener closes on
   // a blur that moved focus into an iframe, because that is the only trace a

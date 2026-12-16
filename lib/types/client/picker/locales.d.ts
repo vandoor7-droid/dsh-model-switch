@@ -33,6 +33,12 @@ export declare const zh: {
     'plan.header': string;
     'plan.openFull': string;
     'plan.execution': string;
+    'plan.group': string;
+    'plan.groupAria': string;
+    'plan.groupDefault': string;
+    'plan.groupOver': string;
+    'plan.groupUnavailable': string;
+    'plan.groupFailed': string;
     'plan.approve': string;
     'plan.keep': string;
     'plan.discuss': string;
@@ -88,6 +94,12 @@ export declare const en: {
     'plan.header': string;
     'plan.openFull': string;
     'plan.execution': string;
+    'plan.group': string;
+    'plan.groupAria': string;
+    'plan.groupDefault': string;
+    'plan.groupOver': string;
+    'plan.groupUnavailable': string;
+    'plan.groupFailed': string;
     'plan.approve': string;
     'plan.keep': string;
     'plan.discuss': string;
