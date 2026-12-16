@@ -2,7 +2,7 @@
 
 - **Plan Review 卡可选执行配置组**：卡片在原有执行模型 Picker 旁新增配置组下拉，复用 `groups`/`switch-group` 同一套 Host 实况与本地回退；默认行是供应商默认组；`over-threshold`/`unavailable` 行禁用并显示原因；选择主模型已固定的全局组时同步模型草稿。确认执行/设为目标与其它退出路径都先提交模型草稿、再提交组草稿，组切换失败时保留计划待审并显示错误。
 - **主模型切换供应商才回退默认组**：新增 `src/group-pick-policy.ts`。routes-only 全局组在同供应商更换普通模型时保留（同供应商不调用 release-group）；切换到不同供应商时释放会话组状态回到新供应商默认组。main-pinned 组仍以其固定主模型为准，另选普通模型属于手动离开该组。Plan Review 卡内按底层供应商比较 draft，同供应商 model/effort 变化保留组选择，供应商改变重置为默认组。
-- 测试：新增 `tests/group-pick-policy.spec.ts`（同供应商保留、跨供应商释放、pinned 组释放、无状态 no-op）。`pnpm run check` 全绿——**99 文件 / 1224 测试** + pack 闸门；无头 lab 0.22.0 工件回归 `D:/dsh-artifacts/rc3-lab/evidence/probe-ui-0220.json`（virtual / 零真实额度）。
+- 测试：新增 `tests/group-pick-policy.spec.ts`（同供应商保留、跨供应商释放、pinned 组释放、无状态 no-op）。`pnpm run check` 全绿——**99 文件 / 1224 测试** + pack 闸门（发布后补 PlanReview 组选择 3 项组件测试：模型→组→答复调用顺序、组切换失败不批准、同供应商换模型保留/跨供应商重置，现为 **1227**）；无头 lab 0.22.0 工件回归 `D:/dsh-artifacts/rc3-lab/evidence/probe-ui-0220.json`（virtual / 零真实额度）。
 
 ## v0.21.1
 

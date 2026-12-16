@@ -748,3 +748,65 @@ describe('PlanReviewCard', () => {
     expect(card.container.querySelectorAll('[data-plan-preview-open]')).toHaveLength(0)
   })
 })
+
+describe('Plan Review group picker', () => {
+  const groupView = { provider: 'codex', activeId: '', groups: [
+    { id: '', label: '', active: true, blocked: 'already-active' },
+    { id: 'free', label: 'Free', active: false, windowTokens: 960000 },
+  ] }
+  const settle = async (): Promise<void> => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
+  it('commits the model draft then switches the selected group before approving', async () => {
+    const answer = vi.fn(async () => undefined)
+    const select = vi.fn(async () => COMMITTED)
+    const switchGroup = vi.fn(async () => undefined)
+    const loadGroups = vi.fn(async () => groupView)
+    const fixture = props({ matched: wait(answer), loadGroups, switchGroup, select })
+    const { container } = await mountCard(fixture)
+    await settle()
+    const picker = container.querySelector('select[aria-label="plan.groupAria"]') as HTMLSelectElement | null
+    expect(picker).not.toBeNull()
+    await act(async () => {
+      composerStub.onDraftChange?.({ provider: 'codex', model: 'gpt-5.6-luna' })
+    })
+    await settle()
+    await act(async () => {
+      picker!.value = 'free'
+      picker!.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+    await actClick(() => { buttonWithText(container, 'plan.approve').click() })
+    expect(select).toHaveBeenCalledTimes(1)
+    expect(switchGroup).toHaveBeenCalledWith('session-1', 'codex', 'free', { provider: 'codex', model: 'gpt-5.6-luna' })
+    expect(answer).toHaveBeenCalledTimes(1)
+    expect(select.mock.invocationCallOrder[0]).toBeLessThan(switchGroup.mock.invocationCallOrder[0]!)
+    expect(switchGroup.mock.invocationCallOrder[0]).toBeLessThan(answer.mock.invocationCallOrder[0]!)
+  })
+  it('keeps the approval pending and shows an error when the group switch is refused', async () => {
+    const answer = vi.fn(async () => undefined)
+    const switchGroup = vi.fn(async () => { throw new Error('switch-blocked') })
+    const fixture = props({ matched: wait(answer), loadGroups: async () => groupView, switchGroup, select: async () => COMMITTED })
+    const { container } = await mountCard(fixture)
+    await settle()
+    const picker = container.querySelector('select[aria-label="plan.groupAria"]') as HTMLSelectElement
+    await act(async () => { picker.value = 'free'; picker.dispatchEvent(new Event('change', { bubbles: true })) })
+    await actClick(() => { buttonWithText(container, 'plan.approve').click() })
+    expect(answer).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('plan.groupFailed')
+  })
+  it('resets the group to default on a supplier change but keeps it for another model of the same supplier', async () => {
+    const activeView = { provider: 'codex', activeId: 'free', groups: [
+      { id: '', label: '', active: false },
+      { id: 'free', label: 'Free', active: true, blocked: 'already-active' },
+    ] }
+    const fixture = props({ loadGroups: async () => activeView, switchGroup: async () => undefined })
+    const { container } = await mountCard(fixture)
+    await settle()
+    const picker = (): HTMLSelectElement => container.querySelector('select[aria-label="plan.groupAria"]') as HTMLSelectElement
+    expect(picker().value).toBe('free')
+    await act(async () => { composerStub.onDraftChange?.({ provider: 'codex', model: 'gpt-5.6-luna' }) })
+    await settle()
+    expect(picker().value).toBe('free')
+    await act(async () => { composerStub.onDraftChange?.({ provider: 'ark', model: 'ark-code-latest' }) })
+    await settle()
+    expect(picker().value).toBe('')
+  })
+})
