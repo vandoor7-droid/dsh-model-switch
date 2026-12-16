@@ -31,13 +31,15 @@ function serviceOf<T>(ctx: Context, name: string): T | undefined {
  * @returns the effective plan, or undefined when the route cannot be priced.
  */
 export async function effectiveContextForSession(ctx: Context, settings: ModelSwitchSettings | undefined, request: unknown): Promise<EffectiveContextPlan | undefined> {
-  const body = (request !== null && typeof request === 'object' ? request : {}) as { sessionId?: unknown; provider?: unknown }
+  const body = (request !== null && typeof request === 'object' ? request : {}) as { sessionId?: unknown; provider?: unknown; model?: unknown }
   const sessionId = textOf(body.sessionId)
   const session = sessionId === '' ? undefined : serviceOf<{ get?(id: string): SessionShape | undefined }>(ctx, 'sessions')?.get?.(sessionId)
   let config: HeaderConfig | undefined
   try { config = session?.requestHeader?.()?.config } catch { config = undefined }
-  const provider = textOf(config?.provider) || textOf(body.provider)
-  const model = textOf(config?.model)
+  // The client's projection is authoritative for a dormant or pending route; the
+  // live session header is the fallback for older callers that send only a provider.
+  const provider = textOf(body.provider) || textOf(config?.provider)
+  const model = textOf(body.model) || textOf(config?.model)
   if (provider === '' || model === '') return undefined
   const llm = serviceOf<LlmShape>(ctx, 'llm')
   if (llm === undefined) return undefined

@@ -39,7 +39,7 @@ interface HomeSelection {
 /** What the host and the settings form offer this control. */
 export interface GroupSwitcherInjected {
   /** Host answer: groups, their windows, the over-threshold block and route availability. */
-  load: (sessionId: string, provider: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>
+  load: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>
   /**
    * Local answer built from the settings already on the client.
    *
@@ -124,6 +124,8 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   const lastUsed = projected?.lastUsed ?? undefined
   const lastProvider = (lastUsed?.provider ?? '').trim()
   const lastModel = (lastUsed?.model ?? '').trim()
+  // The pending pick prices the coming request; a dormant conversation falls back to its last route.
+  const effectiveModel = nextModel !== '' ? nextModel : lastModel
   // A selection the next step uses that the latest request did not: the user just picked a model.
   const freshPick = provider !== '' && nextModel !== '' && (lastProvider !== provider || lastModel !== nextModel)
   const [open, setOpen] = useState(false)
@@ -142,16 +144,29 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     // Assigned even when undefined: a group deleted in the card must stop being
     // listed by a local view built before the write.
     setLocalView(loadLocal(sessionId, provider))
-    void load(sessionId, provider, controller.signal).then(next => {
-      if (aliveRef.current) setHostView(next)
-    }, () => undefined)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let attempt = 0
+    const fetchView = (): void => {
+      void load(sessionId, provider, controller.signal, effectiveModel === '' ? undefined : effectiveModel).then(next => {
+        if (!aliveRef.current) return
+        if (next !== undefined) setHostView(next)
+        // A just-opened dormant Session can briefly lack its live header/catalog.
+        // Retry without waiting for a click; stop as soon as the plan arrives.
+        if (next !== undefined && next.effective === undefined && effectiveModel !== '' && attempt < 2) {
+          timer = setTimeout(fetchView, attempt === 0 ? 400 : 1200)
+          attempt += 1
+        }
+      }, () => undefined)
+    }
+    fetchView()
     return () => {
       aliveRef.current = false
+      if (timer !== undefined) clearTimeout(timer)
       controller.abort()
     }
     // The latest request settles the Host's own view of the session's route, so
     // its selection re-prices the menu too: the pick alone can outrun it.
-  }, [load, loadLocal, sessionId, provider, lastProvider, lastModel, settingsRevision])
+  }, [load, loadLocal, sessionId, provider, lastProvider, lastModel, nextModel, settingsRevision])
 
   const view = mergeSwitchViews(hostView, localView)
 
@@ -224,7 +239,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     void switchTo(sessionId, view.provider, groupId, home).then(() => {
       if (!aliveRef.current) return
       setBusy(false)
-      void load(sessionId, view.provider).then(next => { if (aliveRef.current) setHostView(next) }, () => undefined)
+      void load(sessionId, view.provider, undefined, effectiveModel === '' ? undefined : effectiveModel).then(next => { if (aliveRef.current) setHostView(next) }, () => undefined)
     }, (reason: unknown) => {
       if (!aliveRef.current) return
       setBusy(false)
@@ -240,7 +255,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     setOpen(true)
     // Opening re-prices the list: the over-threshold block depends on the
     // context the Session carries right now, not on the mount-time answer.
-    void load(sessionId, view.provider).then(updated => { if (aliveRef.current) setHostView(updated) }, () => undefined)
+    void load(sessionId, view.provider, undefined, effectiveModel === '' ? undefined : effectiveModel).then(updated => { if (aliveRef.current) setHostView(updated) }, () => undefined)
   }
 
   /** Why one row cannot be chosen right now, when it cannot. */

@@ -221,6 +221,25 @@ const compactionRetryBudget = new AsyncLocalStorage<{ used: boolean }>()
  */
 const autoHeadroomConfig = new AsyncLocalStorage<{ readonly config: unknown }>()
 
+/** One manual `/compact` call's explicit summary route and output cap. */
+const manualCompactionOverride = new AsyncLocalStorage<{ readonly route?: CompactionRoute; readonly maxTokens?: number }>()
+
+/** Structural snapshot of the official token meter before / after a manual compaction. */
+export interface ManualMeasureSnapshot {
+  readonly totalTokens: number
+  readonly nodes: readonly { readonly seq: number; readonly heuristicTokens: number }[]
+}
+
+/** Reported once a manual compaction call settles, for the honest before/after log. */
+export interface ManualCompactionEvent {
+  readonly sessionId: string | undefined
+  readonly route?: CompactionRoute | undefined
+  readonly maxTokens?: number | undefined
+  readonly result: unknown
+  readonly before?: ManualMeasureSnapshot | undefined
+  readonly after?: ManualMeasureSnapshot | undefined
+}
+
 /** One automatic-headroom decision, for the structured diagnostic log. */
 export interface AutoHeadroomEvent {
   readonly sessionId: string | undefined
@@ -385,6 +404,14 @@ export interface SessionBoundEngineOptions {
   readonly autoHeadroom?: (() => boolean) | undefined
   /** Diagnostic sink for one auto-headroom decision. */
   readonly onAutoHeadroom?: ((event: AutoHeadroomEvent) => void) | undefined
+  /** Explicit summary route for one manual `/compact` call. */
+  readonly manualRoute?: ((agent: unknown) => CompactionRoute | undefined) | undefined
+  /** Explicit summary output cap for a manual compaction. */
+  readonly manualMaxTokens?: number | undefined
+  /** Official token-meter snapshot, read before and after the manual call. */
+  readonly manualMeasure?: ((agent: unknown) => ManualMeasureSnapshot | undefined) | undefined
+  /** Called after a manual compaction settles (success, null, or throw). */
+  readonly onManualCompaction?: ((event: ManualCompactionEvent) => void) | undefined
 }
 
 /**
@@ -419,6 +446,27 @@ export function sessionBoundEngine(
     __modelSwitchAuto?: { readonly base: AutoEngineConfig } | null | undefined
   }
   class SessionBoundEngine extends base {
+    override async compactNow(agent: BoundAgent, signal: AbortSignal, sourceCommandId?: Parameters<EngineClass['prototype']['compactNow']>[2]): Promise<Awaited<ReturnType<EngineClass['prototype']['compactNow']>>> {
+      const session = sessionIdOfAgent(agent)
+      const snapshot = (): ManualMeasureSnapshot | undefined => {
+        try { return options?.manualMeasure?.(agent) } catch { return undefined }
+      }
+      const before = snapshot()
+      let route: CompactionRoute | undefined
+      try { route = options?.manualRoute?.(agent) } catch { route = undefined }
+      const maxTokens = options?.manualMaxTokens
+      const override = route === undefined && maxTokens === undefined ? undefined : { ...(route === undefined ? {} : { route }), ...(maxTokens === undefined ? {} : { maxTokens }) }
+      const invoke = async (): Promise<Awaited<ReturnType<EngineClass['prototype']['compactNow']>>> => super.compactNow(agent, signal, sourceCommandId)
+      let result: Awaited<ReturnType<EngineClass['prototype']['compactNow']>>
+      try {
+        result = override === undefined ? await invoke() : await manualCompactionOverride.run(override, invoke)
+      } catch (cause) {
+        options?.onManualCompaction?.({ sessionId: session, route, maxTokens, result: undefined, before })
+        throw cause
+      }
+      options?.onManualCompaction?.({ sessionId: session, route, maxTokens, result, before, after: snapshot() })
+      return result
+    }
     override async compactIfNeeded(agent: BoundAgent, trigger: BoundTrigger, signal: AbortSignal): Promise<BoundResult> {
       const session = sessionIdOfAgent(agent)
       const budget = { used: false }
@@ -740,6 +788,17 @@ export function resolveSessionCompactionRoute(ctx: Context, sessionId: string | 
   return resolveCapabilityRoute(settings, provider, 'compaction', sessionId)
 }
 
+/** Manual `/compact` route resolved from the live agent's own session, not a registry lookup. */
+function manualCompactionRouteOf(ctx: Context, agent: unknown): CompactionRoute | undefined {
+  let settings: ModelSwitchSettings | undefined
+  try { settings = ctx.get('modelSwitch', false)?.currentSettings() } catch { settings = undefined }
+  if (!settings) return undefined
+  const session = (agent as { readonly session?: Session } | undefined)?.session
+  if (session === undefined) return undefined
+  const provider = sessionProviderOf(ctx, session)
+  return resolveCapabilityRoute(settings, provider, 'compaction', sessionIdOfAgent(agent))
+}
+
 /**
  * Wrap the real llm service so `purpose === 'compaction'` calls resolve their
  * summarization route per session while keeping `compaction/summary` truthful.
@@ -782,8 +841,9 @@ export function compactionLlm<T extends CompactionLlm>(
     get(target, property, _receiver) {
       if (property === 'stream') {
         return (options: GenerateOptions): AsyncIterable<StreamChunk> => {
-          let route: CompactionRoute | undefined
-          if (options.purpose === 'compaction' && typeof options.sessionId === 'string' && options.sessionId.trim() !== '') {
+          const manual = options.purpose === 'compaction' ? manualCompactionOverride.getStore() : undefined
+          let route: CompactionRoute | undefined = manual?.route
+          if (route === undefined && options.purpose === 'compaction' && typeof options.sessionId === 'string' && options.sessionId.trim() !== '') {
             try {
               route = resolve(options.sessionId)
             } catch (cause) {
@@ -793,7 +853,8 @@ export function compactionLlm<T extends CompactionLlm>(
           }
           // One shrink retry runs under a summary cap; nothing else is shaped.
           const cap = options.purpose === 'compaction' ? compactionRetryCap.getStore() : undefined
-          if (route === undefined && cap === undefined) return target.stream(options)
+          const manualCap = options.purpose === 'compaction' && cap === undefined ? manual?.maxTokens : undefined
+          if (route === undefined && cap === undefined && manualCap === undefined) return target.stream(options)
           // A frozen envelope is copied; anything else is shaped in place, so the
           // engine still records the exact route that wrote the summary.
           const shaped: GenerateOptions = Object.isFrozen(options) ? { ...options } : options
@@ -802,6 +863,7 @@ export function compactionLlm<T extends CompactionLlm>(
             shaped.model = route.model
           }
           if (cap !== undefined && typeof shaped.maxTokens === 'number' && shaped.maxTokens > cap) shaped.maxTokens = cap
+          if (manualCap !== undefined && (typeof shaped.maxTokens !== 'number' || shaped.maxTokens > manualCap)) shaped.maxTokens = manualCap
           return target.stream(shaped)
         }
       }
@@ -1095,6 +1157,33 @@ async function mountEngine(
         + '; reporting the original shrink refusal instead',
       )
     }, {
+      manualRoute: agent => manualCompactionRouteOf(ctx, agent),
+      ...(typeof (config as { maxTokens?: unknown }).maxTokens === 'number' ? { manualMaxTokens: (config as { maxTokens: number }).maxTokens } : {}),
+      manualMeasure: agent => {
+        try {
+          const meter = ctx.get('tokenMeter', false) as { measure?(session: Session): { totalTokens: number; nodes: readonly { seq: number; heuristicTokens: number }[] } } | undefined
+          const session = (agent as { readonly session?: Session } | undefined)?.session
+          if (meter?.measure === undefined || session === undefined) return undefined
+          const m = meter.measure(session)
+          return { totalTokens: m.totalTokens, nodes: m.nodes.map(node => ({ seq: node.seq, heuristicTokens: node.heuristicTokens })) }
+        } catch { return undefined }
+      },
+      onManualCompaction: event => {
+        try {
+          const beforeIds = new Set(event.before?.nodes.map(node => node.seq) ?? [])
+          const afterIds = new Set(event.after?.nodes.map(node => node.seq) ?? [])
+          const added = event.after?.nodes.filter(node => !beforeIds.has(node.seq)).reduce((sum, node) => sum + node.heuristicTokens, 0)
+          const removed = event.before?.nodes.filter(node => !afterIds.has(node.seq)).reduce((sum, node) => sum + node.heuristicTokens, 0)
+          const last = event.after?.nodes[event.after.nodes.length - 1]
+          const route = event.route === undefined ? 'unchanged' : `${event.route.provider}/${event.route.model}`
+          const status = event.result === undefined ? 'error' : event.result === null ? 'none' : 'done'
+          ctx.logger.info(
+            `model-switch: manual compaction session=${event.sessionId ?? 'unknown'} route=${route} maxTokens=${event.maxTokens ?? 'unchanged'} status=${status}`
+            + ` before=${event.before?.totalTokens ?? '?'} after=${event.after?.totalTokens ?? '?'} added=${added ?? '?'} removed=${removed ?? '?'}`
+            + ` systemFloor=${event.after?.nodes[0]?.heuristicTokens ?? '?'} newestRetained=${last === undefined ? '?' : `${last.seq}/${last.heuristicTokens}`}`,
+          )
+        } catch { /* diagnostics never break compaction */ }
+      },
       autoHeadroom: () => thresholdOverridesOf(ctx).auto === true,
       onAutoHeadroom: event => {
         const fields = [

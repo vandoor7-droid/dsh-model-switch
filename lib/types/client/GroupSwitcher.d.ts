@@ -28,7 +28,7 @@ interface HomeSelection {
 /** What the host and the settings form offer this control. */
 export interface GroupSwitcherInjected {
     /** Host answer: groups, their windows, the over-threshold block and route availability. */
-    load: (sessionId: string, provider: string, signal?: AbortSignal) => Promise<GroupSwitchView | undefined>;
+    load: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>;
     /**
      * Local answer built from the settings already on the client.
      *

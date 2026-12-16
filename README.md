@@ -284,3 +284,10 @@ dsh plugin --profile web remove dsh-model-switch
 回滚：重新安装上一版（`npm pack dsh-model-switch@0.4.66` 后本地安装）并恢复已记录的 profile；不需要降级 Host。失败时查看 DSH Host 日志，不要将源码 checkout 链入生产 profile。
 
 Release 记录：[v0.4.67](https://github.com/vandoor7-droid/dsh-model-switch/releases/tag/v0.4.67)（npm 包附带构建来源 provenance 签名）。
+
+
+### v0.20.0 手动压缩与窗口建议
+
+- 手动 `/compact` 也使用配置组的压缩模型与「摘要输出上限」（`compactionMaxTokens`），并保留官方选段规则；插件会在 host 日志记录 `manual compaction ... before/after/added/removed/systemFloor/newestRetained`，用于解释压缩后残留。
+- 手动压缩不会动系统提示词，且官方 `selectCompactableRange(...,0)` 仍保留最新 surface 节点；本机 PTC 会话的系统提示词约 68.6K 启发式 tokens（空会话首次请求 provider 即报 80,865，约 40% × 200K），压缩后残留主要是它 + 新检查点 + 保留的最新节点。**保持现有提示词时建议有效窗口至少 400–500K（500K 起从容；960K 很宽裕）**，200K 会频繁压缩。
+- 切换近期未使用的对话时，组选择器现在用会话投影的 provider/model 直接向 Host 取实况，并在暂缺时有界重试，无需再点开菜单加载上下文数字。

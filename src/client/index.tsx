@@ -194,9 +194,9 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       // A group written by the settings card must reach this control without a
       // remount: subscribe to the same form the card writes.
       subscribe: (listener: () => void) => owned.subscribe(listener),
-      load: async (sessionId: string, provider: string, signal?: AbortSignal) => {
+      load: async (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => {
         if (connectionRpc === undefined) return undefined
-        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'groups', { sessionId, provider }, signal)
+        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'groups', { sessionId, provider, ...(model === undefined || model === '' ? {} : { model }) }, signal)
         return response.ok ? decodeGroupSwitchView(response.value) : undefined
       },
       // Built from the settings the client already holds: no RPC, so the switcher

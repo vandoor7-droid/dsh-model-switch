@@ -1,3 +1,11 @@
+## v0.20.0
+
+- **手动 `/compact` 走配置组压缩路由与摘要上限**：`sessionBoundEngine` 现同时包装官方 `compactNow`（不改官方选段/阈值/retain 规则），用本次 agent 自己的 session 直接解析配置组压缩路由，并通过 ALS 覆盖 `compactionLlm.stream` 的摘要 provider/model；手动摘要也受 `compactionMaxTokens` 钉住上限约束（默认仍 65,536）。修复 0.19.0 桌面日志中手动压缩摘要实际落在主回答模型 `magpie/group/free-200k` 的问题。测试见 `tests/compaction.spec.ts` manual override 用例。
+- **诚实的压缩前后反馈**：`compactNow` 调用前后用官方 `ctx.tokenMeter.measure` 取快照，host 日志输出 `route`、`maxTokens`、`before/after`、`added/removed`、`systemFloor`、`newestRetained`；不改官方命令回执。文档说明手动压缩后为何仍有系统提示词地板（本会话 node0 68,616 启发式 tokens，run_code 单块 208,640 字符）以及 dsh-context 页脚 74% 与官方 tokenMeter 41.7% 的口径差异。
+- **切换近期未用会话自动加载上下文数字**：`groups` RPC 现在接受投影的 `model`（与 `provider` 一起优先于可能尚未就绪的 live session header），`GroupSwitcher` 把 `nextModel/lastModel` 随首次加载与菜单刷新传给 Host，并在 effective 暂缺时自动做 400ms/1200ms 两次有界重试；无需再点一下组选择器。`context-budget` 的 `effectiveContextForSession` 在无 live session 时也能定价。新增 dormant 投影单测。
+- **窗口建议**：当前 PTC 系统提示词下 200K 窗口空会话即约 40%，自动压缩后常在 60%+；建议至少 400–500K（500K 起舒适，960K 很宽裕），详见 README。
+- **验证**：`pnpm run check` 全绿——**98 文件 / 1219 测试** + pack 闸门（0.19.0 为 1217）；无头 lab 0.20.0 工件回归记录见 `D:/dsh-artifacts/rc3-lab/evidence/probe-ui-0200.json`（virtual / 零真实额度）。
+
 ## v0.19.0
 
 - **自动动态压缩预留（`compactionAutoHeadroom`）**：压缩阈值卡新增「自动预留」。按当前会话有效窗口 W_eff 与主模型输出预留 O 计算 `H_auto = clamp(floor((1−r)W_eff) − O, 1024, 65536)`、`T_auto = floor(min(rW_eff, W_eff−O−H_auto))`，在还能达到 80% 触发线时取最大预留（200k/O32768 → H=7,232、T=160,000；960k → H=65,536、T=768,000）；输出预留挤占 20% 时退到 1,024 并如实显示百分比。摘要输出上限不随自动预留缩小；关闭时保持旧行为。

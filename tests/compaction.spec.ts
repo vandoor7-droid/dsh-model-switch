@@ -682,3 +682,38 @@ describe('automatic compaction headroom', () => {
     expect(events).toHaveLength(0)
   })
 })
+
+describe('manual compactNow override', () => {
+  it('routes the summary through the manual route and applies the configured maxTokens cap', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const real = {
+      stream(options: Record<string, unknown>) { seen.push({ provider: options.provider, model: options.model, maxTokens: options.maxTokens, purpose: options.purpose }); return (async function* () {})() },
+      async resolveModelInfo(provider: string, model: string) { return { provider, id: model, name: model } },
+    }
+    const llm = compactionLlm(real as never, () => undefined)
+    class Base {
+      config = {}
+      ctx: { llm: unknown }
+      constructor(_config: unknown, ctx: { llm: unknown }) { this.ctx = ctx }
+      async compactIfNeeded(): Promise<null> { return null }
+      async compactNow(agent: { session: { id: string } }) {
+        for await (const _chunk of (this.ctx.llm as typeof real).stream({ purpose: 'compaction', sessionId: agent.session.id, provider: 'orig', model: 'orig-model', maxTokens: 65_536 })) { /* drain */ }
+        return { compactionId: 'c1' }
+      }
+    }
+    const events: Array<Record<string, unknown>> = []
+    const before = { totalTokens: 1000, nodes: [{ seq: 1, heuristicTokens: 1000 }] }
+    const after = { totalTokens: 400, nodes: [{ seq: 1, heuristicTokens: 100 }] }
+    const Bound = sessionBoundEngine(Base as never, undefined, undefined, {
+      manualRoute: () => ({ provider: 'magpie', model: 'group/free-1m' }),
+      manualMaxTokens: 16_384,
+      manualMeasure: (() => { let calls = 0; return () => (calls++ === 0 ? before : after) })(),
+      onManualCompaction: event => { events.push(event as unknown as Record<string, unknown>) },
+    }) as unknown as new (config: unknown, ctx: { llm: unknown }) => Base
+    const engine = new Bound({}, { llm })
+    await expect(engine.compactNow({ session: { id: 's-manual' } })).resolves.toEqual({ compactionId: 'c1' })
+    expect(seen[0]).toEqual({ provider: 'magpie', model: 'group/free-1m', maxTokens: 16_384, purpose: 'compaction' })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({ sessionId: 's-manual', route: { provider: 'magpie', model: 'group/free-1m' }, maxTokens: 16_384, before, after })
+  })
+})

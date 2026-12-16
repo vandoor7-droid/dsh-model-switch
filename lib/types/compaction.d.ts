@@ -115,6 +115,23 @@ export declare function compactionRouteOf(settings: {
     readonly compactProvider?: string;
     readonly compactModel?: string;
 } | undefined): CompactionRoute | undefined;
+/** Structural snapshot of the official token meter before / after a manual compaction. */
+export interface ManualMeasureSnapshot {
+    readonly totalTokens: number;
+    readonly nodes: readonly {
+        readonly seq: number;
+        readonly heuristicTokens: number;
+    }[];
+}
+/** Reported once a manual compaction call settles, for the honest before/after log. */
+export interface ManualCompactionEvent {
+    readonly sessionId: string | undefined;
+    readonly route?: CompactionRoute | undefined;
+    readonly maxTokens?: number | undefined;
+    readonly result: unknown;
+    readonly before?: ManualMeasureSnapshot | undefined;
+    readonly after?: ManualMeasureSnapshot | undefined;
+}
 /** One automatic-headroom decision, for the structured diagnostic log. */
 export interface AutoHeadroomEvent {
     readonly sessionId: string | undefined;
@@ -225,6 +242,14 @@ export interface SessionBoundEngineOptions {
     readonly autoHeadroom?: (() => boolean) | undefined;
     /** Diagnostic sink for one auto-headroom decision. */
     readonly onAutoHeadroom?: ((event: AutoHeadroomEvent) => void) | undefined;
+    /** Explicit summary route for one manual `/compact` call. */
+    readonly manualRoute?: ((agent: unknown) => CompactionRoute | undefined) | undefined;
+    /** Explicit summary output cap for a manual compaction. */
+    readonly manualMaxTokens?: number | undefined;
+    /** Official token-meter snapshot, read before and after the manual call. */
+    readonly manualMeasure?: ((agent: unknown) => ManualMeasureSnapshot | undefined) | undefined;
+    /** Called after a manual compaction settles (success, null, or throw). */
+    readonly onManualCompaction?: ((event: ManualCompactionEvent) => void) | undefined;
 }
 /**
  * Wrap the official engine class so every `compactIfNeeded` call carries its session.

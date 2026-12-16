@@ -42,3 +42,12 @@ describe('effectiveContextForSession', () => {
     await expect(effectiveContextForSession(ctx() as never, settings, { sessionId: 'missing' })).resolves.toBeUndefined()
   })
 })
+
+describe('effectiveContextForSession from a dormant projection', () => {
+  it('prices from the request provider/model without any live session header', async () => {
+    const dormant = { get(name: string) { return name === 'llm' ? { resolveModelInfo: async (provider: string) => provider === 'open-design'
+      ? { context: { contextWindow: 1_048_000 }, defaultMaxTokens: 8_192 } : { context: { contextWindow: 960_000 }, defaultMaxTokens: 65_536 } } : undefined } }
+    const plan = await effectiveContextForSession(dormant as never, { ...settings, compactionAutoHeadroom: true } as ModelSwitchSettings, { sessionId: 's1', provider: 'open-design', model: 'deepseek-v4.1-flash-1214' })
+    expect(plan).toMatchObject({ nativeWindowTokens: 1_048_000, effectiveWindowTokens: 960_000, narrowed: true, headroomSource: 'auto', thresholdTokens: 768_000 })
+  })
+})
