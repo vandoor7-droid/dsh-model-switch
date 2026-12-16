@@ -59,8 +59,8 @@ const DELEGATION_SPAWNS = ['subagent', 'subagent_fork', 'spawn_teammate']
 
 describe('DEFAULT_READ_ONLY_TOOLS', () => {
   it('ships the calibrated catalog', () => {
-    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(234)
-    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(234)
+    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(252)
+    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(252)
   })
 
   it('never covers a mutating tool', () => {
@@ -292,18 +292,15 @@ describe('2026-12-07 released inventory', () => {
     'get_semantic_recommendations', 'get_semantic_recommendations_for_paper',
     'download_arxiv', 'download_by_doi', 'download_semantic',
     'read_arxiv_paper', 'read_by_doi', 'read_semantic_paper',
+    'auto_cite', 'sci_draw',
+    'get_semantic_citations', 'get_semantic_references', 'search_biorxiv', 'search_medrxiv',
+    'read_biorxiv_paper', 'read_medrxiv_paper', 'download_biorxiv', 'download_medrxiv',
     'advanced_search', 'multi_search', 'platform_search', 'domain_search', 'video_search',
     'cache_search', 'free_search_test', 'research', 'weather',
   ]
-  const WITHHELD = ['auto_cite', 'sci_draw']
-
-  it('covers every released tool', () => {
-    expect(RELEASED).toHaveLength(46)
+  it('covers every released tool, including auto_cite and sci_draw approved on 2026-12-16', () => {
+    expect(RELEASED).toHaveLength(56)
     for (const tool of RELEASED) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(true)
-  })
-
-  it('still withholds the two tools that mutate or generate output', () => {
-    for (const tool of WITHHELD) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(false)
   })
 
   it('resolves their sources to the two newer plugins', () => {
@@ -381,3 +378,30 @@ describe('CONDITIONAL_RELEASES', () => {
   })
 })
 
+
+describe('2026-12-16 released inventory', () => {
+  const RELEASED = [
+    'get_semantic_citations', 'get_semantic_references', 'search_biorxiv', 'download_biorxiv',
+    'read_biorxiv_paper', 'search_medrxiv', 'download_medrxiv', 'read_medrxiv_paper',
+    'dshm_search', 'dshm_list', 'timeline_pull', 'timeline_read', 'video_index', 'video_danmaku',
+    'mcp__tencent-docs__load_tools', 'auto_cite', 'sci_draw', 'dsh_feedback',
+  ]
+  const WITHHELD = [
+    'timeline_tree', 'timeline_tasks', 'timeline_reply', 'schedule_edit', 'team_task_update',
+    'dshm_install', 'dshm_toggle', 'dshm_uninstall', 'dshm_upgrade', 'dshm_restart',
+  ]
+  it('releases all eighteen approved tools', () => {
+    expect(RELEASED).toHaveLength(18)
+    for (const tool of RELEASED) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(true)
+  })
+  it('keeps the mutating timeline/plugin-management tools reviewed', () => {
+    for (const tool of WITHHELD) expect(isAllowedByList(tool, DEFAULT_READ_ONLY_TOOLS), tool).toBe(false)
+  })
+  it('attributes the new defaults to their real providers', () => {
+    expect(resolveToolSource('auto_cite').repo).toBe('https://github.com/literaf/dsh-ai4scholar')
+    expect(resolveToolSource('dshm_search').repo).toBe('https://github.com/iasiv5/dsh-m')
+    expect(resolveToolSource('dsh_feedback').repo).toBe('https://github.com/WNLUO/dsh-mobile-plugin')
+    expect(resolveToolSource('timeline_pull').repo).toBe('https://github.com/deepseek-ai/deepseek-harness')
+    expect(resolveToolSource('mcp__tencent-docs__load_tools').repo).toBe('https://github.com/deepseek-ai/deepseek-harness')
+  })
+})

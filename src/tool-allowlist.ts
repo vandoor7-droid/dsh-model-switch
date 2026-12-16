@@ -145,6 +145,18 @@ export const SOURCE_CATALOG: readonly SourceCatalogEntry[] = [
     repo: 'https://github.com/drscrewdriver/dsh-media-lens',
   },
   {
+    id: 'dsh-m',
+    kind: 'plugin',
+    label: '插件 · dsh-m',
+    repo: 'https://github.com/iasiv5/dsh-m',
+  },
+  {
+    id: 'dsh-mobile-plugin',
+    kind: 'plugin',
+    label: '插件 · dsh-mobile-plugin',
+    repo: 'https://github.com/WNLUO/dsh-mobile-plugin',
+  },
+  {
     id: 'dsh-video-storyboard',
     kind: 'plugin',
     label: '插件 · dsh-video-storyboard',
@@ -173,6 +185,12 @@ export const SOURCE_CATALOG: readonly SourceCatalogEntry[] = [
     kind: 'mcp',
     label: 'MCP · wincu（dsh-computer-use-win）',
     repo: 'https://github.com/Yu-tao-Li/dsh-computer-use-win',
+  },
+  {
+    id: 'mcp:tencent-docs',
+    kind: 'mcp',
+    label: 'MCP · tencent-docs（官方连接器 @deepseek-ai/dsh-tencent-docs）',
+    repo: 'https://github.com/deepseek-ai/deepseek-harness',
   },
   {
     id: 'mcp:mineru-mcp',
@@ -210,14 +228,15 @@ const CORE_TOOLS: ReadonlySet<string> = new Set([
   'sidebar_open', 'skill', 'spawn_teammate', 'subagent', 'subagent_fork',
   'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
   'terminal_close', 'terminal_list', 'terminal_open', 'terminal_read',
-  'terminal_send', 'terminal_signal', 'todo_write', 'update_goal',
+  'terminal_send', 'terminal_signal', 'timeline_pull', 'timeline_read', 'timeline_reply',
+  'timeline_tasks', 'timeline_tree', 'todo_write', 'update_goal',
   'user_terminal_list', 'user_terminal_read', 'wait_agent',
   'web_fetch', 'web_search', 'web_search_pro', 'workflow', 'working_directory',
   'write',
 ])
 
 /** MCP server name → catalog id, for the servers this allowlist knows. */
-const MCP_SERVERS: ReadonlyMap<string, string> = new Map([['wincu', 'mcp:wincu'], ['mineru-mcp', 'mcp:mineru-mcp']])
+const MCP_SERVERS: ReadonlyMap<string, string> = new Map([['wincu', 'mcp:wincu'], ['mineru-mcp', 'mcp:mineru-mcp'], ['tencent-docs', 'mcp:tencent-docs']])
 
 /** Plugin identity by tool-name prefix (checked before the core catalog). */
 const PLUGIN_PREFIXES: readonly (readonly [string, string])[] = [
@@ -236,6 +255,7 @@ const PLUGIN_PREFIXES: readonly (readonly [string, string])[] = [
   ['video_', 'dsh-video-storyboard'],
   ['studio_', 'dsh-video-studio'],
   ['meme_', 'dsh-meme-radar'],
+  ['dshm_', 'dsh-m'],
 ]
 
 /**
@@ -280,9 +300,10 @@ const PLUGIN_TOOLS: ReadonlyMap<string, string> = new Map([
   ['memory_prune', 'dsh-auto-memory'],
   ['memory_read', 'dsh-auto-memory'],
   ['memory_write', 'dsh-auto-memory'],
-  // dsh-ai4scholar (0.8.0): retrieval and local-library reads. The paid search/get
-  // calls were released by explicit decision on 2026-12-07; auto_cite and sci_draw
-  // mutate or generate and stay out. Names are too generic for a prefix rule.
+  // dsh-ai4scholar (0.8.0): retrieval and local-library reads. Paid search/get calls
+  // were released 2026-12-07; auto_cite and sci_draw were released by explicit user
+  // decision on 2026-12-16 (they consume credits / generate output). Names are too
+  // generic for a prefix rule.
   ['search_arxiv', 'dsh-ai4scholar'],
   ['search_semantic', 'dsh-ai4scholar'],
   ['search_semantic_bulk', 'dsh-ai4scholar'],
@@ -316,6 +337,16 @@ const PLUGIN_TOOLS: ReadonlyMap<string, string> = new Map([
   ['read_arxiv_paper', 'dsh-ai4scholar'],
   ['read_by_doi', 'dsh-ai4scholar'],
   ['read_semantic_paper', 'dsh-ai4scholar'],
+  ['auto_cite', 'dsh-ai4scholar'],
+  ['sci_draw', 'dsh-ai4scholar'],
+  ['get_semantic_citations', 'dsh-ai4scholar'],
+  ['get_semantic_references', 'dsh-ai4scholar'],
+  ['search_biorxiv', 'dsh-ai4scholar'],
+  ['search_medrxiv', 'dsh-ai4scholar'],
+  ['download_biorxiv', 'dsh-ai4scholar'],
+  ['download_medrxiv', 'dsh-ai4scholar'],
+  ['read_biorxiv_paper', 'dsh-ai4scholar'],
+  ['read_medrxiv_paper', 'dsh-ai4scholar'],
   // dsh-free-search (0.9.99): retrieval, cache lookup and weather; all free reads.
   ['advanced_search', 'dsh-free-search'],
   ['multi_search', 'dsh-free-search'],
@@ -330,6 +361,8 @@ const PLUGIN_TOOLS: ReadonlyMap<string, string> = new Map([
   ['hotlist_scan', 'dsh-meme-radar'],
   // dsh-windows-mcp: the doctor probe is the plugin's only model tool.
   ['windows_mcp_doctor', 'dsh-windows-mcp'],
+  // dsh-mobile-plugin: feedback submission was released by explicit user decision 2026-12-16.
+  ['dsh_feedback', 'dsh-mobile-plugin'],
 ])
 
 /** `<base>__<owner>` — the extension-tool naming the QQ bot framework uses. */
@@ -531,8 +564,8 @@ export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   // dsh-ai4scholar (0.8.0, explicit user decision 2026-12-07) — retrieval, metadata
   // lookups, downloads and the local Zotero reads. The paid search/get calls spend
   // AI4Scholar credits and were released deliberately (same class as the vision
-  // calls released on 2026-11-20); auto_cite and sci_draw mutate or generate output
-  // and stay reviewed.
+  // calls released on 2026-11-20). auto_cite and sci_draw were added by explicit user
+  // decision 2026-12-16 together with the plugin/MCP reads below.
   'ai4s_zotero_browse', 'ai4s_zotero_search', 'ai4s_zotero_get_items', 'ai4s_zotero_read',
   'search_arxiv', 'search_semantic', 'search_semantic_bulk', 'search_semantic_snippets',
   'search_semantic_paper_match', 'search_semantic_authors', 'search_pubmed', 'search_chinese',
@@ -544,6 +577,16 @@ export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   'get_semantic_recommendations', 'get_semantic_recommendations_for_paper',
   'download_arxiv', 'download_by_doi', 'download_semantic',
   'read_arxiv_paper', 'read_by_doi', 'read_semantic_paper',
+  'get_semantic_citations', 'get_semantic_references', 'search_biorxiv', 'search_medrxiv',
+  'read_biorxiv_paper', 'read_medrxiv_paper', 'download_biorxiv', 'download_medrxiv',
+  'auto_cite', 'sci_draw',
+  // Explicit user decision 2026-12-16: connector/plugin discovery reads and the
+  // on-demand video index/danmaku reads, plus the external feedback submission
+  // (dsh_feedback) that the user chose to release explicitly.
+  'dshm_search', 'dshm_list', 'dsh_feedback',
+  'timeline_pull', 'timeline_read',
+  'video_index', 'video_danmaku',
+  'mcp__tencent-docs__load_tools',
   // dsh-free-search (0.9.99, explicit user decision 2026-12-07) — retrieval, cache
   // lookup and weather; every one is a free read.
   'advanced_search', 'multi_search', 'platform_search', 'domain_search', 'video_search',

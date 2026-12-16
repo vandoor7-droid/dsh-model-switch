@@ -1,3 +1,10 @@
+## v0.21.0
+
+- **免审查白名单 234 → 252（2026-12-16 用户逐项批准）**：新增 `get_semantic_citations`、`get_semantic_references`、`search_biorxiv`、`download_biorxiv`、`read_biorxiv_paper`、`search_medrxiv`、`download_medrxiv`、`read_medrxiv_paper`（AI4Scholar/BioRxiv/MedRxiv 只读与下载）；`dshm_search`、`dshm_list`（dsh-m 只读）；`timeline_pull`、`timeline_read`（时间线只读；`timeline_tree`/`timeline_tasks`/`timeline_reply` 仍审查）；`video_index`、`video_danmaku`；官方腾讯文档连接器 `mcp__tencent-docs__load_tools`；以及用户明确放行的 `auto_cite`、`sci_draw`（耗 credits/生成输出）与 `dsh_feedback`（外发反馈）。
+- 来源归属补齐：新增 `dsh-m`、`dsh-mobile-plugin`、MCP `tencent-docs`（官方 deepseek-harness 仓库）到 `SOURCE_CATALOG`，`timeline_*` 归 DSH 核心；`todo_write` 是旧 official todo-list 工具，本就已在白名单，当前注册表没有 `todo_read`/`todo_list` 之类的其它旧 todo 工具。
+- 测试：`tests/tool-allowlist.spec.ts` 数量断言 234 → 252，新增 18 项放行、时间线/插件管理写入类保持审查、来源归属断言；`pnpm run check` 全绿——**98 文件 / 1221 测试** + pack 闸门。
+- 验证：无头 lab 0.21.0 工件回归 `D:/dsh-artifacts/rc3-lab/evidence/probe-ui-0210.json`（virtual / 零真实额度）；桌面已保存的旧名单仍需用户用「恢复推荐」或手动追加生效。
+
 ## v0.20.0
 
 - **手动 `/compact` 走配置组压缩路由与摘要上限**：`sessionBoundEngine` 现同时包装官方 `compactNow`（不改官方选段/阈值/retain 规则），用本次 agent 自己的 session 直接解析配置组压缩路由，并通过 ALS 覆盖 `compactionLlm.stream` 的摘要 provider/model；手动摘要也受 `compactionMaxTokens` 钉住上限约束（默认仍 65,536）。修复 0.19.0 桌面日志中手动压缩摘要实际落在主回答模型 `magpie/group/free-200k` 的问题。测试见 `tests/compaction.spec.ts` manual override 用例。
