@@ -5,7 +5,7 @@
 - **有效窗口与真实阈值实况**：`groups` RPC 新增 `effective`（`planEffectiveContext`）：原生窗口、有效窗口、是否收窄、输出预留、预留来源（official/manual/auto）、触发线及百分比。输入框旁配置组切换器的当前行显示有效窗口/触发线/预留来源，routes-only 组也能看到 960k。
 - **修正阈值卡显示**：摘要上限空白时显示与实际钉住值一致的 65,536（此前显示为 headroom 32,768 而引擎实际 maxTokens=65,536）；「跟随预留」标签改为「官方默认 65536」。
 - **dsh-context 边界**：第三方 `dsh-context@0.95.3` 从原始 `request/context` 取窗口并写死 65,536；本插件不改它，其 1,048,000 与旧阈值不代表压缩引擎实际值。原因与上游建议记入 `docs/seam-gap.md` 与 README。
-- **验证**：`pnpm run check` 全绿——97 文件 / **1214** 测试 + pack 闸门（0.18.2 为 97/1205）。新增 9 项：auto/effective 纯函数 5、sessionBoundEngine 动态配置 2、client 视图契约 2。
+- **验证**：`pnpm run check` 全绿——97 文件 / **1214** 测试 + pack 闸门（0.18.2 为 97/1205）。新增 9 项：auto/effective 纯函数 5、sessionBoundEngine 动态配置 2、client 视图契约 2。 发布后补 Host 侧 `effectiveContextForSession` 单测 3 项（有效窗口 1,048,000→960,000、manual/auto 阈值与 sync 关闭分支），全量现为 **1217** 通过。
 ## v0.18.2
 
 - **修掉压缩阈值说明里的 `??`。** 说明文字原样搬了 JS 空值合并运算符（「官方规则是 maxTokens ?? headroomTokens」），界面上就是两个问号。改成「摘要输出上限留空时，官方直接拿这里的压缩预留当上限，所以只改预留会把摘要一起压小，建议单独填上（如 16384）」，英文同步；测试新增一条：zh / en 字典的所有字符串值都不得包含 `??`。
