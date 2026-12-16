@@ -7,6 +7,9 @@
   - **保留的行为**：钉了主模型的组，用户在官方模型座位改选普通模型时仍会释放该组；从切换器点「默认（供应商默认组）」仍能退出任何组。
 - **验证**：`pnpm run check` 全绿——97 文件 / **1205** 测试 + pack 闸门（0.18.1 为 97/1197）。新增 8 项：列表/创建面板 3 项、文案 1 项、宿主释放 2 项、客户端释放 2 项。
 - **发布前无头 lab 验收（硬闸门，virtual / 零真实额度）**：`D:/dsh-artifacts/rc3-lab/probe-ui-0182.mjs`（0.18.2 工件、rc.2 lab）`pass: true`：`release-group` 对只换能力路由的组返回 `kept`、`groups.activeId` 仍为 `free-01_1m`；钉主模型组对照返回 `released` 并落到默认；面板内不再出现 `??`；添加入口与组行同宽（850px = 850px）且位于同一列表内；点「新建组」出现提示与创建面板、点「取消」提示消失且入口回来。截图 `probe-ui-0182-panel.png`、`probe-ui-0182-create.png`；记录 `probe-ui-0182.json`。
+- **补测：pending 新主模型未发消息的浏览器端到端（2026-12-16，virtual / 零真实额度）**：`D:/dsh-artifacts/rc3-lab/probe-e2e-pending-remount.mjs` 同一脚本对两版工件对照（只补验收证据，无源码改动）。
+  - **0.18.1（复现）**：无头 lab 打开一个全新的「新会话」（`lastUsed: null`）→ 官方 `session/selectModel` 选 `apigoto/gpt-6.1-sol`（`next` 已更新、未发消息）→ 在切换器菜单点选只换能力路由的组 `E2E Free`，此时切换器显示 `E2E Free`、宿主 `groups.activeId = free-01_1m` → 点侧栏「插件」离开（切换器组件卸载）→ 点会话行「新会话」回来：切换器变回 `默认（供应商默认组）`、`activeId` 为空，而投影仍是 `lastUsed: null, next: gpt-6.1-sol`。`reproduced: true`、`pass: false`，证据 `probe-e2e-pending-0181.json`、`probe-e2e-pending-0181-after-return.png`。
+  - **0.18.2（修复）**：同流程选 `apigoto/mimo-v2.6-pro`（`next` 已更新、未发消息，`freshPickVerified: true`）→ 同组点选后 `activeId = free-01_1m` → 「插件」离开再点「新会话」回来：切换器仍为 `E2E Free`、宿主 `activeId = free-01_1m`，投影仍是 `lastUsed: null, next: mimo-v2.6-pro`（pending 未被消费）。`pass: true`，证据 `probe-e2e-pending-0182.json`、`probe-e2e-pending-0182-after-return.png`。
 - **回滚**：`git revert` 本次提交即可回到 0.18.1 行为；`GroupReleaseStatus` 只新增 `kept` 枚举值，无设置 schema 变更。
 ## v0.18.1
 
