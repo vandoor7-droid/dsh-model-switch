@@ -17,10 +17,28 @@ interface LlmShape {
 
 interface HeaderConfig { readonly provider?: unknown; readonly model?: unknown; readonly maxTokens?: unknown }
 interface SessionShape { requestHeader?(): { readonly config?: HeaderConfig } | undefined }
+interface DefaultModelShape { currentSelection?(): { readonly provider?: unknown; readonly model?: unknown } | undefined }
 
 function textOf(value: unknown): string { return typeof value === 'string' ? value.trim() : '' }
 function serviceOf<T>(ctx: Context, name: string): T | undefined {
   try { return (ctx as unknown as { get(name: string, strict?: boolean): unknown }).get(name, false) as T | undefined } catch { return undefined }
+}
+
+/**
+ * The deployment default route, for a brand-new conversation that has no
+ * selection projection or request header yet.
+ * @param ctx - Host context exposing the official `agentDefaultModel` service.
+ * @returns The complete default pair, or undefined when no complete pair exists.
+ */
+function deploymentDefaultRouteOf(ctx: Context): { readonly provider: string; readonly model: string } | undefined {
+  try {
+    const selection = serviceOf<DefaultModelShape>(ctx, 'agentDefaultModel')?.currentSelection?.()
+    const provider = textOf(selection?.provider)
+    const model = textOf(selection?.model)
+    return provider === '' || model === '' ? undefined : { provider, model }
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -38,8 +56,19 @@ export async function effectiveContextForSession(ctx: Context, settings: ModelSw
   try { config = session?.requestHeader?.()?.config } catch { config = undefined }
   // The client's projection is authoritative for a dormant or pending route; the
   // live session header is the fallback for older callers that send only a provider.
-  const provider = textOf(body.provider) || textOf(config?.provider)
-  const model = textOf(body.model) || textOf(config?.model)
+  let provider = textOf(body.provider) || textOf(config?.provider)
+  let model = textOf(body.model) || textOf(config?.model)
+  // A brand-new conversation has no model-selection projection and no request
+  // header before its first message. Price the route it will actually start on
+  // (the deployment default pair); a half-specified explicit route stays
+  // unpriced rather than being mixed with the default.
+  if (provider === '' && model === '') {
+    const fallback = deploymentDefaultRouteOf(ctx)
+    if (fallback !== undefined) {
+      provider = fallback.provider
+      model = fallback.model
+    }
+  }
   if (provider === '' || model === '') return undefined
   const llm = serviceOf<LlmShape>(ctx, 'llm')
   if (llm === undefined) return undefined

@@ -191,7 +191,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
         }
         // A just-opened dormant Session can briefly lack its live header/catalog.
         // Retry of the latest generation only; a new click supersedes the timer.
-        if (next !== undefined && next.effective === undefined && effectiveModel !== '' && attempt < 2) {
+        if (next !== undefined && next.effective === undefined && attempt < 2) {
           const delay = attempt === 0 ? 400 : 1200
           attempt += 1
           refreshTimerRef.current = setTimeout(() => {

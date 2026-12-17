@@ -290,7 +290,7 @@ Release 记录：[v0.4.67](https://github.com/vandoor7-droid/dsh-model-switch/re
 
 - 手动 `/compact` 也使用配置组的压缩模型与「摘要输出上限」（`compactionMaxTokens`），并保留官方选段规则；插件会在 host 日志记录 `manual compaction ... before/after/added/removed/systemFloor/newestRetained`，用于解释压缩后残留。
 - 手动压缩不会动系统提示词，且官方 `selectCompactableRange(...,0)` 仍保留最新 surface 节点；本机 PTC 会话的系统提示词约 68.6K 启发式 tokens（空会话首次请求 provider 即报 80,865，约 40% × 200K），压缩后残留主要是它 + 新检查点 + 保留的最新节点。**保持现有提示词时建议有效窗口至少 400–500K（500K 起从容；960K 很宽裕）**，200K 会频繁压缩。
-- 切换近期未使用的对话时，组选择器现在用会话投影的 provider/model 直接向 Host 取实况，并在暂缺时有界重试，无需再点开菜单加载上下文数字。
+- 切换近期未使用的对话时，组选择器现在用会话投影的 provider/model 直接向 Host 取实况，并在暂缺时有界重试，无需再点开菜单加载上下文数字。新建对话但尚未发送第一条消息时还没有模型选择投影，Host 改用 DSH 的部署默认模型（`agentDefaultModel.currentSelection()`）与对应的供应商组/能力路由定价，因此默认组的选择器同样显示有效窗口数字；空白会话在前两次暂缺时仍按 400ms/1200ms 有界重试。
 
 
 ### v0.22.0 Plan Review 配置组与供应商回退

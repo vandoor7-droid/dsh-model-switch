@@ -587,4 +587,27 @@ describe('context readout refresh stability', () => {
     expect(dropped.effective).toBeUndefined()
     expect(mergeHostRefresh(previous as never, undefined, true)).toBe(previous)
   })
+
+  it('shows the deployment-priced readout for a brand-new conversation before any message', async () => {
+    const load = vi.fn(async () => priced(960_000))
+    const { buttons } = await mount(load, { next: undefined, lastUsed: null })
+    expect(load.mock.calls[0]?.[1]).toBe('')
+    expect(load.mock.calls[0]?.[3]).toBeUndefined()
+    expect(triggerOf(buttons()).textContent).toContain('960k')
+  })
+
+  it('retries an unpriced blank conversation even without a client model hint', async () => {
+    const unpriced = view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ])
+    const load = vi.fn()
+      .mockResolvedValueOnce(unpriced)
+      .mockResolvedValueOnce(priced(960_000))
+    const { buttons } = await mount(load, { next: undefined, lastUsed: null })
+    expect(triggerOf(buttons()).textContent).not.toContain('960k')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+    expect(load).toHaveBeenCalledTimes(2)
+    expect(triggerOf(buttons()).textContent).toContain('960k')
+  })
 })

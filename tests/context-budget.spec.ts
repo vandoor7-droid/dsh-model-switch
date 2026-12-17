@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { effectiveContextForSession } from '../src/context-budget.js'
 import type { ModelSwitchSettings } from '../src/host-settings.js'
 
@@ -49,5 +49,58 @@ describe('effectiveContextForSession from a dormant projection', () => {
       ? { context: { contextWindow: 1_048_000 }, defaultMaxTokens: 8_192 } : { context: { contextWindow: 960_000 }, defaultMaxTokens: 65_536 } } : undefined } }
     const plan = await effectiveContextForSession(dormant as never, { ...settings, compactionAutoHeadroom: true } as ModelSwitchSettings, { sessionId: 's1', provider: 'open-design', model: 'deepseek-v4.1-flash-1214' })
     expect(plan).toMatchObject({ nativeWindowTokens: 1_048_000, effectiveWindowTokens: 960_000, narrowed: true, headroomSource: 'auto', thresholdTokens: 768_000 })
+  })
+})
+
+describe('effectiveContextForSession for a brand-new conversation', () => {
+  function defaultsHost(selection = { provider: 'open-design', model: 'deepseek-v4.1-flash-1214' }) {
+    const resolveModelInfo = vi.fn(async (provider: string) => provider === 'open-design' || provider === 'apigoto'
+      ? { context: { contextWindow: 1_048_000 }, defaultMaxTokens: 8_192 }
+      : { context: { contextWindow: 960_000 }, defaultMaxTokens: 65_536 })
+    const currentSelection = vi.fn(() => selection)
+    const ctx = {
+      get(name: string) {
+        if (name === 'llm') return { resolveModelInfo }
+        if (name === 'agentDefaultModel') return { currentSelection }
+        return undefined
+      },
+    }
+    return { ctx, resolveModelInfo, currentSelection }
+  }
+
+  it('prices from the deployment default and that provider group when no selection or header exists', async () => {
+    const host = defaultsHost()
+    const routed = {
+      providerGroups: { 'open-design': { compactProvider: 'magpie', compactModel: 'group/free-1m' } },
+      contextWindowSync: true,
+      compactionHeadroomTokens: 32_768,
+    } as unknown as ModelSwitchSettings
+    const plan = await effectiveContextForSession(host.ctx as never, routed, { sessionId: 'brand-new' })
+    expect(plan).toMatchObject({
+      nativeWindowTokens: 1_048_000, effectiveWindowTokens: 960_000, narrowed: true,
+      reservedCompletionTokens: 8_192, thresholdRatio: 0.8, headroomTokens: 32_768,
+      headroomSource: 'manual', thresholdTokens: 768_000, thresholdPercent: 80
+    })
+    expect(host.currentSelection).toHaveBeenCalledOnce()
+    expect(host.resolveModelInfo).toHaveBeenCalledWith('open-design', 'deepseek-v4.1-flash-1214')
+    expect(host.resolveModelInfo).toHaveBeenCalledWith('magpie', 'group/free-1m')
+  })
+
+  it('keeps a complete explicit pair authoritative over the deployment default', async () => {
+    const host = defaultsHost()
+    const plan = await effectiveContextForSession(host.ctx as never, { contextWindowSync: true } as ModelSwitchSettings, {
+      sessionId: 'brand-new', provider: 'apigoto', model: 'gpt-6.1-sol'
+    })
+    expect(plan).toMatchObject({ nativeWindowTokens: 1_048_000, effectiveWindowTokens: 1_048_000 })
+    expect(host.resolveModelInfo).toHaveBeenCalledWith('apigoto', 'gpt-6.1-sol')
+    expect(host.currentSelection).not.toHaveBeenCalled()
+  })
+
+  it('does not mix a half-specified explicit route with the default pair', async () => {
+    const host = defaultsHost()
+    await expect(effectiveContextForSession(host.ctx as never, { contextWindowSync: true } as ModelSwitchSettings, {
+      sessionId: 'brand-new', provider: 'open-design'
+    })).resolves.toBeUndefined()
+    expect(host.currentSelection).not.toHaveBeenCalled()
   })
 })

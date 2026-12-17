@@ -1,3 +1,10 @@
+## v0.22.2
+
+- **空白新会话在发送首条消息前也显示配置组的上下文数字**：官方 `modelSelection` 投影对未发消息的新对话初始为 `{lastUsed:null,next:null}`，客户端因此传空 provider/model，Host 的 `effectiveContextForSession` 原本直接返回 `undefined`。现在请求与 live header 都没有完整路由时，Host 读取官方 `agentDefaultModel.currentSelection()` 的部署默认 provider/model 作为定价起点，仍按原有供应商组/能力路由计算有效窗口、触发线与预留；完整显式路由仍最优先，只给半对时不与默认模型混拼，默认服务缺席时保持原样不猜值。
+- **空白会话同样享有有界重试**：`GroupSwitcher` 的 400ms/1200ms 暂缺 `effective` 重试不再要求客户端先拿到模型提示；0.22.1 的 generation 序号、取消旧请求、忽略 `undefined`、同路由保留旧读数与跨路由不继承保持不变。
+- 测试：`tests/context-budget.spec.ts` 新增部署默认+供应商组收窄定价、显式完整 pair 优先、半对不混拼 3 项；`tests/client/group-switcher.spec.tsx` 新增空白投影显示数字与无 model hint 仍重试 2 项。`pnpm run check` 全绿——**99 文件 / 1245 测试** + pack 闸门。
+- 无头 lab 验收（rc.3 隔离平面、`dsh-model-switch@0.22.2`、虚拟端点/假 key/零真实额度）：`D:/dsh-artifacts/rc3-0-lab/evidence/probe-v0222.json` `pass:true`——API 新建空会话（provider 为空、无 header/消息）调用 `groups` 即返回 `effectiveWindowTokens:1,000,000`、`reservedCompletionTokens:16,384`、`headroomSource:'auto'`、阈值 800,000；无头浏览器点击「新建会话」后、发送任何消息前，组选择器显示「默认（供应商默认组） 1M」且 composer 为空；同一空白对话 14 次真实鼠标快速点击读数缺失采样 0，随后从 composer 发送首条虚拟消息，触发点组选择器仍为「默认（供应商默认组） 1M」，记录器出现 `gpt-6.1-sol` 请求；截图 `probe-v0222-blank.png`。
+
 ## v0.22.1
 
 - **prime-memory 0.34.0 在要求回环鉴权的宿主上也能写入蒸馏路由**：`readMemoryLive` / `pushMemoryRoute` 现在区分 `unauthorized`（401/403）、`absent`（404/405/无端口）与不可达，不再把鉴权拒绝当成端点不存在。插件自身 live RPC 被拒或不可用时，适配器改走宿主公开的 `settings` 表单写入 `live`（volatile 节，宿主热更新运行中引用并广播 `loader/volatile-update`，无需重启）；两条写入路径共用 `memoryRouteLivePatch` 的同一份字段形状，写后都读回 `memoryLiveMatchesRoute` 验收，只有两层都失败才按重试预算回落静态 pin。
