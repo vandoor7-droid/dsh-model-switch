@@ -7,11 +7,11 @@ update this plugin for the new line **without dropping older lines**.
 
 | Field | Value |
 |---|---|
-| Last check | 2026-12-14 (Asia/Shanghai) |
+| Last check | 2026-12-16 (Asia/Shanghai) |
 | `@deepseek-ai/dsh` dist-tags | `latest` = `0.3.0-rc.2`, `next` = `0.3.0-rc.2`, `alpha` = `0.3.0-alpha.1` |
 | Last verified line | `0.3.0-rc.2` (lab plane, plugin 0.14.0) |
-| Desktop plane actually runs | `0.3.0-rc.1` |
-| Plugin version at that check | 0.14.0 |
+| Desktop plane actually runs | `0.3.0-rc.2` |
+| Plugin version at that check | 0.19.0 |
 | Read-only exemption default | **84 entries since 0.4.60** (58 in 0.4.24–0.4.59) |
 
 **Policy since 2026-12-15: `alpha` is an active verification line, not just a signal.** A
@@ -34,6 +34,89 @@ Exception on record: the `0.2.1-rc.3` line was verified at the user's explicit
 request while it still sat on `next`. It followed the same evidence bar as a
 `latest` move (contract diff + real-host lab run + rc.2 regression), so the line
 is listed as verified even though `latest` still points at `0.2.1-rc.2`.
+
+## 2026-12-16 watch — `dsh` tags unchanged; desktop moved to `0.3.0-rc.2`; prime-memory 0.34.0 and vision-router 3.6.2 static audit
+
+`@deepseek-ai/dsh` dist-tags did not move since the 2026-12-15 check: `latest` = `next` =
+**`0.3.0-rc.2`** (published 2026-12-14T08:54:51Z), `alpha` = **`0.3.0-alpha.1`** (published
+2026-12-11T14:07:07Z). One pass over registry metadata for the 40 official packages this plugin
+names in `peerDependencies` (plus `dsh-timeline` and the session-titles bundle) shows the same
+contract: every member's `next` is `0.3.0-rc.2` and its `alpha` is `0.3.0-alpha.1`, while each
+package's `latest` is its own older pre-release (`dsh-timeline` `0.2.3-alpha.1`, `dsh-agent`
+`0.1.0-rc.6`, `dsh-experimental-auto-review` `0.1.6-alpha.1`, `dsh-client-ui-model-selection`
+`0.0.1-rc.3`, ...) — the family tag trap is still live; pin every member by explicit version.
+`@deepseek-ai/cordis` `latest` is `4.2.1` (published 2026-12-15T16:16:24Z; the plugin peer range
+`>=4.0.4 <5.0.0` admits it; the desktop bundle still ships 4.2.0). It is recorded here only — no
+host run was taken for it and it is not a DSH host release.
+
+### Desktop plane
+
+The desktop app now runs **`0.3.0-rc.2`** (it was `0.3.0-rc.1` at the last check) with plugin
+**`0.19.0`** (`node_modules/dsh-model-switch`), the version in this checkout. Installed watched
+packages: `dsh-prime-memory` 0.32.2, `dsh-vision-router` 3.6.1, `dsh-od-quota` 0.1.5.
+
+### Model-seat slot protocol
+
+`node scripts/watch-model-seat.mjs --self-test`: **10/10 green**. `--host` on the desktop
+install (`0.3.0-rc.2`): exit 0, **NOT APPLICABLE** — official children
+`[label, options, pane]`, owner `[locked, dismiss, reportFailure, openPane]`, rendered
+`[label, options, pane]`; this plugin no longer takes over `conversation.input.model` (removed
+in c4b8905). Nothing drifted. (A `--host` probe pointed straight at the rc3-lab pnpm store exited
+1 with ENOENT because that layout has no top-level
+`node_modules/@deepseek-ai/dsh-client-ui-model-selection` link; that is a store-layout artifact,
+not a protocol result, so it is not recorded as a seat check.)
+
+### `dsh-prime-memory` — npm `latest` moved 0.32.2 → 0.34.0 (static audit only)
+
+`latest` = **0.34.0** (published 2026-12-15T18:22:01Z; 0.33.0 on 2026-12-15T03:12Z sat between it
+and the recorded 0.32.2). Adapter-surface diff of the published tarballs (0.32.2 → 0.34.0):
+
+| seam | result |
+|---|---|
+| `cordis.patch.yml` | byte-identical |
+| `dist/*.js` | only `dist/client.js` changed; `dist/settings.js`, `dist/index.js`, `dist/pipeline/runner.js`, `dist/config.js` and every other dist file are unchanged |
+| `package.json` | `version`; `files` gains `bdd`; `scripts` and `devDependencies` for the new BDD gates; `engines.dsh` still `>=0.1.0-rc.2 <0.4.0-0`; runtime dependencies unchanged |
+| added files | 259 files, all under `bdd/` (generated shadow mirrors); no new runtime file |
+
+The shipped changelog describes 0.34.0 as the promotion of its rc ladder (BDD shadow mirrors,
+anchor gate, test-shadow gates, catalog retry) and states tool contracts and `engines.dsh` are
+unchanged. **Runtime verification was not run this round** — the desktop still runs 0.32.2 and
+the rc3-lab profile has no prime-memory installed — so `memory.latestVerified` stays 0.32.2;
+0.34.0 is recorded as observed, static-only. The static diff implies no adapter change.
+
+### `dsh-vision-router` — npm `latest` moved 3.6.1 → 3.6.2 (static audit only)
+
+`latest` = **3.6.2** (published 2026-12-14T10:50:53Z); desktop still 3.6.1. Diff against 3.6.1:
+`cordis.patch.yml` byte-identical; `engines.dsh` (`>=0.2.1-rc.5 <0.3.1-0`) and peer ranges
+unchanged; only two files changed — `lib/session-affinity.js` (the opencode.ai gateway allowlist
+now requires bare origin `https://opencode.ai` with empty username/password and accepts
+`/inference/go` alongside the historical `/zen/go` path) and `package.json` (`puppeteer-core`
+pin `^25.16.0` → `^25.19.0`); three docs files were added. There is no change to the row config
+schema (`providers[{provider, model, fallbacks}]`) or to the `${provider}-vision` twin naming
+the adapter keys on. Recorded static-only: the pre-existing gap stands (the lab plane has never
+installed vision-router), so no runtime evidence is claimed.
+
+### Other watched packages
+
+- `dsh-od-quota`: `latest` 0.1.6 unchanged; desktop 0.1.5.
+- `@log.li/dsh-automode`: `latest` 0.18.2 (published 2026-12-14T14:38:26Z); frozen since 0.4.59 —
+  recorded only, never re-verified.
+
+### Desktop `cordis.patch.yml` (read-only observation)
+
+`%USERPROFILE%/.dsh/profiles/desktop/cordis.patch.yml`: mtime **2026-12-16T04:01:00.040Z**,
+26598 bytes, **946 lines**. Read for stat only; the profile was not modified.
+
+### Verdict
+
+No `@deepseek-ai/dsh` dist-tag moved, so no new compatibility line or adapter is triggered.
+**Docs-only: `docs/compat-watch-state.json` and this ledger were updated; no plugin source, test,
+build artifact, `package.json`, version or tag changed.**
+
+Follow-up found during the watch and left for user review (needs a `package.json` change,
+so it is not done here): `docs/plans/2026-12-16-dshreleases-rc2.md` — add `0.3.0-rc.2` to the
+`dshReleases` evidence table, which currently stops at `0.3.0-rc.1` while `verifiedDeclared`
+already lists rc.2. No runtime effect: the open-ended `dshRuntime` floor already verifies rc.2.
 
 ## 2026-12-14 watch — `next` moved to `0.3.0-rc.2`; verified on the lab plane
 
@@ -1291,3 +1374,65 @@ as `memory.latestVerified`. No code change was needed — this entry is document
   full seven-step lab adoption matrix for `0.26.37` remains outstanding and is listed as pending
   rather than claimed. **Documentation only — no code change, no release.**
 
+
+# 2026-12-17 兼容性巡检：DSH 0.3.0-rc.3 + 挂起插件复核
+
+## 一、rc.3 静态接缝审计（结论：无功能性漂移）
+
+对比源：`registry.npmjs.org` 上的 `@deepseek-ai/dsh` 0.3.0-rc.2 与 0.3.0-rc.3 tarball，以及本插件实际调用的 12 个家族包。全部逐文件 sha256 比对。
+
+| 包 | 结果 |
+| --- | --- |
+| dsh-llm（stream / resolveModelInfo / call-config） | 逐字节一致 |
+| dsh-compaction-basic（index / region / config） | 逐字节一致 |
+| dsh-token-meter（index / estimate / measurement-projection / surface-fold） | 逐字节一致 |
+| dsh-timeline（summary / reports / delegation / cordis.patch.yml） | 逐字节一致 |
+| dsh-goal、dsh-plan-mode、dsh-settings、dsh-session、dsh-session-projection | 逐字节一致 |
+| dsh-experimental-auto-review/cordis.patch.yml、dsh-base/cordis.patch.yml | 逐字节一致 |
+| dsh-agent-preset | 仅 package.json 与 skills/dsh-doc/references/packages.md；预设文本未动 |
+| dsh-client-ui-user-questions | `PendingQuestion` 新增可选 `#autoReject` 倒计时（setAutoReject / snapshot.autoReject / wait.rejectCountdown）；只有本包 client+contract 引用，rc3 里没有任何宿主包去 arm 它 |
+| dsh-client-modules | 仅一个 release commit 哈希字符串（7196f87 → 4dc8703） |
+| cordis ~4.2.0→~4.2.1；cordis-plugin-loader/include ~1.2.0→~1.2.1；schemastery ~3.20.0→~3.20.1 | 补丁位升级，仅 package.json 版本字符串 |
+
+元包本身 843 vs 837 个文件：新增 6 个全文是 `docs/upgrade-guide/v0.3.0-rc.2/*` 指南；变化 14 个文件全是 docs、两张 png 与 package.json。
+
+**结论**：rc3 是一次家族整体 bump + 客户端 `autoReject` 能力 + 文档更新。本插件的 peer 下限（`>=0.1.7-alpha.2`，cordis `>=4.0.4 <5.0.0`）全部容纳 rc3，无需改代码。
+
+## 二、rc.3 隔离 lab 运行验收（全虚拟、零真实额度）
+
+平面：`D:/dsh-artifacts/rc3-0-lab`（独立 DSH_HOME，端口 3131，CDP 9351，rc3-lab 保留不动）。宿主 `@deepseek-ai/dsh@0.3.0-rc.3`，插件 `dsh-model-switch@0.22.0`（tgz）。
+
+| 检查 | 结果 |
+| --- | --- |
+| 宿主启动、token、stderr | 启动成功；**stderr 为空**（无 incompatible / did not activate） |
+| 设置页渲染 | 通过；压缩阈值帮助文案在，无裸 `??` |
+| routes-only 组 release-group | `kept`（保持） |
+| 固定主模型组 release-group | `released`（释放） |
+| 新建组入口 | 列表末行、与组行同宽；创建面板可开可取消 |
+| 插件 RPC tools / capabilities | 均应答；`session/create` 正常 |
+| 与 rc2 平面对照（同插件同一探针） | 结果完全一致，包括新会话 `toolCount = 0`，说明空工具表与 RPC 形状都不是 rc3 回归 |
+
+证据：`D:/dsh-artifacts/rc3-0-lab/evidence/probe-rc3-lab.json`（+ 两张截图）、`probe-rc3-rpc.json`、`probe-rpc-rc2.json`、各宿主 stdout/err。
+
+**未跑**（如实标注）：手动 `/compact` 端到端（需要带可压缩历史的会话）、Plan Review 卡配置组下拉端到端（需要一条 plan-review 问题）。这两项在 rc2 上也未跑，属于本轮未覆盖而非失败。
+
+## 三、被监控第三方包
+
+| 包 | 状态 | 结论 |
+| --- | --- | --- |
+| dsh-prime-memory | 0.34.0 装入 rc3 lab | 行挂载、`/dsh-memory/rpc/settings-get` 返回 200（supported:true）；但 live 设置为 `distillProvider:''`、`distillModel:''`、`distillChain:[]`、三层链全空——**本插件的蒸馏路由没有被推送**。`latestVerified` 仍为 0.32.2，缺口写成计划 [2026-12-17-prime-memory-034-adapter.md](plans/2026-12-17-prime-memory-034-adapter.md) |
+| dsh-vision-router | 3.6.2 装入 rc3 lab | 启动无 incompatible 行；`/dsh-vision-router/status` 404，且未发起视觉调用，**没有运行时路由证据**。静态结论（3.6.1→3.6.2 仅 session-affinity 与 puppeteer-core 锁版）不变 |
+| dsh-od-quota | npm 0.1.6，桌面 0.1.5 | 非本插件依赖，仅记录；本轮未在 lab 安装 |
+| dsh-m | npm 0.13.0（12-16 发布），桌面 0.12.30 | 仅记录，未做接缝审计 |
+| dsh-context | npm 0.96.0（12-16 发布），桌面 0.95.3 | 仅记录；第三方上下文 UI，不是本插件接缝 |
+| @log.li/dsh-automode | 冻结 | 不验 |
+
+## 四、模型座位插槽协议
+
+`scripts/watch-model-seat.mjs` 在 rc3 平面未重跑（本插件早已不接管 `conversation.input.model`）；上一轮 rc2 结果为 NOT APPLICABLE、自检 10/10。rc3 的 `dsh-client-ui-model-selection` 与 rc2 只差 package.json 版本号，座位契约未变。
+
+## 五、需要你决定 / 需要你操作
+
+1. **桌面升级到 rc3** 只能你本人用桌面更新器完成；更新器 `pending` 目前仍是 rc2 安装包，说明 rc3 尚未下载到桌面。
+2. `package.json#dsh.compatibility.dshReleases` 仍停在 rc1；rc2 与 rc3 都已具备证据（rc3 有本轮 lab 与接缝审计），是否补录见 [2026-12-16-dshreleases-rc2.md](plans/2026-12-16-dshreleases-rc2.md)。
+3. prime-memory 蒸馏路由未推送是**行为缺口**，修复需要改代码，按纪律只写成计划等你审阅。

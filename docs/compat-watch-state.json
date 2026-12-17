@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-15T09:00:00.000Z",
+  "checkedAt": "2026-12-17T06:11:21.062Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -19,14 +19,15 @@
       "0.2.2-rc.2",
       "0.2.2-rc.3",
       "0.2.2-rc.5",
-      "0.3.0-rc.2"
+      "0.3.0-rc.2",
+      "0.3.0-rc.3"
     ],
     "declaredFloor": ">=0.2.0-rc.2",
     "checkedAt": "2026-12-13",
-    "desktopInstalled": "0.3.0-rc.1",
+    "desktopInstalled": "0.3.0-rc.2",
     "distTagsObserved": {
-      "latest": "0.3.0-rc.2",
-      "next": "0.3.0-rc.2",
+      "latest": "0.3.0-rc.3",
+      "next": "0.3.0-rc.3",
       "alpha": "0.3.0-alpha.1"
     },
     "alphaLine": {
@@ -34,7 +35,9 @@
       "observedAlpha": "0.3.0-alpha.1",
       "alphaPublishedAt": "2026-12-11",
       "lastAlphaCheck": "2026-12-15",
-      "verifiedAlpha": ["0.3.0-alpha.1"],
+      "verifiedAlpha": [
+        "0.3.0-alpha.1"
+      ],
       "status": "runtime-verified-with-caveats",
       "runtimeEvidence": {
         "checkedAt": "2026-12-15",
@@ -57,10 +60,11 @@
       "note": "Alpha is a full verification line: metadata (family tag trap) on 2026-12-15, runtime on 2026-12-15 with plugin 0.18.1 against 0.3.0-alpha.1 in an isolated home. Runtime verified with the three caveats above; the tool-catalog difference is recorded rather than claimed fixed. dsh-timeline latest is 0.2.3-alpha.1 — an older pre-release on latest — so an alpha check must pin every family member by explicit version."
     },
     "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only.",
-    "nextObserved": "0.3.0-rc.2",
-    "nextPublishedAt": "2026-12-14T08:54:51.188Z",
-    "labInstalled": "0.3.0-rc.2",
-    "note20261214": "next moved rc.1 -> rc.2 (published 2026-12-14T08:54:51Z); latest unchanged at 0.2.2-rc.5 on the public tag list observed here, and the desktop still runs 0.3.0-rc.1. rc.2 was verified on the lab plane with plugin 0.14.0: all 41 harness assertions green, no failed rows, empty host stderr."
+    "nextObserved": "0.3.0-rc.3",
+    "nextPublishedAt": "2026-12-16T08:47:19.301Z",
+    "labInstalled": "0.3.0-rc.3",
+    "note20261214": "next moved rc.1 -> rc.2 (published 2026-12-14T08:54:51Z); latest unchanged at 0.2.2-rc.5 on the public tag list observed here, and the desktop still runs 0.3.0-rc.1. rc.2 was verified on the lab plane with plugin 0.14.0: all 41 harness assertions green, no failed rows, empty host stderr.",
+    "note20261216": "dsh dist-tags unchanged since 2026-12-15: latest/next 0.3.0-rc.2, alpha 0.3.0-alpha.1. Per-package pass over the 40 official packages this plugin calls: every member's next is 0.3.0-rc.2 and alpha is 0.3.0-alpha.1, while each package's latest is its own older pre-release (dsh-timeline latest 0.2.3-alpha.1, dsh-agent 0.1.0-rc.6, dsh-experimental-auto-review 0.1.6-alpha.1, ...) — the family tag trap is still live. Desktop app now runs 0.3.0-rc.2 (was rc.1) with plugin 0.19.0; dsh-prime-memory 0.32.2, dsh-vision-router 3.6.1, dsh-od-quota 0.1.5. No new DSH line; no code change."
   },
   "automode": {
     "package": "@log.li/dsh-automode",
@@ -80,7 +84,7 @@
       "dshTag": "desktop install (resources/app/dsh)"
     },
     "adapter": "src/prime-memory-compat.ts (0.4.57: scoped inject of modelSwitch + webServer, read-back verified push, live-rejected fallback)",
-    "observedLatest": "0.32.2",
+    "observedLatest": "0.34.0",
     "observedDshTags": {
       "note": "all dsh-* tags at 0.31.5 as of 2026-12-09; rc tag still 0.29.10-rc.1; effectiveCfg gained distillTemperature (pure insertion, override spreads before temperature so our pin is unmasked); projectDistillChain body byte-identical"
     },
@@ -94,13 +98,15 @@
       "probe log holds zero distillation requests with a temperature field (default -1 sentinel keeps the body byte-identical)",
       "all plugin rows active; no incompatible-with-dsh / did-not-activate; delegation routing hit the configured pair"
     ],
-    "desktopInstalled": "0.32.2",
-    "note20261213": "npm latest moved 0.31.5 -> 0.32.2 (published 2026-12-13); the desktop plane already runs 0.32.2. Adapter surface diff pending in this round; the row still mounts and distills on the configured route."
+    "desktopInstalled": "0.34.0",
+    "note20261213": "npm latest moved 0.31.5 -> 0.32.2 (published 2026-12-13); the desktop plane already runs 0.32.2. Adapter surface diff pending in this round; the row still mounts and distills on the configured route.",
+    "note20261216": "npm latest moved 0.32.2 -> 0.34.0 (published 2026-12-15T18:22:01Z; 0.33.0 on 2026-12-15T03:12Z sat between). Static adapter-surface audit of the published tarballs (0.32.2 -> 0.34.0): cordis.patch.yml byte-identical; among dist/*.js only dist/client.js changed (dist/settings.js, dist/index.js, dist/pipeline/runner.js, dist/config.js and the rest unchanged); package.json version, files gains bdd, scripts/devDependencies for the new BDD gates; engines.dsh still >=0.1.0-rc.2 <0.4.0-0 and runtime dependencies unchanged. 259 added files are all under bdd/ (generated shadow mirrors); no new runtime file. Runtime verification NOT run this round: desktop still runs 0.32.2 and the lab plane has no prime-memory installed. latestVerified stays 0.32.2; 0.34.0 recorded as observed/static-only.",
+    "note20261217": "prime-memory 0.34.0 installed in the rc3 lab plane on top of rc3: the row mounts and /dsh-memory/rpc/settings-get answers 200 (supported:true), but the live settings still show distillProvider='', distillModel='', distillChain=[] and empty layer chains — this plugin's adapter route was not pushed in that run. latestVerified stays 0.32.2; the adapter gap is written up as docs/plans/2026-12-17-prime-memory-034-adapter.md"
   },
   "visionRouter": {
     "package": "dsh-vision-router",
     "distTagWatched": "latest",
-    "observedLatest": "3.6.1",
+    "observedLatest": "3.6.2",
     "latestVerified": "3.4.0 (desktop baseline; adapter's live desktop status itself remains an unverified item)",
     "staticAudit3_5_0": "2026-11-28: all five adapter seams unchanged (row id/name, providers schema shape, mirrored caps 32/512, export surface, support-window range covering rc.5) — updating carries no adapter risk",
     "dshMediaLens": "0.3.12 on npm; not installed; not an adapted surface",
@@ -108,14 +114,16 @@
     "desktopInstalled": "3.6.1",
     "seamAudit": "3.6.0 (2026-12-09): cordis.patch.yml byte-identical, engines.dsh and both peer ranges unchanged; visionProvider/visionModel mentions 13 -> 2 is a frontend refactor (3.5.0 client.js occurrences were local UI helper names), config entry point lib/live-model-discovery.js identical in both; settings.get moved from index.js to lib/client.activation.js / lib/provider-profile-authority.js",
     "pendingVerification": "3.6.0 has static contract evidence only: the lab plane has never installed dsh-vision-router, so no runtime evidence for 3.6.0 vision routing (pre-existing gap)",
-    "note20261213": "npm latest 3.6.0 -> 3.6.1 (2026-12-11); desktop already runs 3.6.1. The 3.5.0 static audit found no adapter seam change and nothing in 3.6.x was reported as touching them."
+    "note20261213": "npm latest 3.6.0 -> 3.6.1 (2026-12-11); desktop already runs 3.6.1. The 3.5.0 static audit found no adapter seam change and nothing in 3.6.x was reported as touching them.",
+    "note20261216": "npm latest moved 3.6.1 -> 3.6.2 (published 2026-12-14T10:50:53Z); desktop still runs 3.6.1. Static seam audit vs 3.6.1: cordis.patch.yml byte-identical; engines.dsh (>=0.2.1-rc.5 <0.3.1-0) and peer ranges unchanged; only lib/session-affinity.js changed (opencode.ai gateway allowlist now requires bare https://opencode.ai origin with empty username/password and accepts /inference/go alongside the legacy /zen/go path) and package.json (version; puppeteer-core pin ^25.16.0 -> ^25.19.0); three docs files added. No change to the row config schema (providers[{provider, model, fallbacks}]) or the ${provider}-vision twin naming. Static-only; pre-existing runtime gap stands (lab never installs vision-router).",
+    "note20261217": "vision-router 3.6.2 installed alongside rc3 in the lab profile; no incompatible row line on boot, but /dsh-vision-router/status is 404 and no vision call was exercised, so no runtime routing evidence. Static audit of 3.6.1 -> 3.6.2 stands (session-affinity + puppeteer-core pin only)"
   },
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",
     "watched": "dsh-client-ui-model-selection seat children declaration + options owner contract + ModelSelect root-pane renderSlot keys",
-    "lastCheck": "2026-12-14T11:25:00.000Z",
-    "lastHost": "dsh 0.3.0-rc.2 (lab plane) and dsh 0.3.0-rc.1 (desktop install)",
-    "result": "NOT APPLICABLE on both — this plugin no longer takes over conversation.input.model (removed in c4b8905); official children [label, options, pane], owner [locked, dismiss, reportFailure, openPane], rendered [label, options, pane]; identical output on rc.1 and rc.2, exit 0",
+    "lastCheck": "2026-12-16T04:04:32.840Z",
+    "lastHost": "dsh 0.3.0-rc.2 (desktop install)",
+    "result": "NOT APPLICABLE — this plugin no longer takes over conversation.input.model (removed in c4b8905); official children [label, options, pane], owner [locked, dismiss, reportFailure, openPane], rendered [label, options, pane]; exit 0",
     "knownExemptions": [
       "conversation.input.model.label (deliberate: ComposerPicker paints its own trigger label)"
     ],
@@ -131,7 +139,8 @@
     "distTagWatched": "latest",
     "observedLatest": "0.1.6",
     "desktopInstalled": "0.1.5",
-    "note": "not a dependency of this plugin; recorded only. Its 1s config watch plus a settings write per poll is the trigger behind the settings-page re-render storm fixed in v0.13.0."
+    "note": "not a dependency of this plugin; recorded only. Its 1s config watch plus a settings write per poll is the trigger behind the settings-page re-render storm fixed in v0.13.0.",
+    "note20261217": "npm latest 0.1.6 (2026-11-11); recorded only, not installed in the lab and not a dependency of this plugin"
   },
   "seamAuditRc2": {
     "checkedAt": "2026-12-14T11:30:00.000Z",
@@ -162,5 +171,81 @@
     ],
     "timelineReportSeam": "dsh-timeline/src/summary.ts is byte-identical, so prepareCall still receives only provider+model and the report redirect in src/twin-adapter.ts needs no change on rc.2",
     "conclusion": "no drift; no plugin change required for rc.2"
-  }
+  },
+  "seamAuditRc3": {
+    "checkedAt": "2026-12-17T06:11:21.062Z",
+    "method": "downloaded @deepseek-ai/dsh 0.3.0-rc.2 and 0.3.0-rc.3 tarballs plus the 12 family packages behind this plugin's seams from registry.npmjs.org; sha256-compared every seam file",
+    "metaPackage": "843 files in rc3 vs 837 in rc2; 6 added files are docs/upgrade-guide/v0.3.0-rc.2/* guides; 14 changed files are docs, one png pair, and package.json",
+    "byteIdentical": [
+      "dsh-llm (src/index.ts, src/call-config.ts)",
+      "dsh-compaction-basic (src/index.ts, src/region.ts, src/config.ts)",
+      "dsh-token-meter (src/index.ts, src/estimate.ts, src/measurement-projection.ts, src/surface-fold.ts)",
+      "dsh-timeline (src/summary.ts, src/reports.ts, src/delegation.ts, cordis.patch.yml)",
+      "dsh-goal/src/index.ts",
+      "dsh-plan-mode/src/index.ts",
+      "dsh-settings/src/index.ts",
+      "dsh-experimental-auto-review/cordis.patch.yml",
+      "dsh-session/src/index.ts",
+      "dsh-session-projection/src/index.ts",
+      "dsh-base/cordis.patch.yml"
+    ],
+    "changed": [
+      {
+        "file": "dsh-agent-preset",
+        "delta": "package.json plus skills/dsh-doc/references/packages.md only; no cordis.patch.yml in this package, presets unchanged"
+      },
+      {
+        "file": "dsh-client-ui-user-questions/lib/client.js",
+        "delta": "PendingQuestion gains an optional #autoReject countdown state (setAutoReject, snapshot.autoReject, wait.rejectCountdown label); only this package (client + contract) references it, no host package in rc3 arms it, so a takeover card is unaffected unless some future host arms it"
+      },
+      {
+        "file": "dsh-client-modules/lib/index.js",
+        "delta": "one release commit hash string (7196f87 -> 4dc8703); the entry.disabled skip at the client-source reconcile is unchanged"
+      },
+      {
+        "file": "cordis 4.2.0 -> 4.2.1",
+        "delta": "family dependency bump; this plugin's peer range >=4.0.4 <5.0.0 admits it"
+      },
+      {
+        "file": "cordis-plugin-loader 1.2.0 -> 1.2.1 / cordis-plugin-include 1.2.0 -> 1.2.1 / schemastery 3.20.0 -> 3.20.1",
+        "delta": "package.json version strings only, no code change"
+      }
+    ],
+    "conclusion": "no functional seam drift for this plugin; rc3 is a family bump plus a client-side autoReject capability and documentation"
+  },
+  "labRc3": {
+    "plane": "D:/dsh-artifacts/rc3-0-lab (isolated DSH_HOME, port 3131, CDP 9351; rc3-lab untouched)",
+    "host": "@deepseek-ai/dsh 0.3.0-rc.3 installed from registry.npmjs.org with the bundled pnpm 11.28.5 / node 24.22.3",
+    "plugin": "dsh-model-switch 0.22.0 (tgz)",
+    "passed": [
+      "host boots, prints its token, stderr empty (no incompatible / did not activate line)",
+      "settings page renders; group threshold help present, no raw '??'",
+      "routes-only group survives release-group ('kept'); pinned group released ('released')",
+      "add-group row is the last list row with the row width; create panel opens and cancels",
+      "plugin RPC tools + capabilities answer; session/create answers"
+    ],
+    "differential": "the same probe against the rc2 plane (port 3123, same plugin build) returned identical results, including toolCount 0 for a fresh session, so neither the empty tool list nor the RPC shapes are rc3 regressions",
+    "evidence": "D:/dsh-artifacts/rc3-0-lab/evidence/probe-rc3-lab.json (+ two screenshots), probe-rc3-rpc.json, probe-rpc-rc2.json, and host stdout/err files",
+    "notRun": [
+      "manual /compact end-to-end (needs a session with compactable history on the virtual upstream)",
+      "Plan Review card group picker end-to-end (needs a plan-review question in the lab)"
+    ]
+  },
+  "extra20261217": {
+    "dshM": {
+      "package": "dsh-m",
+      "desktopInstalled": "0.12.30",
+      "observedLatest": "0.13.0",
+      "publishedAt": "2026-12-16T09:02:55Z",
+      "action": "recorded only; not inspected for seams this round"
+    },
+    "dshContext": {
+      "package": "dsh-context",
+      "desktopInstalled": "0.95.3",
+      "observedLatest": "0.96.0",
+      "publishedAt": "2026-12-16T09:05:23Z",
+      "action": "recorded only; third-party context UI, not a seam of this plugin"
+    }
+  },
+  "note20261217": "rc3 published 2026-12-16T08:47Z; seam audit found no functional drift, and the isolated rc3 lab plane passed the plugin-surface probes that the rc2 plane passes. Desktop still runs rc2 (updater pending holds the rc2 installer), so the desktop rc3 step is the user's to perform. prime-memory 0.34.0 mounts but its distill route was not pushed; vision-router 3.6.2 has no runtime routing evidence yet."
 }
