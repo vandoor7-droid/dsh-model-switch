@@ -1420,7 +1420,7 @@ as `memory.latestVerified`. No code change was needed — this entry is document
 
 | 包 | 状态 | 结论 |
 | --- | --- | --- |
-| dsh-prime-memory | 0.34.0 装入 rc3 lab | 行挂载、`/dsh-memory/rpc/settings-get` 返回 200（supported:true）；但 live 设置为 `distillProvider:''`、`distillModel:''`、`distillChain:[]`、三层链全空——**本插件的蒸馏路由没有被推送**。`latestVerified` 仍为 0.32.2，缺口写成计划 [2026-12-17-prime-memory-034-adapter.md](plans/2026-12-17-prime-memory-034-adapter.md) |
+| dsh-prime-memory | 0.34.0 装入 rc3 lab | 行挂载、带 cookie 的 `/dsh-memory/rpc/settings-get` 返回 200（supported:true）；但适配器自己的**无凭据回环读**被 401 挡住，`status.primeMemory` 报 `live-unavailable`。对照实验（见第三节补充）证明这是 lab 平面固有鉴权，不是 rc3 也不是 0.34.0 回归；桌面实机 0.34.0 的路由已落位。`latestVerified` 仍按 lab 口径记 0.32.2，健壮性缺口写成计划 [2026-12-17-prime-memory-034-adapter.md](plans/2026-12-17-prime-memory-034-adapter.md) |
 | dsh-vision-router | 3.6.2 装入 rc3 lab | 启动无 incompatible 行；`/dsh-vision-router/status` 404，且未发起视觉调用，**没有运行时路由证据**。静态结论（3.6.1→3.6.2 仅 session-affinity 与 puppeteer-core 锁版）不变 |
 | dsh-od-quota | npm 0.1.6，桌面 0.1.5 | 非本插件依赖，仅记录；本轮未在 lab 安装 |
 | dsh-m | npm 0.13.0（12-16 发布），桌面 0.12.30 | 仅记录，未做接缝审计 |
@@ -1434,5 +1434,24 @@ as `memory.latestVerified`. No code change was needed — this entry is document
 ## 五、需要你决定 / 需要你操作
 
 1. **桌面升级到 rc3** 只能你本人用桌面更新器完成；更新器 `pending` 目前仍是 rc2 安装包，说明 rc3 尚未下载到桌面。
-2. `package.json#dsh.compatibility.dshReleases` 仍停在 rc1；rc2 与 rc3 都已具备证据（rc3 有本轮 lab 与接缝审计），是否补录见 [2026-12-16-dshreleases-rc2.md](plans/2026-12-16-dshreleases-rc2.md)。
-3. prime-memory 蒸馏路由未推送是**行为缺口**，修复需要改代码，按纪律只写成计划等你审阅。
+2. `package.json#dsh.compatibility.dshReleases` 已按本轮批准补录 `0.3.0-rc.2` 与 `0.3.0-rc.3`（纯证据表，未升版本、未打 tag、未发包；`dshRuntime` 开区间下限本就允许这两个版本）。
+3. prime-memory 适配器在回环读被拒时不再尝试文档写路径，是**真实健壮性缺口**（桌面因回环可读而未暴露），修复需改代码，按纪律只写成计划等你审阅。
+
+## 六、补测：lab 回环鉴权的归因（同日追加）
+
+初稿把 lab 的 `live-unavailable` 记成「本插件没把蒸馏路由推给 0.34.0」，归因不完整。补做对照实验后修正：
+
+| 平面 | 无 cookie 回环 POST `/dsh-memory/rpc/settings-get` | 带会话 cookie | 本插件 status.primeMemory |
+| --- | --- | --- | --- |
+| rc3 lab（3131） | 401 unauthorized | 200，`supported:true` | `{installed:false, routeSkipped:'live-unavailable', replays:0}` |
+| rc2 lab（3123，同装 prime-memory 0.34.0） | 401 unauthorized | 200 | 同上，逐字一致 |
+
+两个 lab 平面表现完全相同，所以 401 是**平面固有鉴权行为**，与 rc.3 无关，也与 prime-memory 0.34.0 无关。适配器 `readMemoryLive()` 用的正是不带凭据的回环请求，在这类平面上必然读不到。
+
+桌面侧证据（只读核对 `~/.dsh/profiles/desktop/cordis.patch.yml`，mtime 2026-12-17T06:17Z）：DSH 0.3.0-rc.2 + dsh-model-switch 0.22.0 + dsh-prime-memory 0.34.0 组合下，`dsh-memory` 行的 `live.distillProvider: magpie`、`live.distillModel: group/free-1m`、三层 `distillLayerChains` 同对且 `reasoningEffort: max`、`distillChain: []`，且**没有** `llm:` 静态 pin。即 0.34.0 在真实部署上工作正常。
+
+台账口径：`memory.latestVerified` 继续记 0.32.2（那是 lab 验证值），0.34.0 记为「桌面实机观察」，不冒充 lab 通过。
+
+**仍然存在的真实缺口**（写成计划，未改代码）：`run()` 在 `live === undefined` 时直接 `scheduleRetry(); return`，不再尝试后面的 `forms.update` 文档写路径；因此在任何要求回环鉴权的宿主上，蒸馏路由都推不上去。见 [2026-12-17-prime-memory-034-adapter.md](plans/2026-12-17-prime-memory-034-adapter.md)。
+
+证据：`D:/dsh-artifacts/rc3-lab/evidence/probe-rpc-rc2-auth.json`、`D:/dsh-artifacts/rc3-0-lab/evidence/probe-rpc-rc3-status2.json`。

@@ -101,7 +101,7 @@
     "desktopInstalled": "0.34.0",
     "note20261213": "npm latest moved 0.31.5 -> 0.32.2 (published 2026-12-13); the desktop plane already runs 0.32.2. Adapter surface diff pending in this round; the row still mounts and distills on the configured route.",
     "note20261216": "npm latest moved 0.32.2 -> 0.34.0 (published 2026-12-15T18:22:01Z; 0.33.0 on 2026-12-15T03:12Z sat between). Static adapter-surface audit of the published tarballs (0.32.2 -> 0.34.0): cordis.patch.yml byte-identical; among dist/*.js only dist/client.js changed (dist/settings.js, dist/index.js, dist/pipeline/runner.js, dist/config.js and the rest unchanged); package.json version, files gains bdd, scripts/devDependencies for the new BDD gates; engines.dsh still >=0.1.0-rc.2 <0.4.0-0 and runtime dependencies unchanged. 259 added files are all under bdd/ (generated shadow mirrors); no new runtime file. Runtime verification NOT run this round: desktop still runs 0.32.2 and the lab plane has no prime-memory installed. latestVerified stays 0.32.2; 0.34.0 recorded as observed/static-only.",
-    "note20261217": "prime-memory 0.34.0 installed in the rc3 lab plane on top of rc3: the row mounts and /dsh-memory/rpc/settings-get answers 200 (supported:true), but the live settings still show distillProvider='', distillModel='', distillChain=[] and empty layer chains — this plugin's adapter route was not pushed in that run. latestVerified stays 0.32.2; the adapter gap is written up as docs/plans/2026-12-17-prime-memory-034-adapter.md"
+    "note20261217": "prime-memory 0.34.0 works on the DESKTOP plane (DSH 0.3.0-rc.2 + dsh-model-switch 0.22.0): the profile patch's dsh-memory row carries live.distillProvider=magpie, live.distillModel=group/free-1m, all three distillLayerChains on the same pair with reasoningEffort max, distillChain empty and no static `llm:` pin (patch mtime 2026-12-17T06:17Z). Both isolated lab planes (rc.2 at 3123 and rc.3 at 3131) answer 401 to the adapter's unauthenticated loopback POST /dsh-memory/rpc/settings-get while the same call with a session cookie answers 200, so status.primeMemory reports {installed:false, routeSkipped:'live-unavailable'} identically on rc.2 and rc.3 — a plane-auth property, not an rc.3 regression and not a 0.34.0 regression. latestVerified stays 0.32.2 (the last lab-verified value); the desktop result is recorded as user-plane observed. The robustness gap (run() returns on live-unavailable instead of falling through to the settings-forms write) is written up in docs/plans/2026-12-17-prime-memory-034-adapter.md"
   },
   "visionRouter": {
     "package": "dsh-vision-router",
@@ -228,8 +228,40 @@
     "evidence": "D:/dsh-artifacts/rc3-0-lab/evidence/probe-rc3-lab.json (+ two screenshots), probe-rc3-rpc.json, probe-rpc-rc2.json, and host stdout/err files",
     "notRun": [
       "manual /compact end-to-end (needs a session with compactable history on the virtual upstream)",
-      "Plan Review card group picker end-to-end (needs a plan-review question in the lab)"
-    ]
+      "Plan Review card group picker end-to-end (needs a plan-review question in the lab)",
+      "prime-memory 0.34.0 adoption matrix in the lab: blocked by the plane's loopback auth (401 without cookie), not by the plugin pair"
+    ],
+    "pluginStatusFromRpc": {
+      "toolsRpcStatusKeys": [
+        "held",
+        "allowedCalls",
+        "skippedReadOnly",
+        "primeMemory",
+        "visionRouter",
+        "timelineReport",
+        "compaction",
+        "reviewTimeout",
+        "subagentDiscoveryHint"
+      ],
+      "primeMemory": "{installed:false, routeSkipped:'live-unavailable', replays:0}",
+      "explanation": "the lab host answers 401 'unauthorized' for an unauthenticated loopback POST to /dsh-memory/rpc/settings-get (the same call with the session cookie answers 200), so the adapter's loopback read cannot succeed in this plane"
+    },
+    "authAttributionTest": {
+      "checkedAt": "2026-12-17T06:30:45.726Z",
+      "method": "installed dsh-prime-memory 0.34.0 into the rc2 plane (D:/dsh-artifacts/rc3-lab, port 3123) and ran the identical probe",
+      "rc2Plane": {
+        "memoryNoCookieStatus": 401,
+        "memoryWithCookieStatus": 200,
+        "primeMemoryStatus": "{installed:false, routeSkipped:'live-unavailable', replays:0}"
+      },
+      "rc3Plane": {
+        "memoryNoCookieStatus": 401,
+        "memoryWithCookieStatus": 200,
+        "primeMemoryStatus": "{installed:false, routeSkipped:'live-unavailable', replays:0}"
+      },
+      "conclusion": "identical on both planes, so the 401 is a property of these lab planes, not an rc.3 tightening; the adapter's loopback read simply cannot succeed in either plane, and the desktop (which does succeed) remains the working evidence for prime-memory 0.34.0",
+      "evidence": "D:/dsh-artifacts/rc3-lab/evidence/probe-rpc-rc2-auth.json vs D:/dsh-artifacts/rc3-0-lab/evidence/probe-rpc-rc3-status2.json"
+    }
   },
   "extra20261217": {
     "dshM": {
