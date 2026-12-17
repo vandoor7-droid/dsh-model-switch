@@ -88,7 +88,7 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', async () => {
   }
 })
 
-import { GroupSwitcher } from '../../src/client/GroupSwitcher.tsx'
+import { GroupSwitcher, mergeHostRefresh } from '../../src/client/GroupSwitcher.tsx'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -96,8 +96,33 @@ const t = (key: string, params?: Record<string, string>): string =>
   params?.group === undefined ? key : `${key}:${params.group}`
 const formatWindow = (tokens: number): string => `${Math.round(tokens / 1000)}k`
 
-function view(groups: readonly unknown[]) {
-  return { provider: 'codex', activeId: '', groups }
+function view(groups: readonly unknown[], effectiveWindow?: number) {
+  return {
+    provider: 'codex',
+    activeId: '',
+    groups,
+    ...(effectiveWindow === undefined ? {} : {
+      effective: {
+        nativeWindowTokens: effectiveWindow,
+        effectiveWindowTokens: effectiveWindow,
+        narrowed: false,
+        reservedCompletionTokens: 0,
+        thresholdRatio: 0.8,
+        headroomTokens: 0,
+        headroomSource: 'official',
+        autoApplied: false,
+        thresholdTokens: Math.floor(effectiveWindow * 0.8),
+        thresholdPercent: 80,
+        reachesRatio: true,
+      },
+    }),
+  }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(done => { resolve = done })
+  return { promise, resolve }
 }
 
 interface Selection {
@@ -458,5 +483,108 @@ describe('GroupSwitcher', () => {
     // rebuild the local view, or the control keeps advertising a dead group.
     await act(async () => { for (const listener of settingsListeners) listener() })
     expect(document.body.textContent).not.toContain('Free')
+  })
+})
+
+describe('context readout refresh stability', () => {
+  const priced = (window: number): unknown => view([
+    { id: '', label: 'Default', active: true, blocked: 'already-active' },
+    { id: 'deep', label: 'Deep', active: false },
+  ], window)
+
+  it('keeps the readout when a refresh fails', async () => {
+    const pending = deferred<unknown>()
+    const load = vi.fn()
+      .mockResolvedValueOnce(priced(128_000))
+      .mockImplementationOnce(() => pending.promise)
+    const { buttons } = await mount(load)
+    expect(triggerOf(buttons()).textContent).toContain('128k')
+    await open(buttons)
+    await act(async () => { pending.resolve(undefined); await pending.promise })
+    expect(triggerOf(buttons()).textContent).toContain('128k')
+  })
+
+  it('ignores an older response that arrives after a newer priced one', async () => {
+    const older = deferred<unknown>()
+    const newer = deferred<unknown>()
+    const load = vi.fn()
+      .mockResolvedValueOnce(priced(128_000))
+      .mockImplementationOnce(() => older.promise)
+      .mockImplementationOnce(() => newer.promise)
+    const { buttons } = await mount(load)
+    await open(buttons)
+    await open(buttons)
+    expect(expanded(buttons())).toBe(false)
+    await open(buttons)
+    expect(load).toHaveBeenCalledTimes(3)
+    await act(async () => { newer.resolve(priced(256_000)); await newer.promise })
+    expect(triggerOf(buttons()).textContent).toContain('256k')
+    await act(async () => { older.resolve(priced(64_000)); await older.promise })
+    const text = triggerOf(buttons()).textContent ?? ''
+    expect(text).toContain('256k')
+    expect(text).not.toContain('64k')
+  })
+
+  it('keeps the last price while an unpriced response is retried', async () => {
+    const unpriced = view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ])
+    const load = vi.fn()
+      .mockResolvedValueOnce(priced(128_000))
+      .mockResolvedValueOnce(unpriced)
+      .mockResolvedValueOnce(priced(256_000))
+    const { buttons } = await mount(load)
+    expect(triggerOf(buttons()).textContent).toContain('128k')
+    await open(buttons)
+    // The same-route response has no effective plan yet; the old price remains
+    // visible while the bounded retry is scheduled.
+    expect(triggerOf(buttons()).textContent).toContain('128k')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 550)) })
+    expect(load).toHaveBeenCalledTimes(3)
+    expect(triggerOf(buttons()).textContent).toContain('256k')
+  })
+
+  it('does not carry an old price onto a different route', async () => {
+    const load = vi.fn()
+      .mockResolvedValueOnce(priced(128_000))
+      .mockResolvedValueOnce(view([
+        { id: '', label: 'Default', active: true, blocked: 'already-active' },
+        { id: 'deep', label: 'Deep', active: false },
+      ]))
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    mounted.push({ container, root })
+    const element = (provider: string, model: string): ReactElement => (
+      <GroupSwitcher
+        sessionId={'s1' as never}
+        useProjection={(() => ({ next: { provider, model }, lastUsed: { provider, model } })) as never}
+        load={load as never}
+        loadLocal={vi.fn(() => undefined) as never}
+        switchTo={vi.fn(async () => undefined) as never}
+        releaseStale={vi.fn()}
+        formatWindow={formatWindow}
+        t={t as never}
+      />
+    )
+    await act(async () => { root.render(element('codex', 'gpt-main')) })
+    expect((container.querySelector('button')?.textContent) ?? '').toContain('128k')
+    await act(async () => { root.render(element('ark', 'ark-code-latest')) })
+    expect(load).toHaveBeenCalledTimes(2)
+    expect((container.querySelector('button')?.textContent) ?? '').not.toContain('128k')
+  })
+
+  it('preserves the plan only when the route matches', () => {
+    const previous = priced(128_000)
+    const unpriced = view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ])
+    const kept = mergeHostRefresh(previous as never, unpriced as never, true) as { effective?: { effectiveWindowTokens?: number } }
+    expect(kept.effective?.effectiveWindowTokens).toBe(128_000)
+    const dropped = mergeHostRefresh(previous as never, unpriced as never, false) as { effective?: unknown }
+    expect(dropped.effective).toBeUndefined()
+    expect(mergeHostRefresh(previous as never, undefined, true)).toBe(previous)
   })
 })

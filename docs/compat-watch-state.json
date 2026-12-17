@@ -78,30 +78,30 @@
   "memory": {
     "package": "dsh-prime-memory",
     "distTagWatched": "latest",
-    "latestVerified": "0.32.2",
+    "latestVerified": "0.34.0",
     "verifiedWith": {
-      "dsh": "0.3.0-rc.1",
-      "dshTag": "desktop install (resources/app/dsh)"
+      "dsh": "0.3.0-rc.3",
+      "dshTag": "dsh-0.3.0-rc.3 lab + desktop rc.2 observation"
     },
-    "adapter": "src/prime-memory-compat.ts (0.4.57: scoped inject of modelSwitch + webServer, read-back verified push, live-rejected fallback)",
+    "adapter": "src/prime-memory-compat.ts (v0.22.1: auth-classified RPC probe, settings-form live fallback, serialized root-context replay, read-back verified)",
     "observedLatest": "0.34.0",
     "observedDshTags": {
       "note": "all dsh-* tags at 0.31.5 as of 2026-12-09; rc tag still 0.29.10-rc.1; effectiveCfg gained distillTemperature (pure insertion, override spreads before temperature so our pin is unmasked); projectDistillChain body byte-identical"
     },
-    "pendingVerification": "none for 0.31.5 with plugin 0.5.1 (rc.5 lab, 2026-12-09); desktop runs 0.31.0 + model-switch 0.5.1 (0.31.5 pending user upgrade)",
-    "verifiedAt": "2026-12-09",
-    "verifiedPlane": "rc.2 lab (virtual) + desktop (user-attested 2026-11-09); previous lab matrix stands for 0.26.24 on DSH 0.2.1-rc.5 with plugin 0.4.60",
+    "pendingVerification": "none for 0.34.0 on rc.3 lab with plugin 0.22.1; desktop other provider groups remain unmeasured (magpie group observed working on rc.2)",
+    "verifiedAt": "2026-12-17",
+    "verifiedPlane": "rc.3 isolated lab (virtual, zero real quota) with dsh-model-switch 0.22.1 + dsh-prime-memory 0.34.0; desktop rc.2 + 0.22.0 magpie group user-observed",
     "verifiedRuns": [
-      "rc.5 lab 2026-12-09 (3084/4719, plugin 0.5.1, prime-memory 0.31.5): adapter push landed (installed:true, route apigoto/deepseek-flash)",
-      "/dsh-memory/rpc/settings-get read the configured pair back",
-      "memory.log distillation-route line matched apigoto/deepseek-flash at 04:04:21",
-      "probe log holds zero distillation requests with a temperature field (default -1 sentinel keeps the body byte-identical)",
-      "all plugin rows active; no incompatible-with-dsh / did-not-activate; delegation routing hit the configured pair"
+      "2026-12-17 rc.3 lab probe-v0221.json pass:true (DSH_HOME=D:/dsh-artifacts/rc3-0-lab/home, port 3131, virtual route-probe 4719)",
+      "adapter RPC probe hit 401 without cookie; settings-form fallback wrote live route and read back distillProvider apigoto / distillModel deepseek-flash / distillChain [] / l1-l3 same pair",
+      "hot switch to ark/ark-code-latest via settings/mutate: status.primeMemory {installed:true, route:ark/ark-code-latest, replays:1}, readback updated, marker distillMaxInputChars=12345 preserved, recorder saw ark-code-latest",
+      "restore apigoto/deepseek-flash: replays:2, readback restored, no static llm: pin, profile patch stable; UI rapid-click probe missing=0 across 14 clicks"
     ],
     "desktopInstalled": "0.34.0",
     "note20261213": "npm latest moved 0.31.5 -> 0.32.2 (published 2026-12-13); the desktop plane already runs 0.32.2. Adapter surface diff pending in this round; the row still mounts and distills on the configured route.",
     "note20261216": "npm latest moved 0.32.2 -> 0.34.0 (published 2026-12-15T18:22:01Z; 0.33.0 on 2026-12-15T03:12Z sat between). Static adapter-surface audit of the published tarballs (0.32.2 -> 0.34.0): cordis.patch.yml byte-identical; among dist/*.js only dist/client.js changed (dist/settings.js, dist/index.js, dist/pipeline/runner.js, dist/config.js and the rest unchanged); package.json version, files gains bdd, scripts/devDependencies for the new BDD gates; engines.dsh still >=0.1.0-rc.2 <0.4.0-0 and runtime dependencies unchanged. 259 added files are all under bdd/ (generated shadow mirrors); no new runtime file. Runtime verification NOT run this round: desktop still runs 0.32.2 and the lab plane has no prime-memory installed. latestVerified stays 0.32.2; 0.34.0 recorded as observed/static-only.",
-    "note20261217": "prime-memory 0.34.0 works on the DESKTOP plane (DSH 0.3.0-rc.2 + dsh-model-switch 0.22.0): the profile patch's dsh-memory row carries live.distillProvider=magpie, live.distillModel=group/free-1m, all three distillLayerChains on the same pair with reasoningEffort max, distillChain empty and no static `llm:` pin (patch mtime 2026-12-17T06:17Z). Both isolated lab planes (rc.2 at 3123 and rc.3 at 3131) answer 401 to the adapter's unauthenticated loopback POST /dsh-memory/rpc/settings-get while the same call with a session cookie answers 200, so status.primeMemory reports {installed:false, routeSkipped:'live-unavailable'} identically on rc.2 and rc.3 — a plane-auth property, not an rc.3 regression and not a 0.34.0 regression. latestVerified stays 0.32.2 (the last lab-verified value); the desktop result is recorded as user-plane observed. The robustness gap (run() returns on live-unavailable instead of falling through to the settings-forms write) is written up in docs/plans/2026-12-17-prime-memory-034-adapter.md"
+    "note20261217": "prime-memory 0.34.0 works on the DESKTOP plane (DSH 0.3.0-rc.2 + dsh-model-switch 0.22.0): the profile patch's dsh-memory row carries live.distillProvider=magpie, live.distillModel=group/free-1m, all three distillLayerChains on the same pair with reasoningEffort max, distillChain empty and no static `llm:` pin (patch mtime 2026-12-17T06:17Z). Both isolated lab planes (rc.2 at 3123 and rc.3 at 3131) answer 401 to the adapter's unauthenticated loopback POST /dsh-memory/rpc/settings-get while the same call with a session cookie answers 200, so status.primeMemory reports {installed:false, routeSkipped:'live-unavailable'} identically on rc.2 and rc.3 — a plane-auth property, not an rc.3 regression and not a 0.34.0 regression. latestVerified stays 0.32.2 (the last lab-verified value); the desktop result is recorded as user-plane observed. The robustness gap (run() returns on live-unavailable instead of falling through to the settings-forms write) is written up in docs/plans/2026-12-17-prime-memory-034-adapter.md",
+    "note20261217b": "2026-12-17 v0.22.1 fix: the earlier robustness gap is closed. The adapter classifies 401/403 vs absent, falls back to the host settings form (volatile live section, hot update via loader/volatile-update), verifies both seams by read-back, and serializes/deferred replay outside nested HMR transactions. Full rc.3 lab adoption matrix passed with prime-memory 0.34.0 (probe-v0221.json pass:true), including hot switch to a second provider route and actual virtual recorder hit; latestVerified moved 0.32.2 -> 0.34.0."
   },
   "visionRouter": {
     "package": "dsh-vision-router",

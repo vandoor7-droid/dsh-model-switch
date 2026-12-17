@@ -100,6 +100,30 @@ function classNames(...parts: Array<string | false | undefined>): string {
 }
 
 /**
+ * Combine a host refresh with the view already on screen.
+ *
+ * A failed or superseded request returns undefined: the old answer must stay
+ * instead of falling back to the unpriced local view. For the same session and
+ * route, a defined answer that temporarily lacks `effective` keeps the last
+ * priced plan while the bounded retry runs; a different route never inherits it.
+ * @param previous - the host view already accepted for this route.
+ * @param next - the freshly returned host view, when one arrived.
+ * @param sameRoute - whether `previous` belongs to the same session/provider/model.
+ * @returns the view to store, or undefined when nothing should change.
+ */
+export function mergeHostRefresh(
+  previous: GroupSwitchView | undefined,
+  next: GroupSwitchView | undefined,
+  sameRoute: boolean,
+): GroupSwitchView | undefined {
+  if (next === undefined) return previous
+  if (sameRoute && next.effective === undefined && previous?.effective !== undefined) {
+    return { ...next, effective: previous.effective }
+  }
+  return next
+}
+
+/**
  * Render the switcher.
  *
  * The view is fetched once on mount and re-fetched whenever the menu opens: the
@@ -132,6 +156,52 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const aliveRef = useRef(true)
+  // Every refresh gets a generation; only the newest generation may write the
+  // host view. This is what keeps rapid open/close clicks from letting an old
+  // (possibly failed or unpriced) reply overwrite a newer priced one.
+  const refreshGenerationRef = useRef(0)
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const refreshAbortRef = useRef<AbortController | undefined>(undefined)
+  const hostRouteKeyRef = useRef('')
+
+  const cancelRefresh = useCallback((): void => {
+    refreshGenerationRef.current += 1
+    if (refreshTimerRef.current !== undefined) {
+      clearTimeout(refreshTimerRef.current)
+      refreshTimerRef.current = undefined
+    }
+    refreshAbortRef.current?.abort()
+    refreshAbortRef.current = undefined
+  }, [])
+
+  const refreshHost = useCallback((requestProvider: string): void => {
+    cancelRefresh()
+    const generation = refreshGenerationRef.current
+    const controller = new AbortController()
+    refreshAbortRef.current = controller
+    const routeKey = `${sessionId}\u0000${requestProvider}\u0000${effectiveModel}`
+    let attempt = 0
+    const fetchOnce = (): void => {
+      void load(sessionId, requestProvider, controller.signal, effectiveModel === '' ? undefined : effectiveModel).then(next => {
+        if (!aliveRef.current || generation !== refreshGenerationRef.current) return
+        if (next !== undefined) {
+          const sameRoute = hostRouteKeyRef.current === routeKey
+          hostRouteKeyRef.current = routeKey
+          setHostView(previous => mergeHostRefresh(previous, next, sameRoute))
+        }
+        // A just-opened dormant Session can briefly lack its live header/catalog.
+        // Retry of the latest generation only; a new click supersedes the timer.
+        if (next !== undefined && next.effective === undefined && effectiveModel !== '' && attempt < 2) {
+          const delay = attempt === 0 ? 400 : 1200
+          attempt += 1
+          refreshTimerRef.current = setTimeout(() => {
+            if (aliveRef.current && generation === refreshGenerationRef.current) fetchOnce()
+          }, delay)
+        }
+      }, () => undefined)
+    }
+    fetchOnce()
+  }, [cancelRefresh, load, sessionId, effectiveModel])
 
   useEffect(() => {
     if (subscribe === undefined) return
@@ -140,33 +210,21 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
 
   useEffect(() => {
     aliveRef.current = true
-    const controller = new AbortController()
+    return () => {
+      aliveRef.current = false
+      cancelRefresh()
+    }
+  }, [cancelRefresh])
+
+  useEffect(() => {
     // Assigned even when undefined: a group deleted in the card must stop being
     // listed by a local view built before the write.
     setLocalView(loadLocal(sessionId, provider))
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let attempt = 0
-    const fetchView = (): void => {
-      void load(sessionId, provider, controller.signal, effectiveModel === '' ? undefined : effectiveModel).then(next => {
-        if (!aliveRef.current) return
-        if (next !== undefined) setHostView(next)
-        // A just-opened dormant Session can briefly lack its live header/catalog.
-        // Retry without waiting for a click; stop as soon as the plan arrives.
-        if (next !== undefined && next.effective === undefined && effectiveModel !== '' && attempt < 2) {
-          timer = setTimeout(fetchView, attempt === 0 ? 400 : 1200)
-          attempt += 1
-        }
-      }, () => undefined)
-    }
-    fetchView()
-    return () => {
-      aliveRef.current = false
-      if (timer !== undefined) clearTimeout(timer)
-      controller.abort()
-    }
+    refreshHost(provider)
+    return cancelRefresh
     // The latest request settles the Host's own view of the session's route, so
     // its selection re-prices the menu too: the pick alone can outrun it.
-  }, [load, loadLocal, sessionId, provider, lastProvider, lastModel, nextModel, settingsRevision])
+  }, [cancelRefresh, refreshHost, loadLocal, sessionId, provider, lastProvider, lastModel, nextModel, settingsRevision])
 
   const view = mergeSwitchViews(hostView, localView)
 
@@ -243,7 +301,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     void switchTo(sessionId, view.provider, groupId, home).then(() => {
       if (!aliveRef.current) return
       setBusy(false)
-      void load(sessionId, view.provider, undefined, effectiveModel === '' ? undefined : effectiveModel).then(next => { if (aliveRef.current) setHostView(next) }, () => undefined)
+      refreshHost(view.provider)
     }, (reason: unknown) => {
       if (!aliveRef.current) return
       setBusy(false)
@@ -259,7 +317,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     setOpen(true)
     // Opening re-prices the list: the over-threshold block depends on the
     // context the Session carries right now, not on the mount-time answer.
-    void load(sessionId, view.provider, undefined, effectiveModel === '' ? undefined : effectiveModel).then(updated => { if (aliveRef.current) setHostView(updated) }, () => undefined)
+    refreshHost(view.provider)
   }
 
   /** Why one row cannot be chosen right now, when it cannot. */

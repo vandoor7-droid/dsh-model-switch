@@ -27,7 +27,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
 import { memoryRouteOf, type CapabilityRoute, type MemoryRoute } from './session-route.js'
-import { deploymentDefaultProviderOf, distillChainPatch, isPrimeMemoryRow, planDistillChain, type DistillChainEntry } from './prime-memory-route.js'
+import { deploymentDefaultProviderOf, isPrimeMemoryRow, memoryRouteLivePatch, type DistillChainEntry } from './prime-memory-route.js'
 
 /** Row name and dependencies, mirroring the sibling adapter row. */
 export const name = 'model-switch-prime-memory-compat'
@@ -42,7 +42,7 @@ const MEMORY_ENTRY_ID = 'dsh-memory'
  * `no-route` means the route itself is unset; `live-unavailable` means the
  * memory plugin's live seam was unreachable (slow boot, retries exhausted).
  */
-export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected'
+export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'live-unauthorized' | 'live-absent' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected'
 
 /** Live adapter state, surfaced next to the settings card. */
 export interface PrimeMemoryCompatStatus {
@@ -169,6 +169,23 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /**
+ * The live section inside a settings-form value.
+ *
+ * The host projects a row's volatile schema into a form-shaped object, so a
+ * descriptor's `value` wraps the live section as `{ live: {...} }`; the plugin's
+ * own RPC returns the bare section. Both shapes are accepted so the user-set
+ * guard and the post-write read-back do not go blind when the seam is the form.
+ * @param value - a bare live section or a whole form value.
+ * @returns the live section, when one is present.
+ */
+export function liveSectionOf(value: unknown): Record<string, unknown> | undefined {
+  const outer = asRecord(value)
+  if (outer === undefined) return undefined
+  const inner = asRecord(outer.live)
+  return inner ?? outer
+}
+
+/**
  * The distillation chain a settings section currently carries.
  *
  * Accepts the chain form and the legacy provider/model pair, so a user who set
@@ -177,10 +194,12 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
  * @returns The chain entries; empty when nothing is set.
  */
 export function chainOf(section: unknown): readonly DistillChainEntry[] {
-  const live = asRecord(section)
+  const live = liveSectionOf(section)
   if (live === undefined) return []
   const chain = live.distillChain
-  if (Array.isArray(chain)) {
+  // An empty chain is the default placeholder carried alongside the legacy pair;
+  // only a non-empty chain overrides the legacy provider/model fields.
+  if (Array.isArray(chain) && chain.length > 0) {
     const entries: DistillChainEntry[] = []
     for (const item of chain) {
       const entry = asRecord(item)
@@ -255,12 +274,6 @@ interface WebServerLike {
 /** The endpoint the memory plugin registers for its own runtime settings writes. */
 const MEMORY_RPC_PATH = '/dsh-memory/rpc/settings-set'
 
-/** One layer-chain entry of the push payload; the effort rides only when set. */
-function layerEntryOf(route: { provider: string; model: string; reasoningEffort?: string }): { provider: string; model: string; reasoningEffort?: string } {
-  const effort = route.reasoningEffort ?? ''
-  return effort === '' ? { provider: route.provider, model: route.model } : { provider: route.provider, model: route.model, reasoningEffort: effort }
-}
-
 /**
  * Whether the memory row's live section already carries exactly our route.
  *
@@ -308,16 +321,15 @@ export function memoryLiveMatchesRoute(value: unknown, provider: string, model: 
  * Hand the route to the memory plugin through the RPC it registers for its own
  * settings page.
  *
- * Writing the config document (what `settings.update` does) only changes what the
- * next start reads; the plugin resolves its route from the runtime settings object
- * it built at `apply`. This endpoint is the documented runtime write path — the
- * same one its own "distillation parameters" panel posts to — so it takes effect
- * without a restart, which is exactly what a provider switch needs.
+ * This endpoint is the plugin's own documented runtime write path. A host may
+ * reject cookie-less loopback calls (401/403), so the outcome distinguishes an
+ * authentication refusal from an absent endpoint; the caller then falls back to
+ * the host settings form instead of treating both as "plugin not installed".
  */
 export async function pushMemoryRoute(
   ctx: Context,
   route: { provider: string; model: string; reasoningEffort?: string },
-): Promise<'pushed' | 'absent' | 'rejected'> {
+): Promise<'pushed' | 'absent' | 'unauthorized' | 'rejected'> {
   const server = ctx.get('webServer', false) as WebServerLike | undefined
   const port = server?.port ?? server?.address?.port
   if (typeof port !== 'number' || port <= 0) return 'absent'
@@ -325,30 +337,10 @@ export async function pushMemoryRoute(
     const response = await fetch(`http://127.0.0.1:${port}${MEMORY_RPC_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        // `effectiveCfg` (runner.js:47) decides in this order: a static
-        // `cfg.llm.provider+model` pair ("pinned") disables every chain form,
-        // a non-empty `distillChain` takes over, and only while neither is set
-        // does `distillProvider`/`distillModel` supply the route. Sending both a
-        // chain and a pin therefore cancelled itself: the pin disabled the chain
-        // and this payload used to clear the pair that would have survived.
-        // So: no chain here, and the legacy pair carries the route.
-        distillChain: [],
-        // Layer chains survive a pinned-free profile too (`lc && !pinned`), and
-        // they are what the layered pipelines read first, so they stay. The
-        // reasoning effort rides every layer entry and the global field; the
-        // plugin resolves each call as `entry.reasoningEffort || globalEffort`.
-        distillLayerChains: {
-          l1: [layerEntryOf(route)],
-          l2: [layerEntryOf(route)],
-          l3: [layerEntryOf(route)],
-        },
-        distillProvider: route.provider,
-        distillModel: route.model,
-        reasoningEffort: route.reasoningEffort ?? '',
-      }),
+      body: JSON.stringify(memoryRouteLivePatch(route)),
     })
-    if (response.status === 404 || response.status === 405 || response.status === 403) return 'absent'
+    if (response.status === 401 || response.status === 403) return 'unauthorized'
+    if (response.status === 404 || response.status === 405) return 'absent'
     return response.ok ? 'pushed' : 'rejected'
   } catch {
     return 'absent'
@@ -358,32 +350,45 @@ export async function pushMemoryRoute(
 /** The endpoint the memory plugin registers for its own runtime settings reads. */
 const MEMORY_RPC_GET_PATH = '/dsh-memory/rpc/settings-get'
 
+/** Why one read of the memory plugin's live settings failed. */
+export type MemoryLiveFailure = 'unauthorized' | 'absent' | 'unreachable'
+
+/** The result of probing the memory plugin's runtime settings RPC. */
+export type MemoryLiveProbe =
+  | { readonly ok: true; readonly settings: unknown }
+  | { readonly ok: false; readonly failure: MemoryLiveFailure }
+
 /**
  * Read the memory plugin's live settings through the RPC its panel posts to.
  *
- * The `settings` forms descriptors are an internal detail of the plugin: on
- * `dsh-prime-memory@0.26.16` this row could not observe them, which skipped every
- * push and left the plugin on its own deployment default. Its RPC is the surface
- * its own panel uses, so reading there keeps the adapter working across plugin
- * releases — and it is what makes the push idempotent across document reloads.
+ * The probe separates auth refusal from absence/unavailability so the caller can
+ * keep a precise status and try the host settings form. A 200 with no settings
+ * payload is not a successful read.
  * @param ctx - this row's context; the host web server supplies the port.
- * @returns The live settings object, or undefined when the seam is unreachable.
+ * @returns The live settings, or the classified failure.
  */
-export async function readMemoryLive(ctx: Context): Promise<unknown> {
+export async function readMemoryLive(ctx: Context): Promise<MemoryLiveProbe> {
   const server = ctx.get('webServer', false) as WebServerLike | undefined
   const port = server?.port ?? server?.address?.port
-  if (typeof port !== 'number' || port <= 0) return undefined
+  if (typeof port !== 'number' || port <= 0) return { ok: false, failure: 'absent' }
   try {
     const response = await fetch(`http://127.0.0.1:${port}${MEMORY_RPC_GET_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ method: 'settings-get' }),
     })
-    if (!response.ok) return undefined
-    const body = await response.json() as { value?: { settings?: unknown } } | undefined
-    return body?.value?.settings
+    if (response.status === 401 || response.status === 403) return { ok: false, failure: 'unauthorized' }
+    if (response.status === 404 || response.status === 405) return { ok: false, failure: 'absent' }
+    if (!response.ok) return { ok: false, failure: 'unreachable' }
+    const body = await response.json() as { ok?: unknown; value?: { settings?: unknown }; error?: { code?: unknown } } | undefined
+    if (body?.ok === false) {
+      const code = typeof body.error?.code === 'string' ? body.error.code : ''
+      return { ok: false, failure: code === 'forbidden' || code === 'unauthorized' ? 'unauthorized' : 'unreachable' }
+    }
+    if (body?.value?.settings === undefined) return { ok: false, failure: 'unreachable' }
+    return { ok: true, settings: body.value.settings }
   } catch {
-    return undefined
+    return { ok: false, failure: 'unreachable' }
   }
 }
 
@@ -424,8 +429,18 @@ export function installPrimeMemoryCompat(
   /** The route this adapter wrote last, so it may replace its own value only. */
   let adoptedRoute: string | undefined
   let pending: Promise<void> | undefined
+  let running: Promise<void> | undefined
+  let rerunRequested = false
+  let disposed = false
   let attempt = 0
-  const timers: ReturnType<typeof setTimeout>[] = []
+  // The pump is created in the install context, outside any HMR transaction.
+  // Timers created from event handlers inherit the host's AsyncLocalStorage
+  // transaction marker, so even a delayed `forms.update` from there would still
+  // be rejected as nested. Replays and retries therefore only raise flags and
+  // let this root-context interval do the work.
+  let replayRequested = false
+  let retryAt = 0
+  let pump: ReturnType<typeof setInterval> | undefined
 
   const primeMemoryEntry = (): Entry | undefined => {
     for (const entry of loader?.entries?.() ?? []) if (isPrimeMemoryRow(entry)) return entry
@@ -446,14 +461,12 @@ export function installPrimeMemoryCompat(
     // The budget covers slow boots: a heavy composition (plugins with network
     // probes, worker startup) can register the memory plugin's RPC minutes
     // after this row activates. Each attempt is one cheap failed request on an
-    // unref'd timer, and the compare-before-write invariant keeps retries from
-    // amplifying writes.
+    // unref'd pump tick, and the compare-before-write invariant keeps retries
+    // from amplifying writes.
     if (attempt >= 16) return
     const delay = Math.min(10_000, 200 * 2 ** attempt)
     attempt += 1
-    const timer = setTimeout(() => { void run() }, delay)
-    timer.unref?.()
-    timers.push(timer)
+    retryAt = Date.now() + delay
   }
 
   /**
@@ -508,15 +521,44 @@ export function installPrimeMemoryCompat(
   }
 
   /**
-   *
-   * The plugin builds that section inside its own `apply` (`settings.register`), so
-   * a write issued before that point lands in a section nobody reads — the reason
-   * an unverified "write once at mount" pass left it on the deployment default.
-   * Writing only once the section is visible, and verifying by reading the chain
-   * back, is what makes this measurable instead of hopeful.
+   * Accept one confirmed route write and drop any leftover static pin.
+   * @param forms - the settings service, when present (it knows the profile document path).
+   * @param wanted - the confirmed `provider/model`.
    */
-  const run = async (): Promise<void> => {
-    if (pending !== undefined) return pending
+  const markInstalled = async (forms: SettingsForms | undefined, wanted: string): Promise<void> => {
+    adoptedRoute = wanted
+    attempt = 0
+    primeMemoryCompatStatus.installed = true
+    primeMemoryCompatStatus.route = wanted
+    delete primeMemoryCompatStatus.routeSkipped
+    await clearStalePin(forms)
+  }
+
+  /**
+   * Whether a section names a route the user set, rather than one this adapter
+   * wrote earlier. A chain this adapter adopted in an earlier pass looks identical
+   * after a reload, so the comparison includes our adopted route.
+   * @param section - a bare live section or the form value carrying it.
+   * @param wanted - the route this pass wants to install.
+   * @returns true when the section belongs to the user and must be left alone.
+   */
+  const userSetIn = (section: unknown, wanted: string): boolean => {
+    const declared = chainOf(section)
+    const declaredRoute = declared.length > 0 ? `${text(declared[0]?.provider)}/${text(declared[0]?.model)}` : ''
+    return declaredRoute !== '' && declaredRoute !== wanted && declaredRoute !== adoptedRoute
+  }
+
+  /**
+   * One reconciliation pass.
+   *
+   * Primary seam: the memory plugin's own runtime RPC (`settings-get` / `settings-set`).
+   * A cookie-less loopback call may be refused with 401/403 on authenticated hosts;
+   * that is not proof the plugin is absent. When the RPC cannot read or write, the
+   * host settings form is the second live seam: `live` is a volatile section, so
+   * `forms.update` commits into the running reference (loader/volatile-update)
+   * without a restart. Only when both live seams fail do we fall back to a static pin.
+   */
+  const reconcile = async (): Promise<void> => {
     if (!memoryRowPresent()) {
       primeMemoryCompatStatus.routeSkipped = 'no-row'
       return
@@ -531,92 +573,97 @@ export function installPrimeMemoryCompat(
     }
     const wanted = `${provider}/${model}`
     const forms = formsOf(ctx)
-    // Read the live section first, through the plugin's own RPC. The previous order
-    // gated every push behind the `settings` forms descriptors, so a plugin release
-    // that no longer exposes them (0.26.16) silently skipped the push entirely —
-    // the plugin then kept its deployment default while our card showed a route.
-    // Reading there also keeps the push idempotent: an unchanged route must not
-    // rewrite the document, because every document change reloads the composition
-    // and re-enters this adapter (an observed ~6 s recompose loop).
-    const live = await readMemoryLive(ctx)
-    if (live === undefined) {
-      primeMemoryCompatStatus.routeSkipped = 'live-unavailable'
-      scheduleRetry()
-      return
-    }
-    if (memoryLiveMatchesRoute(live, provider, model, effort)) {
-      adoptedRoute = wanted
-      primeMemoryCompatStatus.installed = true
-      primeMemoryCompatStatus.route = wanted
-      delete primeMemoryCompatStatus.routeSkipped
-      await clearStalePin(forms)
-      return
-    }
-    // A chain the user set themselves stays; a chain this adapter wrote on an
-    // earlier pass does not. After a reload the two look identical, so the only
-    // safe comparison is against the route adopted in this session: matching the
-    // declared pair is what lets a settings change push the new pair instead of
-    // being read as hand-written intent.
-    const declared = chainOf(live)
-    const declaredRoute = declared.length > 0 ? `${text(declared[0]?.provider)}/${text(declared[0]?.model)}` : ''
-    if (declaredRoute !== '' && declaredRoute !== wanted && declaredRoute !== adoptedRoute) {
-      primeMemoryCompatStatus.routeSkipped = 'user-set'
-      primeMemoryCompatStatus.route = undefined
-      return
-    }
-    // The plugin resolves its route from the runtime settings object it built at
-    // `apply`, so a document write alone stays invisible until the next start.
-    // Its own settings RPC is the runtime write path — the one its panel posts to —
-    // and it is the only seam that makes a provider switch take effect immediately.
-    const pushed = await pushMemoryRoute(ctx, { provider, model, ...(effort === '' ? {} : { reasoningEffort: effort }) })
-    if (pushed === 'pushed') {
-      // A 200 is not proof of a write: a route guarded by the host session answers
-      // 200 while silently dropping the payload, so the read-back is the only
-      // acceptance signal this adapter is allowed to trust.
-      const after = await readMemoryLive(ctx)
-      if (after !== undefined && memoryLiveMatchesRoute(after, provider, model, effort)) {
-        adoptedRoute = wanted
-        attempt = 0
-        primeMemoryCompatStatus.installed = true
-        primeMemoryCompatStatus.route = wanted
-        delete primeMemoryCompatStatus.routeSkipped
-        await clearStalePin(forms)
+    const nextRoute = { provider, model, ...(effort === '' ? {} : { reasoningEffort: effort }) }
+    // Why the RPC probe/push did not confirm a write; kept so a failed form
+    // fallback reports the most concrete reason instead of a generic error.
+    let failure: PrimeMemoryRouteSkip | undefined
+    const probe = await readMemoryLive(ctx)
+    if (probe.ok) {
+      const live = probe.settings
+      if (memoryLiveMatchesRoute(live, provider, model, effort)) {
+        await markInstalled(forms, wanted)
         return
       }
-      primeMemoryCompatStatus.routeSkipped = 'live-rejected'
+      // A chain the user set themselves stays; a chain this adapter wrote on an
+      // earlier pass does not.
+      if (userSetIn(live, wanted)) {
+        primeMemoryCompatStatus.routeSkipped = 'user-set'
+        primeMemoryCompatStatus.route = undefined
+        return
+      }
+      const pushed = await pushMemoryRoute(ctx, nextRoute)
+      if (pushed === 'pushed') {
+        // A 200 is not proof of a write: read back through the same seam.
+        const after = await readMemoryLive(ctx)
+        if (after.ok && memoryLiveMatchesRoute(after.settings, provider, model, effort)) {
+          await markInstalled(forms, wanted)
+          return
+        }
+        failure = !after.ok && after.failure === 'unauthorized'
+          ? 'live-unauthorized'
+          : !after.ok && after.failure === 'absent' ? 'live-absent' : 'live-rejected'
+      } else if (pushed === 'unauthorized') {
+        failure = 'live-unauthorized'
+      } else if (pushed === 'absent') {
+        failure = 'live-absent'
+      } else {
+        failure = 'live-rejected'
+      }
+    } else {
+      failure = probe.failure === 'unauthorized'
+        ? 'live-unauthorized'
+        : probe.failure === 'absent' ? 'live-absent' : 'live-unavailable'
     }
-    // Below here the RPC was absent, refused, or answered without writing: fall
-    // back to the settings forms write, and from there to the static pin that
-    // survives a restart.
+    // Live RPC was unavailable/refused or did not persist. The host `settings`
+    // form is still a live seam: `live` is volatile, so update commits into the
+    // running plugin's reference and broadcasts loader/volatile-update.
     if (forms === undefined || forms.update === undefined || forms.describe === undefined) {
-      primeMemoryCompatStatus.routeSkipped = 'live-unavailable'
+      primeMemoryCompatStatus.routeSkipped = failure ?? 'live-unavailable'
       scheduleRetry()
       return
     }
     const section = sectionOf(forms)
-    if (section === undefined || asRecord(section.value) === undefined) {
+    const sectionLive = section === undefined ? undefined : liveSectionOf(section.value)
+    if (section === undefined || sectionLive === undefined) {
+      primeMemoryCompatStatus.routeSkipped = failure ?? 'live-unavailable'
       await pinAsFallback(forms, provider, model, wanted)
       return
     }
-    // The user-set guard above already ran against the live section, so this pass
-    // only has to merge our pair into whatever the document carries.
-    const chain = planDistillChain({ provider, model, ...(effort === '' ? {} : { reasoningEffort: effort }) }, chainOf(section.value))
-    pending = forms.update(MEMORY_ENTRY_ID, distillChainPatch(chain), section.revision)
+    // When the RPC never gave us a readable live section, the form value is the
+    // only live state we can see: enforce the user-intent guard and keep the
+    // write idempotent if it already carries our route.
+    if (!probe.ok) {
+      if (userSetIn(sectionLive, wanted)) {
+        primeMemoryCompatStatus.routeSkipped = 'user-set'
+        primeMemoryCompatStatus.route = undefined
+        return
+      }
+      if (memoryLiveMatchesRoute(section.value, provider, model, effort)) {
+        await markInstalled(forms, wanted)
+        return
+      }
+    }
+    pending = forms.update(MEMORY_ENTRY_ID, { live: memoryRouteLivePatch(nextRoute) }, section.revision)
       .then(async () => {
-        const applied = chainOf(sectionOf(forms)?.value)
-        const appliedRoute = applied.length > 0 ? `${text(applied[0]?.provider)}/${text(applied[0]?.model)}` : ''
-        if (appliedRoute !== wanted) {
-          await pinAsFallback(forms, provider, model, wanted)
+        const applied = sectionOf(forms)
+        if (applied !== undefined && memoryLiveMatchesRoute(applied.value, provider, model, effort)) {
+          ctx.logger.info(`model-switch: wrote the dsh-prime-memory distillation route to ${wanted} through the settings form (live RPC: ${failure ?? 'unused'})`)
+          await markInstalled(forms, wanted)
           return
         }
-        adoptedRoute = wanted
-        attempt = 0
-        primeMemoryCompatStatus.installed = true
-        primeMemoryCompatStatus.route = wanted
-        delete primeMemoryCompatStatus.routeSkipped
+        primeMemoryCompatStatus.routeSkipped = 'live-rejected'
+        await pinAsFallback(forms, provider, model, wanted)
       })
       .catch(async (cause: unknown) => {
-        primeMemoryCompatStatus.routeSkipped = 'live-rejected'
+        // A settings-triggered replay can begin inside the host's HMR/config
+        // transaction; writing the settings form from there is rejected with
+        // "HMR transactions cannot be nested". Treat it as transient: retry on
+        // the normal backoff instead of surfacing a false rejection or pinning.
+        if (cause instanceof Error && /HMR transactions cannot be nested/.test(cause.message)) {
+          scheduleRetry()
+          return
+        }
+        primeMemoryCompatStatus.routeSkipped = failure ?? 'live-rejected'
         ctx.logger.warn(`model-switch: could not write the dsh-prime-memory distillation route (${String(cause)})`)
         await pinAsFallback(forms, provider, model, wanted)
       })
@@ -624,11 +671,36 @@ export function installPrimeMemoryCompat(
     return pending
   }
 
+  /**
+   * Serialize reconciliation: boot emits several loader events in quick
+   * succession, and two overlapping form writes race on the same revision.
+   * A request that arrives while one pass is running sets a single rerun flag,
+   * so the final settings snapshot is applied after the current pass settles.
+   */
+  const run = (): Promise<void> => {
+    if (disposed) return Promise.resolve()
+    if (running !== undefined) { rerunRequested = true; return running }
+    const current = reconcile().finally(() => {
+      if (running !== current) return
+      running = undefined
+      if (!disposed && rerunRequested) { rerunRequested = false; void run() }
+    })
+    running = current
+    return current
+  }
+
   const replay = (): boolean => {
     primeMemoryCompatStatus.replays += 1
-    void run()
+    replayRequested = true
     return true
   }
+
+  pump = setInterval(() => {
+    if (disposed) return
+    if (replayRequested) { replayRequested = false; retryAt = 0; void run(); return }
+    if (retryAt !== 0 && Date.now() >= retryAt) { retryAt = 0; void run() }
+  }, 20)
+  pump.unref?.()
 
   void run()
 
@@ -654,11 +726,12 @@ export function installPrimeMemoryCompat(
   const lateSweep = setTimeout(() => { void run() }, 1_500)
   return {
     dispose: () => {
+      disposed = true
       offPatch()
       offInit()
       offService()
       clearTimeout(lateSweep)
-      for (const timer of timers) clearTimeout(timer)
+      if (pump !== undefined) clearInterval(pump)
     },
     replay,
   }

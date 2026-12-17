@@ -36,7 +36,7 @@ export declare const inject: string[];
  * `no-route` means the route itself is unset; `live-unavailable` means the
  * memory plugin's live seam was unreachable (slow boot, retries exhausted).
  */
-export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected';
+export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'live-unauthorized' | 'live-absent' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected';
 /** Live adapter state, surfaced next to the settings card. */
 export interface PrimeMemoryCompatStatus {
     /** Whether at least one write reached the memory plugin's settings. */
@@ -77,6 +77,17 @@ export declare const primeMemoryCompatStatus: PrimeMemoryCompatStatus;
  */
 export declare function clearStaticPin(documentPath: string): Promise<'cleared' | 'absent' | 'missing'>;
 export declare function writeStaticPin(documentPath: string, provider: string, model: string): Promise<'written' | 'unchanged' | 'missing'>;
+/**
+ * The live section inside a settings-form value.
+ *
+ * The host projects a row's volatile schema into a form-shaped object, so a
+ * descriptor's `value` wraps the live section as `{ live: {...} }`; the plugin's
+ * own RPC returns the bare section. Both shapes are accepted so the user-set
+ * guard and the post-write read-back do not go blind when the seam is the form.
+ * @param value - a bare live section or a whole form value.
+ * @returns the live section, when one is present.
+ */
+export declare function liveSectionOf(value: unknown): Record<string, unknown> | undefined;
 /**
  * The distillation chain a settings section currently carries.
  *
@@ -134,29 +145,36 @@ export declare function memoryLiveMatchesRoute(value: unknown, provider: string,
  * Hand the route to the memory plugin through the RPC it registers for its own
  * settings page.
  *
- * Writing the config document (what `settings.update` does) only changes what the
- * next start reads; the plugin resolves its route from the runtime settings object
- * it built at `apply`. This endpoint is the documented runtime write path — the
- * same one its own "distillation parameters" panel posts to — so it takes effect
- * without a restart, which is exactly what a provider switch needs.
+ * This endpoint is the plugin's own documented runtime write path. A host may
+ * reject cookie-less loopback calls (401/403), so the outcome distinguishes an
+ * authentication refusal from an absent endpoint; the caller then falls back to
+ * the host settings form instead of treating both as "plugin not installed".
  */
 export declare function pushMemoryRoute(ctx: Context, route: {
     provider: string;
     model: string;
     reasoningEffort?: string;
-}): Promise<'pushed' | 'absent' | 'rejected'>;
+}): Promise<'pushed' | 'absent' | 'unauthorized' | 'rejected'>;
+/** Why one read of the memory plugin's live settings failed. */
+export type MemoryLiveFailure = 'unauthorized' | 'absent' | 'unreachable';
+/** The result of probing the memory plugin's runtime settings RPC. */
+export type MemoryLiveProbe = {
+    readonly ok: true;
+    readonly settings: unknown;
+} | {
+    readonly ok: false;
+    readonly failure: MemoryLiveFailure;
+};
 /**
  * Read the memory plugin's live settings through the RPC its panel posts to.
  *
- * The `settings` forms descriptors are an internal detail of the plugin: on
- * `dsh-prime-memory@0.26.16` this row could not observe them, which skipped every
- * push and left the plugin on its own deployment default. Its RPC is the surface
- * its own panel uses, so reading there keeps the adapter working across plugin
- * releases — and it is what makes the push idempotent across document reloads.
+ * The probe separates auth refusal from absence/unavailability so the caller can
+ * keep a precise status and try the host settings form. A 200 with no settings
+ * payload is not a successful read.
  * @param ctx - this row's context; the host web server supplies the port.
- * @returns The live settings object, or undefined when the seam is unreachable.
+ * @returns The live settings, or the classified failure.
  */
-export declare function readMemoryLive(ctx: Context): Promise<unknown>;
+export declare function readMemoryLive(ctx: Context): Promise<MemoryLiveProbe>;
 /**
  * Install the adapter for the whole profile.
  *

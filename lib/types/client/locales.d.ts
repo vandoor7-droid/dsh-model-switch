@@ -43,12 +43,14 @@ export declare const zh: {
     readonly titleRouteHelp: "命名请求固定使用这里的 Provider/模型（不带推理强度）；关闭时跟随会话模型。保存后立即对下一次命名生效，不会中断正在进行的命名，会话日志记录的也是实际使用的模型。";
     readonly memory: "记忆蒸馏模型";
     readonly memoryFollow: "跟随记忆插件默认";
-    readonly memoryHelp: "为 dsh-prime-memory 的记忆蒸馏指定路由；两个字段都留空时跟随该插件自己的默认模型。保存后立即生效（写入该插件自己的 live 设置，运行中的实例会读到）；只有反复重试仍写不进去时才回落到静态路由（下次启动生效）。";
-    readonly memoryRouteHelp: "按部署默认供应商的配置组解析；该供应商没有组时使用这里填写的平面默认。优先写该行的 live 设置（立即生效），不可用时写静态路由（llm.provider/llm.model），启动时生效。注意：它按**部署默认供应商**的组解析，不是会话的 provider——切组只改会话级能力，记忆蒸馏不随会话 pin 变化。";
+    readonly memoryHelp: "为 dsh-prime-memory 的记忆蒸馏指定路由；两个字段都留空时跟随该插件自己的默认模型。保存后立即生效：先写该插件自己的 live 接口，被宿主回环鉴权拒绝或不可用时改走宿主公开的 live 设置表单（宿主对 volatile 字段热更新，同样无需重启）；两层都写不进去时才回落到静态路由（下次启动生效）。";
+    readonly memoryRouteHelp: "按部署默认供应商的配置组解析；该供应商没有组时使用这里填写的平面默认。优先走插件运行时接口，不可用时写宿主 live 设置表单（立即生效），两者都不可用才写静态路由（llm.provider/llm.model，启动时生效）。注意：它按**部署默认供应商**的组解析，不是会话的 provider——切组只改会话级能力，记忆蒸馏不随会话 pin 变化。";
     readonly memoryEffort: "思考强度";
     readonly effortAuto: "自动（跟随模型）";
     readonly memoryLinked: "已接管蒸馏路由：{route}。";
     readonly memoryLinkedUnavailable: "记忆插件 live 接口尚未就绪（慢启动；重试预算已加长，改动任意设置可立即触发推送）。";
+    readonly memoryLinkedUnauthorized: "记忆插件回环接口拒绝访问（401/403），且宿主 live 设置表单也不可用；蒸馏路由尚未写入，详见宿主日志。";
+    readonly memoryLinkedAbsent: "未找到记忆插件的设置接口（可能尚未加载完成或版本不匹配）；蒸馏路由尚未写入。";
     readonly memoryLinkedRejected: "蒸馏路由写入被拒绝，详见宿主日志。";
     readonly memoryLinkedUserSet: "检测到记忆插件内自行配置的蒸馏路由，本插件让位。";
     readonly memoryLinkedMissing: "未检测到 dsh-prime-memory 插件。";

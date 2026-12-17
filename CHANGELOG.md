@@ -1,3 +1,12 @@
+## v0.22.1
+
+- **prime-memory 0.34.0 在要求回环鉴权的宿主上也能写入蒸馏路由**：`readMemoryLive` / `pushMemoryRoute` 现在区分 `unauthorized`（401/403）、`absent`（404/405/无端口）与不可达，不再把鉴权拒绝当成端点不存在。插件自身 live RPC 被拒或不可用时，适配器改走宿主公开的 `settings` 表单写入 `live`（volatile 节，宿主热更新运行中引用并广播 `loader/volatile-update`，无需重启）；两条写入路径共用 `memoryRouteLivePatch` 的同一份字段形状，写后都读回 `memoryLiveMatchesRoute` 验收，只有两层都失败才按重试预算回落静态 pin。
+- **保留用户意图与其他 live 开关**：修复 `chainOf` 在 `distillChain: []` 默认占位时忽略旧 `distillProvider/Model` 用户自设路由的问题；fallback 路径也先拆 `{ live }` 外壳并做同一套用户自设保护。`forms.update` 深合并只提交路由字段，实测 `distillMaxInputChars` 等无关 live 键在切换前后保持不变。
+- **消除并发重放与 HMR 嵌套事务**：适配器改为单飞串行协调（`running` + 一次 rerun 标记），并把重放/退避标记交给安装时创建的 root-context pump，避免在宿主配置事务的 AsyncLocalStorage 上下文里调用 `forms.update` 触发 `HMR transactions cannot be nested`；偶发嵌套错误按普通退避重试，不再误标 `live-rejected` 或提前写静态 pin。设置卡状态新增 `live-unauthorized` / `live-absent` 文案（中英）。
+- **组选择器重复点击不再让上下文数字消失**：`GroupSwitcher` 的挂载、打开菜单、切组后刷新统一走带 generation 与 `AbortController` 的 `refreshHost`，过期回包按序号丢弃；失败/取消时的 `undefined` 不再清空已有 host 视图；同一 `sessionId+provider+model` 的暂缺 `effective` 回包保留上一次有效定价并在 400ms/1200ms 有界重试，路由变化时不沿用旧读数。
+- 测试：新增/更新 prime-memory 探测分类、forms 兜底载荷与读回、旧式用户路由、读回不匹配、表单异常、HMR 重试、延迟 replay 单飞；组选择器新增失败刷新、乱序回包、暂缺 `effective` 重试与跨路由不继承等组件测试。`pnpm run check` 全绿——**99 文件 / 1240 测试** + pack 闸门。
+- 无头 lab 验收（rc.3 lab、`dsh-model-switch@0.22.1` + `dsh-prime-memory@0.34.0`、全虚拟端点/假 key、零真实额度）：`D:/dsh-artifacts/rc3-0-lab/evidence/probe-v0221.json` `pass:true`——初次启动经 401 回环后由 forms 写入 `apigoto/deepseek-flash`，`status.primeMemory.installed=true` 且 settings-get 读回三层链/空 distillChain/原 `distillMaxInputChars=12345`；热切到 `ark/ark-code-latest` 后 route/readback 更新、`replays=1`、虚拟记录器命中该模型，再切回后 `replays=2`、无静态 `llm:` pin、patch 稳定；14 次真实鼠标快速点击组选择器期间读数缺失采样为 0（初始与最终均为「默认（供应商默认组） 1M」），截图 `probe-v0221-ui.png`。
+
 ## v0.22.0
 
 - **Plan Review 卡可选执行配置组**：卡片在原有执行模型 Picker 旁新增配置组下拉，复用 `groups`/`switch-group` 同一套 Host 实况与本地回退；默认行是供应商默认组；`over-threshold`/`unavailable` 行禁用并显示原因；选择主模型已固定的全局组时同步模型草稿。确认执行/设为目标与其它退出路径都先提交模型草稿、再提交组草稿，组切换失败时保留计划待审并显示错误。

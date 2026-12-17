@@ -113,6 +113,37 @@ export function distillChainPatch(chain: readonly DistillChainEntry[]): { readon
   return { live: { distillChain: chain } }
 }
 
+/**
+ * The live-section fields that carry one distillation route.
+ *
+ * Both write seams send the same shape: the plugin RPC accepts these fields as
+ * its sanitized patch, and the host settings form accepts them under `live`.
+ * Keeping one builder prevents the runtime route and the settings fallback from
+ * drifting apart. The legacy provider/model pair carries the primary route (so
+ * `effectiveCfg` never sees a chain that its static-pin rule would ignore), and
+ * every layer gets the same one-entry chain so layered pipelines resolve the
+ * same model without a restart.
+ * @param route - the distillation route to encode.
+ * @returns the live-section patch.
+ */
+export function memoryRouteLivePatch(route: { readonly provider: string; readonly model: string; readonly reasoningEffort?: string }): {
+  readonly distillChain: readonly []
+  readonly distillLayerChains: { readonly l1: readonly DistillChainEntry[]; readonly l2: readonly DistillChainEntry[]; readonly l3: readonly DistillChainEntry[] }
+  readonly distillProvider: string
+  readonly distillModel: string
+  readonly reasoningEffort: string
+} {
+  const effort = route.reasoningEffort ?? ''
+  const entry: DistillChainEntry = effort === '' ? { provider: route.provider, model: route.model } : { provider: route.provider, model: route.model, reasoningEffort: effort }
+  return {
+    distillChain: [],
+    distillLayerChains: { l1: [entry], l2: [entry], l3: [entry] },
+    distillProvider: route.provider,
+    distillModel: route.model,
+    reasoningEffort: effort,
+  }
+}
+
 /** The subset of a loader entry the deployment-default reader reads. */
 export interface DefaultModelRowLike {
   readonly options?: { readonly id?: unknown; readonly config?: unknown }

@@ -769,6 +769,8 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const memoryAdapterStatus = (): string => {
     if (memoryStatusRow === undefined) return ''
     if (memoryStatusRow.installed && memoryStatusRow.route !== undefined) return props.t('memoryLinked').replace('{route}', memoryStatusRow.route)
+    if (memoryStatusRow.routeSkipped === 'live-unauthorized') return props.t('memoryLinkedUnauthorized')
+    if (memoryStatusRow.routeSkipped === 'live-absent') return props.t('memoryLinkedAbsent')
     if (memoryStatusRow.routeSkipped === 'live-unavailable') return props.t('memoryLinkedUnavailable')
     if (memoryStatusRow.routeSkipped === 'live-rejected' || memoryStatusRow.routeSkipped === 'no-seam' || memoryStatusRow.routeSkipped === 'no-service') return props.t('memoryLinkedRejected')
     if (memoryStatusRow.routeSkipped === 'user-set') return props.t('memoryLinkedUserSet')

@@ -61,6 +61,19 @@ export interface GroupSwitcherInjected {
 /** Full component props: runtime share, injected share and the locale seat. */
 export type GroupSwitcherProps = PropsRuntime<'conversation.input.right'> & InjectFace<GroupSwitcherInjected> & PropsLocale<'group-switch'>;
 /**
+ * Combine a host refresh with the view already on screen.
+ *
+ * A failed or superseded request returns undefined: the old answer must stay
+ * instead of falling back to the unpriced local view. For the same session and
+ * route, a defined answer that temporarily lacks `effective` keeps the last
+ * priced plan while the bounded retry runs; a different route never inherits it.
+ * @param previous - the host view already accepted for this route.
+ * @param next - the freshly returned host view, when one arrived.
+ * @param sameRoute - whether `previous` belongs to the same session/provider/model.
+ * @returns the view to store, or undefined when nothing should change.
+ */
+export declare function mergeHostRefresh(previous: GroupSwitchView | undefined, next: GroupSwitchView | undefined, sameRoute: boolean): GroupSwitchView | undefined;
+/**
  * Render the switcher.
  *
  * The view is fetched once on mount and re-fetched whenever the menu opens: the
