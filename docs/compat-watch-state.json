@@ -1,7 +1,7 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-17T06:11:21.062Z",
+  "checkedAt": "2026-12-18T06:48:40.942Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.2.2-rc.5",
@@ -20,15 +20,18 @@
       "0.2.2-rc.3",
       "0.2.2-rc.5",
       "0.3.0-rc.2",
-      "0.3.0-rc.3"
+      "0.3.0-rc.3",
+      "0.3.0-rc.4"
     ],
     "declaredFloor": ">=0.2.0-rc.2",
     "checkedAt": "2026-12-13",
-    "desktopInstalled": "0.3.0-rc.2",
+    "desktopInstalled": "0.3.0-rc.3",
     "distTagsObserved": {
       "latest": "0.3.0-rc.3",
-      "next": "0.3.0-rc.3",
-      "alpha": "0.3.0-alpha.1"
+      "next": "0.3.0-rc.4",
+      "alpha": "0.3.0-alpha.1",
+      "observedAt": "2026-12-18T06:48:40.942Z",
+      "registry": "https://registry.npmjs.org"
     },
     "alphaLine": {
       "policy": "active verification line since 2026-12-15 (same evidence bar as latest)",
@@ -64,7 +67,8 @@
     "nextPublishedAt": "2026-12-16T08:47:19.301Z",
     "labInstalled": "0.3.0-rc.3",
     "note20261214": "next moved rc.1 -> rc.2 (published 2026-12-14T08:54:51Z); latest unchanged at 0.2.2-rc.5 on the public tag list observed here, and the desktop still runs 0.3.0-rc.1. rc.2 was verified on the lab plane with plugin 0.14.0: all 41 harness assertions green, no failed rows, empty host stderr.",
-    "note20261216": "dsh dist-tags unchanged since 2026-12-15: latest/next 0.3.0-rc.2, alpha 0.3.0-alpha.1. Per-package pass over the 40 official packages this plugin calls: every member's next is 0.3.0-rc.2 and alpha is 0.3.0-alpha.1, while each package's latest is its own older pre-release (dsh-timeline latest 0.2.3-alpha.1, dsh-agent 0.1.0-rc.6, dsh-experimental-auto-review 0.1.6-alpha.1, ...) — the family tag trap is still live. Desktop app now runs 0.3.0-rc.2 (was rc.1) with plugin 0.19.0; dsh-prime-memory 0.32.2, dsh-vision-router 3.6.1, dsh-od-quota 0.1.5. No new DSH line; no code change."
+    "note20261216": "dsh dist-tags unchanged since 2026-12-15: latest/next 0.3.0-rc.2, alpha 0.3.0-alpha.1. Per-package pass over the 40 official packages this plugin calls: every member's next is 0.3.0-rc.2 and alpha is 0.3.0-alpha.1, while each package's latest is its own older pre-release (dsh-timeline latest 0.2.3-alpha.1, dsh-agent 0.1.0-rc.6, dsh-experimental-auto-review 0.1.6-alpha.1, ...) — the family tag trap is still live. Desktop app now runs 0.3.0-rc.2 (was rc.1) with plugin 0.19.0; dsh-prime-memory 0.32.2, dsh-vision-router 3.6.1, dsh-od-quota 0.1.5. No new DSH line; no code change.",
+    "desktopInstalledNote": "Read back on 2026-12-18: app.asar/package.json and app.asar/dsh/package.json both 0.3.0-rc.3, app.asar mtime 2026-12-16T16:00+08, running DeepSeek Harness.exe started 2026-12-17 17:16, updater pending still deepseek-harness-0.3.0-rc.3-win-x64.exe. The rc.4 desktop install remains a user action; rc.4 desktop claims stay open."
   },
   "automode": {
     "package": "@log.li/dsh-automode",
@@ -101,7 +105,8 @@
     "note20261213": "npm latest moved 0.31.5 -> 0.32.2 (published 2026-12-13); the desktop plane already runs 0.32.2. Adapter surface diff pending in this round; the row still mounts and distills on the configured route.",
     "note20261216": "npm latest moved 0.32.2 -> 0.34.0 (published 2026-12-15T18:22:01Z; 0.33.0 on 2026-12-15T03:12Z sat between). Static adapter-surface audit of the published tarballs (0.32.2 -> 0.34.0): cordis.patch.yml byte-identical; among dist/*.js only dist/client.js changed (dist/settings.js, dist/index.js, dist/pipeline/runner.js, dist/config.js and the rest unchanged); package.json version, files gains bdd, scripts/devDependencies for the new BDD gates; engines.dsh still >=0.1.0-rc.2 <0.4.0-0 and runtime dependencies unchanged. 259 added files are all under bdd/ (generated shadow mirrors); no new runtime file. Runtime verification NOT run this round: desktop still runs 0.32.2 and the lab plane has no prime-memory installed. latestVerified stays 0.32.2; 0.34.0 recorded as observed/static-only.",
     "note20261217": "prime-memory 0.34.0 works on the DESKTOP plane (DSH 0.3.0-rc.2 + dsh-model-switch 0.22.0): the profile patch's dsh-memory row carries live.distillProvider=magpie, live.distillModel=group/free-1m, all three distillLayerChains on the same pair with reasoningEffort max, distillChain empty and no static `llm:` pin (patch mtime 2026-12-17T06:17Z). Both isolated lab planes (rc.2 at 3123 and rc.3 at 3131) answer 401 to the adapter's unauthenticated loopback POST /dsh-memory/rpc/settings-get while the same call with a session cookie answers 200, so status.primeMemory reports {installed:false, routeSkipped:'live-unavailable'} identically on rc.2 and rc.3 — a plane-auth property, not an rc.3 regression and not a 0.34.0 regression. latestVerified stays 0.32.2 (the last lab-verified value); the desktop result is recorded as user-plane observed. The robustness gap (run() returns on live-unavailable instead of falling through to the settings-forms write) is written up in docs/plans/2026-12-17-prime-memory-034-adapter.md",
-    "note20261217b": "2026-12-17 v0.22.1 fix: the earlier robustness gap is closed. The adapter classifies 401/403 vs absent, falls back to the host settings form (volatile live section, hot update via loader/volatile-update), verifies both seams by read-back, and serializes/deferred replay outside nested HMR transactions. Full rc.3 lab adoption matrix passed with prime-memory 0.34.0 (probe-v0221.json pass:true), including hot switch to a second provider route and actual virtual recorder hit; latestVerified moved 0.32.2 -> 0.34.0."
+    "note20261217b": "2026-12-17 v0.22.1 fix: the earlier robustness gap is closed. The adapter classifies 401/403 vs absent, falls back to the host settings form (volatile live section, hot update via loader/volatile-update), verifies both seams by read-back, and serializes/deferred replay outside nested HMR transactions. Full rc.3 lab adoption matrix passed with prime-memory 0.34.0 (probe-v0221.json pass:true), including hot switch to a second provider route and actual virtual recorder hit; latestVerified moved 0.32.2 -> 0.34.0.",
+    "rc4Note": "0.34.0 re-verified against 0.3.0-rc.4 on 2026-12-18 (adoption matrix 17/17 in D:/dsh-artifacts/rc4-lab)"
   },
   "visionRouter": {
     "package": "dsh-vision-router",
@@ -116,7 +121,8 @@
     "pendingVerification": "3.6.0 has static contract evidence only: the lab plane has never installed dsh-vision-router, so no runtime evidence for 3.6.0 vision routing (pre-existing gap)",
     "note20261213": "npm latest 3.6.0 -> 3.6.1 (2026-12-11); desktop already runs 3.6.1. The 3.5.0 static audit found no adapter seam change and nothing in 3.6.x was reported as touching them.",
     "note20261216": "npm latest moved 3.6.1 -> 3.6.2 (published 2026-12-14T10:50:53Z); desktop still runs 3.6.1. Static seam audit vs 3.6.1: cordis.patch.yml byte-identical; engines.dsh (>=0.2.1-rc.5 <0.3.1-0) and peer ranges unchanged; only lib/session-affinity.js changed (opencode.ai gateway allowlist now requires bare https://opencode.ai origin with empty username/password and accepts /inference/go alongside the legacy /zen/go path) and package.json (version; puppeteer-core pin ^25.16.0 -> ^25.19.0); three docs files added. No change to the row config schema (providers[{provider, model, fallbacks}]) or the ${provider}-vision twin naming. Static-only; pre-existing runtime gap stands (lab never installs vision-router).",
-    "note20261217": "vision-router 3.6.2 installed alongside rc3 in the lab profile; no incompatible row line on boot, but /dsh-vision-router/status is 404 and no vision call was exercised, so no runtime routing evidence. Static audit of 3.6.1 -> 3.6.2 stands (session-affinity + puppeteer-core pin only)"
+    "note20261217": "vision-router 3.6.2 installed alongside rc3 in the lab profile; no incompatible row line on boot, but /dsh-vision-router/status is 404 and no vision call was exercised, so no runtime routing evidence. Static audit of 3.6.1 -> 3.6.2 stands (session-affinity + puppeteer-core pin only)",
+    "rc4Activation": "3.6.2 activates on 0.3.0-rc.4 in the isolated plane (own diagnostics log); actual image-turn routing still unverified, so latestVerified is unchanged"
   },
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",
@@ -279,5 +285,129 @@
       "action": "recorded only; third-party context UI, not a seam of this plugin"
     }
   },
-  "note20261217": "rc3 published 2026-12-16T08:47Z; seam audit found no functional drift, and the isolated rc3 lab plane passed the plugin-surface probes that the rc2 plane passes. Desktop still runs rc2 (updater pending holds the rc2 installer), so the desktop rc3 step is the user's to perform. prime-memory 0.34.0 mounts but its distill route was not pushed; vision-router 3.6.2 has no runtime routing evidence yet."
+  "note20261217": "rc3 published 2026-12-16T08:47Z; seam audit found no functional drift, and the isolated rc3 lab plane passed the plugin-surface probes that the rc2 plane passes. Desktop still runs rc2 (updater pending holds the rc2 installer), so the desktop rc3 step is the user's to perform. prime-memory 0.34.0 mounts but its distill route was not pushed; vision-router 3.6.2 has no runtime routing evidence yet.",
+  "seamAuditRc4": {
+    "checkedAt": "2026-12-18T06:48:40.942Z",
+    "pair": "@deepseek-ai/dsh 0.3.0-rc.3 -> 0.3.0-rc.4",
+    "method": "npm pack both versions from the official registry, extract, sha256 every file per package; compare file sets, per-path hashes, and content multisets excluding package.json (hashed client bundle names differ by path only)",
+    "cacheRoot": "D:/tmp/rc3-audit/seam/<pkg>/<version>/package",
+    "report": "D:/tmp/rc4-audit/report2.json (+ compare4.cjs output)",
+    "packagesCompared": 28,
+    "thirdPartyPins": "cordis ~4.2.1, cordis-plugin-loader ~1.2.1, cordis-plugin-include ~1.2.1, cordis-plugin-timer ~1.3.1, schemastery ~3.20.1 — identical ranges in both meta tarballs, so no new Cordis surface",
+    "packageJsonOnly": [
+      "dsh-llm",
+      "dsh-compaction-basic",
+      "dsh-token-meter",
+      "dsh-goal",
+      "dsh-plan-mode",
+      "dsh-settings",
+      "dsh-session",
+      "dsh-session-projection",
+      "dsh-base",
+      "dsh-web-app",
+      "dsh-agent",
+      "dsh-agent-preset",
+      "dsh-agent-default-model",
+      "dsh-client-ui-primitives",
+      "dsh-experimental-auto-review",
+      "dsh-plugin-manager",
+      "dsh-official-bundles",
+      "dsh-session-title"
+    ],
+    "codeDifferences": [
+      {
+        "pkg": "dsh-timeline",
+        "file": "lib/client.js",
+        "change": "Checkpoint.fromTree(..., \"0.3.0-rc.3\") -> \"0.3.0-rc.4\" version literal inside the exported checkpoint payload",
+        "impact": "none for this plugin: it reads timeline slots/RPC, not the checkpoint version string"
+      },
+      {
+        "pkg": "dsh-client-modules",
+        "file": "lib/index.js",
+        "change": "release commit constant \"4dc8703\" -> \"63fc956\"",
+        "impact": "metadata only"
+      }
+    ],
+    "seatsChecked": {
+      "officialChildren": [
+        "conversation.input.model.label",
+        "conversation.input.model.options",
+        "conversation.input.model.pane"
+      ],
+      "officialOwnerFields": [
+        "locked",
+        "dismiss",
+        "reportFailure",
+        "openPane"
+      ],
+      "watchResult": "NOT APPLICABLE exit 0 (takeover removed in c4b8905); same contract as rc.3"
+    },
+    "verdict": "no seam drift that requires code changes in dsh-model-switch"
+  },
+  "labRc4": {
+    "checkedAt": "2026-12-18T06:48:40.942Z",
+    "plane": "D:/dsh-artifacts/rc4-lab (DSH_HOME isolated, host port 3141, route-probe 4729, headless Edge CDP 9361-9378)",
+    "host": "@deepseek-ai/dsh 0.3.0-rc.4 installed from the official registry with bundled pnpm 11.28.5 / node 24.x",
+    "plugin": "dsh-model-switch 0.22.2 (npm tarball), dsh-prime-memory 0.34.0, dsh-vision-router 3.6.2",
+    "requestPolicy": "virtual endpoints only, PROBE_API_KEY=sk-probe-virtual-0, zero real quota",
+    "passed": [
+      "host boots, token printed, host stderr 0 bytes, no incompatible / did not activate line",
+      "groups RPC for a blank session (provider \"\", no prompt sent) returns effectiveWindowTokens 1000000 with headroomSource auto",
+      "blank new conversation shows 默认（供应商默认组） 1M before any session/prompt; composer verified empty",
+      "14 real rapid mouse clicks on the trigger: 0 samples without a number; still 1M after the first virtual message",
+      "prime-memory adoption matrix: cookie-less loopback settings-get is 401, initial route lands via the settings-form fallback (apigoto/deepseek-flash), hot switch to ark/ark-code-latest replays 1 and the distill request hits the recorder, restore replays 2, three-layer chains and distillMaxInputChars=12345 survive, no static llm: pin, patch stable",
+      "vision-router 3.6.2 activates on rc.4: its own diagnostics log records plugin=3.6.2 with the batch-attachments contract line (D:/dsh-artifacts/rc4-lab/home/logs/vision-router/vision-router.log)"
+    ],
+    "evidence": [
+      "D:/dsh-artifacts/rc4-lab/evidence/probe-v0221.json (pass recomputed against artifact 0.22.2: 17/17 checks true)",
+      "D:/dsh-artifacts/rc4-lab/evidence/probe-v0222.json pass=true (+ probe-v0222-blank.png)",
+      "D:/dsh-artifacts/rc4-lab/home/logs/vision-router/vision-router.log"
+    ],
+    "notCovered": [
+      "Plan Review card group dropdown end-to-end: /plan toggles plan mode in the UI on rc.4, and route-probe replays an exit_plan_mode tool call for the session model, but no [data-plan-review-key] card mounts in the headless plane. The same script on the rc.3 plane reproduces the identical outcome, so this is a plane/method limitation, not an rc.4 regression; the dropdown stays covered by component tests only (tests/client/plan-review-group.spec.tsx)",
+      "manual /compact provider attribution end-to-end",
+      "vision-router actual image turn (needs an attachment E2E); activation only"
+    ]
+  },
+  "matrixRc4": {
+    "checkedAt": "2026-12-18T06:48:40.942Z",
+    "plane": "D:/dsh-artifacts/rc4-lab2 (isolated home, host 3151, probe 4739); the core plugins were removed from its profile patch so only the matrix rows mount",
+    "installed": {
+      "dsh-model-switch": "0.22.2",
+      "dsh-od-quota": "0.1.6",
+      "dsh-m": "0.13.2",
+      "dsh-context": "0.97.0",
+      "dsh-plan-strict": "0.1.9",
+      "dsh-browser-cdp": "1.33.0"
+    },
+    "observed": [
+      "host stderr 0 bytes; no incompatible / did not activate / ERR_ line in the boot output",
+      "sidebar shows 模型切换, 上下文洞察 (dsh-context), OpenDesign 额度 (dsh-od-quota) and 插件市场 (dsh-m) — client modules injected",
+      "dsh-m ran its host service and wrote its registry cache (home/dshm/cache/lab2/host/default.json, 28813 bytes)",
+      "dsh-context created its storage namespace (home/storages/dsh-context)"
+    ],
+    "gaps": [
+      "the model-switch tools RPC reports toolCount 0 on this plane (same on rc.2/rc.3), so bcdp_*/dshm_* tool rows could not be read through it",
+      "dsh-plan-strict and dsh-browser-cdp write no persistent artifact until plan-mode/browser use, so their evidence here is install+clean boot only"
+    ],
+    "npmLatest": {
+      "dsh-od-quota": "0.1.6",
+      "dsh-m": "0.13.2",
+      "dsh-context": "0.97.0",
+      "dsh-plan-strict": "0.1.9",
+      "dsh-browser-cdp": "1.33.0",
+      "dsh-vision-router": "3.6.2",
+      "dsh-prime-memory": "0.34.0"
+    },
+    "desktopInstalled": {
+      "dsh-model-switch": "0.22.1",
+      "dsh-prime-memory": "0.34.0",
+      "dsh-vision-router": "3.6.1",
+      "dsh-od-quota": "0.1.5",
+      "dsh-m": "0.12.30",
+      "dsh-context": "0.95.3",
+      "dsh-plan-strict": "0.1.9",
+      "dsh-browser-cdp": "1.30.0-compat.1"
+    }
+  }
 }

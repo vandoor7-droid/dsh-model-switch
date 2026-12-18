@@ -7,11 +7,11 @@ update this plugin for the new line **without dropping older lines**.
 
 | Field | Value |
 |---|---|
-| Last check | 2026-12-16 (Asia/Shanghai) |
-| `@deepseek-ai/dsh` dist-tags | `latest` = `0.3.0-rc.2`, `next` = `0.3.0-rc.2`, `alpha` = `0.3.0-alpha.1` |
-| Last verified line | `0.3.0-rc.2` (lab plane, plugin 0.14.0) |
-| Desktop plane actually runs | `0.3.0-rc.2` |
-| Plugin version at that check | 0.19.0 |
+| Last check | 2026-12-18 (Asia/Shanghai) |
+| `@deepseek-ai/dsh` dist-tags | `latest` = `0.3.0-rc.3`, `next` = `0.3.0-rc.4`, `alpha` = `0.3.0-alpha.1` |
+| Last verified line | `0.3.0-rc.4` (lab plane, plugin 0.22.2) |
+| Desktop plane actually runs | `0.3.0-rc.3` (rc.4 pushed, not installed) |
+| Plugin version at that check | 0.22.2 |
 | Read-only exemption default | **84 entries since 0.4.60** (58 in 0.4.24–0.4.59) |
 
 **Policy since 2026-12-15: `alpha` is an active verification line, not just a signal.** A
@@ -34,6 +34,46 @@ Exception on record: the `0.2.1-rc.3` line was verified at the user's explicit
 request while it still sat on `next`. It followed the same evidence bar as a
 `latest` move (contract diff + real-host lab run + rc.2 regression), so the line
 is listed as verified even though `latest` still points at `0.2.1-rc.2`.
+
+## 2026-12-18 watch — `next` moved to `0.3.0-rc.4`; full patrol on the rc.4 plane (desktop still on rc.3)
+
+`@deepseek-ai/dsh` dist-tags read back from the official registry on 2026-12-18: `latest` = **`0.3.0-rc.3`**, `next` = **`0.3.0-rc.4`**, `alpha` = **`0.3.0-alpha.1`**. The user reported the desktop update push, but a read-only check of this machine says the desktop has not moved: `app.asar/package.json` and `app.asar/dsh/package.json` both still report **`0.3.0-rc.3`**, the `app.asar` mtime is 2026-12-16T16:00+08, the running `DeepSeek Harness.exe` started 2026-12-17 17:16, and the updater `pending` directory still holds `deepseek-harness-0.3.0-rc.3-win-x64.exe`. Installing rc.4 stays a user action, so every rc.4 claim below is a lab-plane claim and the rc.4 desktop line remains open.
+
+### Static seam audit, `0.3.0-rc.3` → `0.3.0-rc.4`
+
+Both meta tarballs were packed from the official registry, and for the 28 family packages this plugin touches every file was hashed (`D:/tmp/rc4-audit/compare4.cjs`, report `D:/tmp/rc4-audit/report2.json`). Client bundles rename their hashed chunks per build, so the comparison runs twice: per path, and as a content multiset ignoring `package.json`.
+
+| Result | Packages |
+|---|---|
+| Only `package.json` differs (version string plus exact family pins) | 19 packages, incl. `dsh-llm`, `dsh-compaction-basic`, `dsh-token-meter`, `dsh-settings`, `dsh-session`, `dsh-session-projection`, `dsh-plan-mode`, `dsh-goal`, `dsh-base`, `dsh-web-app`, `dsh-agent`, `dsh-agent-default-model`, `dsh-client-ui-primitives`, `dsh-plugin-manager` |
+| `dsh-timeline/lib/client.js` | one literal inside `Checkpoint.fromTree(...)` moved from `0.3.0-rc.3` to `0.3.0-rc.4`, i.e. the version stamped into an exported checkpoint |
+| `dsh-client-modules/lib/index.js` | the release commit constant `4dc8703` → `63fc956` |
+
+The Cordis-side pins are identical across the two metas (`cordis ~4.2.1`, `cordis-plugin-loader ~1.2.1`, `cordis-plugin-include ~1.2.1`, `cordis-plugin-timer ~1.3.1`, `schemastery ~3.20.1`), so no new Cordis surface appears on this line. The model-seat watch run against the rc.4 `dsh-client-ui-model-selection` source reports `NOT APPLICABLE` with the same contract as rc.3 (children `label`/`options`/`pane`, owner `locked`/`dismiss`/`reportFailure`/`openPane`). **Verdict: no seam drift that needs code in this plugin.**
+
+### Isolated rc.4 plane (`D:/dsh-artifacts/rc4-lab`, host 3141, probe 4729)
+
+Fresh `DSH_HOME`, bundled pnpm 11.28.5, `@deepseek-ai/dsh 0.3.0-rc.4` from the official registry, `dsh-model-switch 0.22.2` + `dsh-prime-memory 0.34.0` + `dsh-vision-router 3.6.2`, virtual endpoints only (`PROBE_API_KEY=sk-probe-virtual-0`), headless Edge. Zero real quota.
+
+- Host boots, prints its token, **stderr 0 bytes**, no `incompatible` / `did not activate` line.
+- `groups` RPC for a blank session (`provider: ""`, nothing sent) returns `effectiveWindowTokens: 1000000` with `headroomSource: "auto"`: the v0.22.2 deployment-default pricing holds on rc.4 (`evidence/probe-v0222.json`, `pass=true`).
+- UI: 新建会话 before any prompt shows 「默认（供应商默认组） 1M」 with an empty composer; 14 rapid real mouse clicks recorded **0** samples without a number; the readout is still 1M after the first virtual message (`evidence/probe-v0222.png`).
+- prime-memory adoption matrix, 17/17 true (`evidence/probe-v0221.json`): cookie-less loopback `settings-get` answers 401, the initial route lands through the settings-form fallback (`apigoto/deepseek-flash`), the hot switch to `ark/ark-code-latest` reports `replays: 1` and the distill request reaches the recorder, restore reports `replays: 2`, the three-layer chains plus `distillMaxInputChars: 12345` survive, and no static `llm:` pin is written.
+- `dsh-vision-router 3.6.2` genuinely activates on rc.4: its own diagnostics log records `plugin=3.6.2` with the `contract=batch-attachments` line (`home/logs/vision-router/vision-router.log`). An actual image turn was not exercised, so `visionRouter.latestVerified` stays where it is.
+
+Two plane-fixture facts cost time and belong on record: a fresh home starts with the first-run overlay (探索未至之境, 暂不需要/下一步) and with no workspace state, so a probe has to dismiss the overlay and carry `home/storages/workspace.json` before any composer exists. That was the entire reason the UI leg of the first rc.4 run reported no trigger; it was not an rc.4 problem.
+
+### Still not reproducible in any lab plane: the Plan Review card
+
+To close the long-standing gap the probe drives the real UI: `/plan` toggles plan mode (the 「计划」 chip appears and the composer placeholder becomes 描述你的任务以生成计划) and route-probe replays an `exit_plan_mode` tool call for the session model, which the recorder confirms. No `[data-plan-review-key]` card mounts. The **identical script on the rc.3 plane reproduces the same outcome**, so this is a plane/method limitation rather than an rc.4 regression; the group dropdown stays covered by its component tests only. Logged as an open item in `docs/compat-watch-state.json` under `labRc4.notCovered`.
+
+### Plugin matrix plane (`D:/dsh-artifacts/rc4-lab2`, host 3151)
+
+Separate `DSH_HOME`, profile patch stripped of the core-plugin rows so only the matrix mounts: `dsh-model-switch 0.22.2`, `dsh-od-quota 0.1.6`, `dsh-m 0.13.2`, `dsh-context 0.97.0`, `dsh-plan-strict 0.1.9`, `dsh-browser-cdp 1.33.0`. Clean boot: stderr 0 bytes, no incompatible line. The sidebar renders 模型切换, 上下文洞察, OpenDesign 额度 and 插件市场; `dsh-m` wrote its registry cache (`home/dshm/cache/lab2/host/default.json`, 28,813 bytes) and `dsh-context` created its storage namespace. Limits recorded honestly: the model-switch `tools` RPC still reports 0 rows on these planes (unchanged from rc.2/rc.3), so `bcdp_*` / `dshm_*` tool rows were not read back, and plan-strict / browser-cdp persist nothing until plan-mode or browser use, so their evidence here is install plus clean boot.
+
+### Version drift recorded
+
+npm `latest` for the watched set: `dsh-prime-memory 0.34.0`, `dsh-vision-router 3.6.2`, `dsh-od-quota 0.1.6`, `dsh-m 0.13.2`, `dsh-context 0.97.0`, `dsh-plan-strict 0.1.9`, `dsh-browser-cdp 1.33.0`. The desktop still runs `0.22.1` / `3.6.1` / `0.1.5` / `0.12.30` / `0.95.3` / `1.30.0-compat.1`; upgrading them is the user's call, and the plugin manager reads `registry.npmmirror.com`, which lags until synced (see the release-verification rule in `AGENTS.md`). `package.json#dsh.compatibility.dshReleases` gains `0.3.0-rc.4: compatible` while the declared floor stays `>=0.2.0-rc.2`, so this round is an evidence declaration: no version bump, no publish.
 
 ## 2026-12-16 watch — `dsh` tags unchanged; desktop moved to `0.3.0-rc.2`; prime-memory 0.34.0 and vision-router 3.6.2 static audit
 
