@@ -345,7 +345,7 @@
     "verdict": "no seam drift that requires code changes in dsh-model-switch"
   },
   "labRc4": {
-    "checkedAt": "2026-12-18T06:48:40.942Z",
+    "checkedAt": "2026-12-18T07:38:35.110Z",
     "plane": "D:/dsh-artifacts/rc4-lab (DSH_HOME isolated, host port 3141, route-probe 4729, headless Edge CDP 9361-9378)",
     "host": "@deepseek-ai/dsh 0.3.0-rc.4 installed from the official registry with bundled pnpm 11.28.5 / node 24.x",
     "plugin": "dsh-model-switch 0.22.2 (npm tarball), dsh-prime-memory 0.34.0, dsh-vision-router 3.6.2",
@@ -356,12 +356,16 @@
       "blank new conversation shows 默认（供应商默认组） 1M before any session/prompt; composer verified empty",
       "14 real rapid mouse clicks on the trigger: 0 samples without a number; still 1M after the first virtual message",
       "prime-memory adoption matrix: cookie-less loopback settings-get is 401, initial route lands via the settings-form fallback (apigoto/deepseek-flash), hot switch to ark/ark-code-latest replays 1 and the distill request hits the recorder, restore replays 2, three-layer chains and distillMaxInputChars=12345 survive, no static llm: pin, patch stable",
-      "vision-router 3.6.2 activates on rc.4: its own diagnostics log records plugin=3.6.2 with the batch-attachments contract line (D:/dsh-artifacts/rc4-lab/home/logs/vision-router/vision-router.log)"
+      "vision-router 3.6.2 activates on rc.4: its own diagnostics log records plugin=3.6.2 with the batch-attachments contract line (D:/dsh-artifacts/rc4-lab/home/logs/vision-router/vision-router.log)",
+      "release guard on rc.4: a routes-only group survives release-group (kept, active stays free-01_1m) while a pinned group is still released (released, active back to empty)",
+      "settings page renders on rc.4: threshold help copy present and no raw ?? operator anywhere in the panel text",
+      "group list layout on rc.4: the 新建组 entry is the last row at the same width as a group row (850px), its create panel shows the id hint plus 创建/取消, and cancelling closes it and restores the entry (evidence/probe-rc4-core.json, pass=true, 20 checks; profile patch restored byte-identical afterwards)"
     ],
     "evidence": [
       "D:/dsh-artifacts/rc4-lab/evidence/probe-v0221.json (pass recomputed against artifact 0.22.2: 17/17 checks true)",
       "D:/dsh-artifacts/rc4-lab/evidence/probe-v0222.json pass=true (+ probe-v0222-blank.png)",
-      "D:/dsh-artifacts/rc4-lab/home/logs/vision-router/vision-router.log"
+      "D:/dsh-artifacts/rc4-lab/home/logs/vision-router/vision-router.log",
+      "D:/dsh-artifacts/rc4-lab/evidence/probe-rc4-core.json (+ probe-rc4-core-panel.png, probe-rc4-core-create.png, probe-rc4-core-before.yml)"
     ],
     "notCovered": [
       "Plan Review card group dropdown end-to-end: /plan toggles plan mode in the UI on rc.4, and route-probe replays an exit_plan_mode tool call for the session model, but no [data-plan-review-key] card mounts in the headless plane. The same script on the rc.3 plane reproduces the identical outcome, so this is a plane/method limitation, not an rc.4 regression; the dropdown stays covered by component tests only (tests/client/plan-review-group.spec.tsx)",

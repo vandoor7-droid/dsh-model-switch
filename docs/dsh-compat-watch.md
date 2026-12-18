@@ -59,6 +59,13 @@ Fresh `DSH_HOME`, bundled pnpm 11.28.5, `@deepseek-ai/dsh 0.3.0-rc.4` from the o
 - `groups` RPC for a blank session (`provider: ""`, nothing sent) returns `effectiveWindowTokens: 1000000` with `headroomSource: "auto"`: the v0.22.2 deployment-default pricing holds on rc.4 (`evidence/probe-v0222.json`, `pass=true`).
 - UI: 新建会话 before any prompt shows 「默认（供应商默认组） 1M」 with an empty composer; 14 rapid real mouse clicks recorded **0** samples without a number; the readout is still 1M after the first virtual message (`evidence/probe-v0222.png`).
 - prime-memory adoption matrix, 17/17 true (`evidence/probe-v0221.json`): cookie-less loopback `settings-get` answers 401, the initial route lands through the settings-form fallback (`apigoto/deepseek-flash`), the hot switch to `ark/ark-code-latest` reports `replays: 1` and the distill request reaches the recorder, restore reports `replays: 2`, the three-layer chains plus `distillMaxInputChars: 12345` survive, and no static `llm:` pin is written.
+- Release guard on rc.4 (ported `probe-rc4-core.mjs`, `pass=true`, 20 checks): a routes-only group survives
+  `release-group` (`kept`, active stays `free-01_1m`) while a pinned group is still `released` (active back to
+  empty); the settings page renders with the threshold help copy and **no raw `??`**; the 新建组 entry sits as
+  the last list row at the same width (850px), its create panel shows the id hint with 创建/取消, and cancelling
+  closes it and restores the entry (`evidence/probe-rc4-core.json`, `probe-rc4-core-panel.png`,
+  `probe-rc4-core-create.png`). The probe rewrites `configGroups`/`sessionGroupState`, so the profile patch was
+  restored byte-identical from `evidence/probe-rc4-core-before.yml` afterwards.
 - `dsh-vision-router 3.6.2` genuinely activates on rc.4: its own diagnostics log records `plugin=3.6.2` with the `contract=batch-attachments` line (`home/logs/vision-router/vision-router.log`). An actual image turn was not exercised, so `visionRouter.latestVerified` stays where it is.
 
 Two plane-fixture facts cost time and belong on record: a fresh home starts with the first-run overlay (探索未至之境, 暂不需要/下一步) and with no workspace state, so a probe has to dismiss the overlay and carry `home/storages/workspace.json` before any composer exists. That was the entire reason the UI leg of the first rc.4 run reported no trigger; it was not an rc.4 problem.
