@@ -58,4 +58,5 @@ This repository inherits `../AGENTS.md`; read it before changing this checkout.
 - 发布前提：npmjs.com 该包的 Trusted Publisher 已配置为 GitHub Actions（`vandoor7-droid` / `dsh-model-switch` / `release.yml`，Environment 留空）。该配置闲置不用会过期，长期未发版后应在推标签前重新确认。
 - `workflow_dispatch` 只跑发布闸门、绝不发布；只有标签触发才会 `npm publish`。本地改完版本但尚未打标签时，仓库随时可继续提交，不存在误发风险。
 - 发布前无头浏览器 lab 验收（2026-12-05 用户要求固化，**硬闸门**）：任何升版本发布，打标签前必须用**无头**浏览器在 lab 平面跑完验收并留证——① 相关设置卡的渲染断言（截图落盘）；② auto preset 会话的行为断言（探针无 reviewer 请求 + `capabilities.status.skippedReadOnly` 计数变化）；③ 证据路径写进 `CHANGELOG` 条目。手段优先 `bcdp_*`（`bcdp-browser` skill）；不可用时用 `cdp.mjs` + 无头 Edge，不得另开可见窗口，回退须在报告里写明原因。任一断言不过即停止：不打标签、不发 npm，先出报告。**例外**：纯文档更新（不升版本、不打包）不适用本闸门。
-- 发布后核对：npm `latest` dist-tag 指向新版本、GitHub Release 已生成；失败时看 Actions 日志中的 OIDC 校验步骤（它会给出授权缺失等明确错误）。
+- 发布后核对（官方源）：必须显式使用 `https://registry.npmjs.org/` 核对 npm `latest` dist-tag 指向新版本、GitHub Release 已生成；失败时看 Actions 日志中的 OIDC 校验步骤（它会给出授权缺失等明确错误）。
+- 发布后核对（镜像站）：本机桌面插件管理器按 profile 的 pnpm registry（当前为 `https://registry.npmmirror.com/`）取版本；发布后还须核对镜像 `latest` 已指向同一版本且 `dist.integrity` 与官方一致。若镜像滞后，用 npmmirror sync 接口触发同步并轮询到 `success` 后重新读回；仍失败则记为“官方已发布、镜像未同步”，不得据此判定官方发布失败或回滚，但要在发布报告中注明残留。
