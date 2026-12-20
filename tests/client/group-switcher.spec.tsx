@@ -601,6 +601,66 @@ describe('context readout refresh stability', () => {
     expect(mergeHostRefresh(previous as never, undefined, true)).toBe(previous)
   })
 
+  it('keeps the readout across repeated toggles while a pending pick differs from the Host header echo', async () => {
+    const priced = view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ], 512_000)
+    const unpriced = view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false },
+    ])
+    const providers: string[] = []
+    const load = vi.fn(async (_sessionId: string, requestProvider: string) => {
+      providers.push(requestProvider)
+      // Exactly the failure the old refresh split produced: the click path sent
+      // the Host's stale header (`codex`) with the pending model, an unpriced
+      // pair; only the projection provider could price the coming route.
+      return requestProvider === 'magpie' ? priced : unpriced
+    })
+    const { buttons } = await mount(load, {
+      next: { provider: 'magpie', model: 'group/free-1m' },
+      lastUsed: { provider: 'open-design', model: 'deepseek-v4.1-flash-1214' },
+    })
+    expect(triggerOf(buttons()).textContent).toContain('512k')
+    for (let i = 0; i < 8; i++) {
+      await open(buttons)
+      await open(buttons)
+      expect(triggerOf(buttons()).textContent).toContain('512k')
+    }
+    expect(providers.length).toBeGreaterThanOrEqual(9)
+    expect(new Set(providers)).toEqual(new Set(['magpie']))
+  })
+
+  it('uses the last used pair when the pending selection is empty', async () => {
+    const load = vi.fn(async () => view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+    ], 256_000))
+    const { buttons } = await mount(load, {
+      next: undefined,
+      lastUsed: { provider: 'magpie', model: 'group/free-1m' },
+    })
+    expect(load.mock.calls[0]?.[1]).toBe('magpie')
+    expect(load.mock.calls[0]?.[3]).toBe('group/free-1m')
+    expect(triggerOf(buttons()).textContent).toContain('256k')
+  })
+
+  it('records the last used ordinary model as home when pending is already consumed', async () => {
+    const load = vi.fn(async () => view([
+      { id: '', label: 'Default', active: true, blocked: 'already-active' },
+      { id: 'deep', label: 'Deep', active: false, mainModel: 'gpt-6.1-sol' },
+    ]))
+    const { buttons, switchTo } = await mount(load, {
+      next: undefined,
+      lastUsed: { provider: 'apigoto', model: 'gpt-6.1-sol', reasoningEffort: 'high' },
+    })
+    await open(buttons)
+    const row = buttons().find(button => (button.textContent ?? '').includes('Deep'))
+    if (row === undefined) throw new Error('group row not found')
+    await act(async () => { row.click() })
+    expect(switchTo).toHaveBeenCalledWith('s1', 'codex', 'deep', { provider: 'apigoto', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
+  })
+
   it('shows the deployment-priced readout for a brand-new conversation before any message', async () => {
     const load = vi.fn(async () => priced(960_000))
     const { buttons } = await mount(load, { next: undefined, lastUsed: null })

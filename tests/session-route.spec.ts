@@ -297,6 +297,16 @@ describe('sessionGroupOf', () => {
     expect(sessionGroupOf(settings, 'codex', 'session-b')?.compactModel).toBe('fast')
   })
 
+  it('keeps a routes-only group on its home supplier and leaves it when the supplier changes', () => {
+    const providerGroups = { ...groups, grok: { compactProvider: 'grok', compactModel: 'grok-fast' } }
+    const settings = { providerGroups, configGroups, sessionGroupState: { 'session-a': { groupId: 'routes-only', home: { provider: 'codex', model: 'home-model' } } } }
+    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('sideways')
+    expect(sessionGroupOf(settings, 'grok', 'session-a')?.compactModel).toBe('grok-fast')
+    // An unknown provider still answers from the stored state; that is the caller
+    // that has only a session id (reviewer/report), not a supplier switch.
+    expect(sessionGroupOf(settings, undefined, 'session-a')?.compactModel).toBe('sideways')
+  })
+
   it('answers from the stored state when the provider is unknown', () => {
     const settings = { providerGroups: groups, configGroups, sessionGroupState: { 'session-a': { groupId: 'deep' } } }
     expect(sessionGroupOf(settings, undefined, 'session-a')?.compactModel).toBe('slow')
@@ -342,6 +352,7 @@ describe('modelSelection projection handle', () => {
     expect(await prepareModelSelectionProjection(ctx)).toBe(true)
     expect(modelSelectionStateOf(ctx, session)).toEqual(state)
     expect(sessionProviderOf(ctx, fakeSession({}))).toBe('grok')
+    expect(sessionProviderOf(ctx, fakeSession({ header: 'old-header' }), 'caller-hint')).toBe('grok')
     expect(legacy).toBe(1)
     expect(definitions).toHaveLength(1)
     // The registered definition is the owner's own fold, not a local copy.

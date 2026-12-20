@@ -83,6 +83,22 @@ export interface CompactionMountTelemetry {
 export const compactionMountTelemetry: CompactionMountTelemetry = { mounts: 0, lastMountAt: 0 }
 
 /**
+ * Read-only production diagnostics for the manual and automatic routing seams.
+ *
+ * `manualCalls` advances only when the wrapped `compactNow` actually ran; an
+ * unwrapped service leaves it at zero while still writing a summary row. The
+ * mount counters say whether the live `ctx.compaction` service carried the
+ * wrapper marker after the row awaited it.
+ */
+export const compactionDiagnostics = {
+  mountsChecked: 0,
+  mountsOwned: 0,
+  mountsUnwrapped: 0,
+  manualCalls: 0,
+  lastManual: undefined as undefined | { sessionId: string | undefined; route: string; maxTokens: number | undefined; status: string },
+}
+
+/**
  * Record one successful mount.
  *
  * The gap to the previous mount is the churn signature this row cares about: a
@@ -222,7 +238,32 @@ const compactionRetryBudget = new AsyncLocalStorage<{ used: boolean }>()
 const autoHeadroomConfig = new AsyncLocalStorage<{ readonly config: unknown }>()
 
 /** One manual `/compact` call's explicit summary route and output cap. */
-const manualCompactionOverride = new AsyncLocalStorage<{ readonly route?: CompactionRoute; readonly maxTokens?: number }>()
+interface ManualCompactionOverride {
+  readonly route?: CompactionRoute
+  readonly maxTokens?: number
+}
+const manualCompactionOverride = new AsyncLocalStorage<ManualCompactionOverride>()
+
+/**
+ * Manual overrides also bound explicitly by session id.
+ *
+ * A manual `/compact` runs its summarization inside an official maintenance
+ * callback; the AsyncLocalStorage store is the fast path, but if any layer of
+ * that callback loses the async context the summary stream would silently keep
+ * the engine's conversation route. The explicit stack survives that: it is
+ * consulted only for `purpose === 'compaction'` calls carrying the same session
+ * id, and only while that manual call is in flight. Different sessions never
+ * share a stack; a nested/rejected call is removed by its own token.
+ */
+interface ManualBinding { readonly token: number; readonly value: ManualCompactionOverride }
+const manualBindings = new Map<string, ManualBinding[]>()
+let manualBindingToken = 0
+
+function activeManualBinding(sessionId: string | undefined): ManualCompactionOverride | undefined {
+  if (sessionId === undefined) return undefined
+  const stack = manualBindings.get(sessionId)
+  return stack === undefined || stack.length === 0 ? undefined : stack[stack.length - 1]?.value
+}
 
 /** Structural snapshot of the official token meter before / after a manual compaction. */
 export interface ManualMeasureSnapshot {
@@ -445,7 +486,56 @@ export function sessionBoundEngine(
     readonly config: AutoEngineConfig
     __modelSwitchAuto?: { readonly base: AutoEngineConfig } | null | undefined
   }
+  /** Official BasicCompactionEngine.summarize hook. */
+  const officialSummarize = Reflect.get(base.prototype as object, 'summarize') as
+    ((this: unknown, input: unknown, agent: unknown, signal?: AbortSignal) => Promise<unknown>) | undefined
   class SessionBoundEngine extends base {
+    /** Marks the one wrapper that carries live per-session compaction routes. */
+    isModelSwitchCompactionEngine(): true { return true }
+    /**
+     * Route a manual summary at the official subclass hook itself.
+     *
+     * Why this exists next to the llm proxy: in a preset realm the engine's
+     * this.ctx.llm is not guaranteed to be the proxy built by this module's row
+     * (DSH 0.3 mounts the engine in its own isolated compaction group), and the
+     * two module instances do not share the ALS or the explicit binding map.
+     * The proxy remains the automatic path's routing seam. For manual /compact,
+     * the official hook reads a per-call resolved config; resolveTargetPolicy
+     * turns our explicit provider/model into the summary target while keeping
+     * official response validation and the truthful compaction/summary record.
+     * A shallow scope inherits ctx, config and the answered-route promise from
+     * the real instance, so concurrent automatic calls never observe it.
+     * @param input - replayed conversation region supplied by the official engine.
+     * @param agent - idle agent being compacted.
+     * @param signal - cancellation for this manual call.
+     * @returns the official summary result, written by the resolved group route.
+     */
+    protected override async summarize(input: any, agent: any, signal?: AbortSignal): Promise<any> {
+      const session = sessionIdOfAgent(agent)
+      const manual = manualCompactionOverride.getStore() ?? activeManualBinding(session)
+      const route = manual?.route
+      if (route === undefined || typeof officialSummarize !== 'function') return super.summarize(input, agent, signal)
+      const actual = this as unknown as { config?: Record<string, unknown> }
+      const baseConfig = actual.config
+      if (baseConfig === undefined) return super.summarize(input, agent, signal)
+      const retryCap = compactionRetryCap.getStore()
+      let maxTokens = typeof baseConfig.maxTokens === 'number' ? baseConfig.maxTokens : undefined
+      if (manual?.maxTokens !== undefined) maxTokens = manual.maxTokens
+      if (retryCap !== undefined && (maxTokens === undefined || maxTokens > retryCap)) maxTokens = retryCap
+      const effective: Record<string, unknown> = {
+        ...baseConfig,
+        summarizationProvider: route.provider,
+        summarizationModel: route.model,
+        // A per-target override could still name the old summary route. A
+        // manual call has one explicit target, so top-level fields must win.
+        modelPolicies: [],
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+      }
+      const scope = Object.create(actual) as Record<PropertyKey, unknown>
+      Object.defineProperty(scope, 'config', { value: effective, enumerable: true, configurable: true })
+      Object.defineProperty(scope, 'answeredRoute', { value: Reflect.get(actual as object, 'answeredRoute'), enumerable: false, configurable: true })
+      return officialSummarize.call(scope, input, agent, signal)
+    }
     override async compactNow(agent: BoundAgent, signal: AbortSignal, sourceCommandId?: Parameters<EngineClass['prototype']['compactNow']>[2]): Promise<Awaited<ReturnType<EngineClass['prototype']['compactNow']>>> {
       const session = sessionIdOfAgent(agent)
       const snapshot = (): ManualMeasureSnapshot | undefined => {
@@ -457,10 +547,31 @@ export function sessionBoundEngine(
       const maxTokens = options?.manualMaxTokens
       const override = route === undefined && maxTokens === undefined ? undefined : { ...(route === undefined ? {} : { route }), ...(maxTokens === undefined ? {} : { maxTokens }) }
       const invoke = async (): Promise<Awaited<ReturnType<EngineClass['prototype']['compactNow']>>> => super.compactNow(agent, signal, sourceCommandId)
+      let token: number | undefined
+      const release = (): void => {
+        if (token === undefined || session === undefined) return
+        const stack = manualBindings.get(session)
+        if (stack !== undefined) {
+          const kept = stack.filter(entry => entry.token !== token)
+          if (kept.length === 0) manualBindings.delete(session)
+          else manualBindings.set(session, kept)
+        }
+        token = undefined
+      }
+      if (override !== undefined && session !== undefined) {
+        token = ++manualBindingToken
+        const stack = manualBindings.get(session) ?? []
+        stack.push({ token, value: override })
+        manualBindings.set(session, stack)
+      }
+      const run = async (): Promise<Awaited<ReturnType<EngineClass['prototype']['compactNow']>>> => {
+        try { return await invoke() } finally { release() }
+      }
       let result: Awaited<ReturnType<EngineClass['prototype']['compactNow']>>
       try {
-        result = override === undefined ? await invoke() : await manualCompactionOverride.run(override, invoke)
+        result = override === undefined ? await invoke() : await manualCompactionOverride.run(override, run)
       } catch (cause) {
+        release()
         options?.onManualCompaction?.({ sessionId: session, route, maxTokens, result: undefined, before })
         throw cause
       }
@@ -841,11 +952,14 @@ export function compactionLlm<T extends CompactionLlm>(
     get(target, property, _receiver) {
       if (property === 'stream') {
         return (options: GenerateOptions): AsyncIterable<StreamChunk> => {
-          const manual = options.purpose === 'compaction' ? manualCompactionOverride.getStore() : undefined
+          const sessionId = typeof options.sessionId === 'string' && options.sessionId.trim() !== '' ? options.sessionId : undefined
+          const manual = options.purpose === 'compaction'
+            ? (manualCompactionOverride.getStore() ?? activeManualBinding(sessionId))
+            : undefined
           let route: CompactionRoute | undefined = manual?.route
-          if (route === undefined && options.purpose === 'compaction' && typeof options.sessionId === 'string' && options.sessionId.trim() !== '') {
+          if (route === undefined && options.purpose === 'compaction' && sessionId !== undefined) {
             try {
-              route = resolve(options.sessionId)
+              route = resolve(sessionId)
             } catch (cause) {
               onError?.(cause)
               route = undefined
@@ -1057,6 +1171,18 @@ export function engineActive(ctx: Context): boolean {
   }
 }
 
+/**
+ * Whether the live compaction service is this module's routed wrapper rather
+ * than an unwrapped official engine that only knows the conversation route.
+ * @param service - the service resolved from `ctx.compaction`.
+ * @returns true only for an instance of the wrapper built here.
+ */
+export function isWrappedCompactionEngine(service: unknown): boolean {
+  return service !== null && typeof service === 'object'
+    && typeof (service as { isModelSwitchCompactionEngine?: unknown }).isModelSwitchCompactionEngine === 'function'
+    && (service as { isModelSwitchCompactionEngine(): unknown }).isModelSwitchCompactionEngine() === true
+}
+
 /** Read one service by a name this module only learns at runtime. */
 function serviceByName(ctx: Context, name: string): unknown {
   try {
@@ -1170,6 +1296,13 @@ async function mountEngine(
       },
       onManualCompaction: event => {
         try {
+          compactionDiagnostics.manualCalls += 1
+          compactionDiagnostics.lastManual = {
+            sessionId: event.sessionId,
+            route: event.route === undefined ? 'unchanged' : `${event.route.provider}/${event.route.model}`,
+            maxTokens: event.maxTokens,
+            status: event.result === undefined ? 'error' : event.result === null ? 'none' : 'done',
+          }
           const beforeIds = new Set(event.before?.nodes.map(node => node.seq) ?? [])
           const afterIds = new Set(event.after?.nodes.map(node => node.seq) ?? [])
           const added = event.after?.nodes.filter(node => !beforeIds.has(node.seq)).reduce((sum, node) => sum + node.heuristicTokens, 0)
@@ -1228,7 +1361,16 @@ async function mountEngine(
     }
     return undefined
   }
-  if (engineActive(ctx)) return fiber
+  if (engineActive(ctx)) {
+    try {
+      const owned = isWrappedCompactionEngine(ctx.get('compaction', false))
+      compactionDiagnostics.mountsChecked += 1
+      if (owned) compactionDiagnostics.mountsOwned += 1
+      else compactionDiagnostics.mountsUnwrapped += 1
+      if (!owned) ctx.logger.error('model-switch: the active compaction service is not the wrapped engine; manual /compact cannot follow group routes')
+    } catch { /* diagnostics only */ }
+    return fiber
+  }
   ctx.logger.error(`model-switch: the compaction engine mounted with ${label} but never activated; unloading it so the next settings change retries`)
   try {
     await fiber.dispose()

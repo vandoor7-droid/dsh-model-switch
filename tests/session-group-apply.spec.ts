@@ -253,6 +253,29 @@ describe('releaseStoredGroup', () => {
     expect(stored.sessionGroupState['session-1']?.groupId).toBe('routes')
   })
 
+  it('releases a routes-only group when the main model switches to another supplier', async () => {
+    const update = vi.fn(async () => undefined)
+    const h = host({ settingsForm: { update } })
+    const stored = {
+      configGroups: [DEEP, ROUTES_ONLY],
+      sessionGroupState: {
+        'session-1': { groupId: 'routes', home: { provider: 'open-design', model: 'deepseek-v4.1-flash-1214' } },
+        'session-2': { groupId: 'deep', home: { provider: 'apigoto', model: 'home-model' } },
+      },
+    } as ModelSwitchSettings
+    // The client decided the pick changed supplier; the Host must apply the
+    // same policy instead of keeping the routes-only state and ignoring it.
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-1', provider: 'magpie' })).toEqual({ status: 'released' })
+    expect(update).toHaveBeenCalledWith('model-switch', {
+      sessionGroupState: [{ session: 'session-2', groupId: 'deep', homeProvider: 'apigoto', homeModel: 'home-model', homeReasoningEffort: '' }],
+    })
+    // Same supplier, a missing provider (older client) or a twin route keeps it.
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-1', provider: 'open-design' })).toEqual({ status: 'kept' })
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-1' })).toEqual({ status: 'kept' })
+    expect(await releaseStoredGroup(h.ctx, stored, { sessionId: 'session-1', provider: 'ms-deep' })).toEqual({ status: 'kept' })
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
   it('still releases a group that pins a main model beside an unpinned one', async () => {
     const update = vi.fn(async () => undefined)
     const h = host({ settingsForm: { update } })

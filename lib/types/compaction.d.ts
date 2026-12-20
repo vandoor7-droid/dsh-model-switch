@@ -60,6 +60,26 @@ export interface CompactionMountTelemetry {
 /** The process-wide mount ledger, readable from a probe or a status line. */
 export declare const compactionMountTelemetry: CompactionMountTelemetry;
 /**
+ * Read-only production diagnostics for the manual and automatic routing seams.
+ *
+ * `manualCalls` advances only when the wrapped `compactNow` actually ran; an
+ * unwrapped service leaves it at zero while still writing a summary row. The
+ * mount counters say whether the live `ctx.compaction` service carried the
+ * wrapper marker after the row awaited it.
+ */
+export declare const compactionDiagnostics: {
+    mountsChecked: number;
+    mountsOwned: number;
+    mountsUnwrapped: number;
+    manualCalls: number;
+    lastManual: undefined | {
+        sessionId: string | undefined;
+        route: string;
+        maxTokens: number | undefined;
+        status: string;
+    };
+};
+/**
  * Record one successful mount.
  *
  * The gap to the previous mount is the churn signature this row cares about: a
@@ -396,6 +416,13 @@ export declare function compactionScope(ctx: Context, config?: PolicyBearingConf
  * @returns true when `ctx.compaction` exposes the engine's public entry points.
  */
 export declare function engineActive(ctx: Context): boolean;
+/**
+ * Whether the live compaction service is this module's routed wrapper rather
+ * than an unwrapped official engine that only knows the conversation route.
+ * @param service - the service resolved from `ctx.compaction`.
+ * @returns true only for an instance of the wrapper built here.
+ */
+export declare function isWrappedCompactionEngine(service: unknown): boolean;
 /**
  * Await one engine fiber, or its mount deadline.
  *

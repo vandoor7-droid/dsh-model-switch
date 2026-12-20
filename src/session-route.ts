@@ -27,6 +27,7 @@ import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/typ
 import { groupOfCanonical, type ProviderGroupConfig, type ProviderGroupExtras, type ProviderGroups } from './provider-group.js'
 import { configGroupOf, type ConfigGroup, type SessionGroupState } from './config-group.js'
 import { groupIdOfTwinRoute } from './twin-route.js'
+import { routesOnlyGroupApplies } from './group-pick-policy.js'
 
 /** Capabilities whose route can be derived per session. */
 export type CapabilityId = 'compaction' | 'autoReview' | 'title' | 'subagent' | 'memory' | 'vision' | 'timelineReport'
@@ -238,7 +239,9 @@ export function sessionGroupOf(
   const group = state === undefined || state.groupId === '' ? undefined : configGroupOf(settings?.configGroups, state.groupId)
   if (!present(provider)) return group?.routes
   // A real provider outranks a stale state: the user moved the session by hand.
-  if (group !== undefined && group.main === undefined) return group.routes
+  // A routes-only group belongs to the supplier the session ran before entering
+  // it; another supplier is a new default group, not the old group's routes.
+  if (group !== undefined && group.main === undefined && routesOnlyGroupApplies(state, provider)) return group.routes
   return groupOfCanonical(settings?.providerGroups, provider)
 }
 
@@ -545,19 +548,22 @@ function projectionProvider(ctx: Context, session: Session): string | undefined 
  * @param session - the session to resolve; undefined resolves to undefined.
  * @returns The provider, or undefined when nothing durable names one.
  */
-export function sessionProviderOf(ctx: Context, session: Session | undefined): string | undefined {
-  if (session === undefined) return undefined
+export function sessionProviderOf(ctx: Context, session: Session | undefined, fallbackProvider?: string): string | undefined {
+  const fallback = present(fallbackProvider) ? fallbackProvider.trim() : undefined
+  if (session === undefined) return fallback
   const selected = projectionProvider(ctx, session)
   if (selected !== undefined) return selected
+  // Each seam is probed on its own: a session stand-in may expose only one of
+  // them, and a missing `requestContext` must not hide a usable request header.
   try {
-    const context = session.requestContext()?.provider
+    const context = session.requestContext?.()?.provider
     if (present(context)) return context
-    const header = session.requestHeader()?.config.provider
+  } catch { /* try the next seam */ }
+  try {
+    const header = session.requestHeader?.()?.config?.provider
     if (present(header)) return header
-  } catch {
-    return undefined
-  }
-  return undefined
+  } catch { /* fall through to the caller's hint */ }
+  return fallback
 }
 
 /**

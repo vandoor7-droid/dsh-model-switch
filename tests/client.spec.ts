@@ -310,7 +310,24 @@ describe('Client ConfigForms surface', () => {
     const call = rpc.call.mock.calls[0] as unknown[]
     expect(call[0]).toBe('/api')
     expect(call[1]).toBe('plugin-rpc/model-switch')
-    expect(call[2]).toEqual({ endpoint: 'release-group', payload: { sessionId: 's1' } })
+    expect(call[2]).toEqual({ endpoint: 'release-group', payload: { sessionId: 's1', provider: 'magpie' } })
+    expect(owned.mutate).not.toHaveBeenCalled()
+  })
+
+  it('releases a routes-only group when the fresh pick changes supplier', async () => {
+    const routesOnly = {
+      subagentMode: 'follow-main',
+      configGroups: [{ groupId: 'free-01_1m', label: '', mainProvider: '', mainModel: '' }],
+      sessionGroupState: [{ session: 's1', groupId: 'free-01_1m', homeProvider: 'open-design', homeModel: 'deepseek-v4.1-flash-1214', homeReasoningEffort: '' }],
+    } as unknown as ModelSwitchSettingsView
+    const { registrations, rpc, owned } = ctxWith(routesOnly)
+    rpc.call.mockClear()
+    const switcher = registrations.find(item => item['id'] === 'model-switch-group')!
+    const face = (switcher.inject as () => { releaseStale(sessionId: string, provider: string): void })()
+    face.releaseStale('s1', 'magpie')
+    await vi.waitFor(() => expect(rpc.call).toHaveBeenCalled())
+    const call = rpc.call.mock.calls[0] as unknown[]
+    expect(call[2]).toEqual({ endpoint: 'release-group', payload: { sessionId: 's1', provider: 'magpie' } })
     expect(owned.mutate).not.toHaveBeenCalled()
   })
 })

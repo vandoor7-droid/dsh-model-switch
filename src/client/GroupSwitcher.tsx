@@ -144,15 +144,19 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   // switcher works even when the plugin RPC is unreachable.
   const projected = useProjection('modelSelection') as ModelSelectionProjection | undefined
   const current = projected?.next ?? undefined
-  const provider = (current?.provider ?? '').trim()
+  const pendingProvider = (current?.provider ?? '').trim()
   const nextModel = (current?.model ?? '').trim()
   const lastUsed = projected?.lastUsed ?? undefined
   const lastProvider = (lastUsed?.provider ?? '').trim()
   const lastModel = (lastUsed?.model ?? '').trim()
-  // The pending pick prices the coming request; a dormant conversation falls back to its last route.
+  // One route identity for every read and refresh: the pending pick prices the
+  // coming request; a dormant conversation falls back to the pair it last used.
+  // Never mix next's provider with lastUsed's model, or a stale Host header with
+  // the pending model: that half pair is unpriced and flaps the route key.
+  const provider = pendingProvider !== '' ? pendingProvider : lastProvider
   const effectiveModel = nextModel !== '' ? nextModel : lastModel
-  // A selection the next step uses that the latest request did not: the user just picked a model.
-  const freshPick = provider !== '' && nextModel !== '' && (lastProvider !== provider || lastModel !== nextModel)
+  // A pending selection the latest request did not use: the user just picked a model.
+  const freshPick = pendingProvider !== '' && nextModel !== '' && (lastProvider !== pendingProvider || lastModel !== nextModel)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -294,17 +298,21 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   const choose = (groupId: string): void => {
     setBusy(true)
     setError(null)
-    // Entering a group records the model the Session leaves behind; leaving a
-    // group keeps the one already stored.
-    const model = (current?.model ?? '').trim()
-    const effort = (current?.reasoningEffort ?? '').trim()
-    const home: HomeSelection | undefined = provider !== '' && model !== '' && !isTwinRoute(provider)
-      ? (effort === '' ? { provider, model } : { provider, model, reasoningEffort: effort })
-      : undefined
+    // Entering a group records the ordinary model the Session leaves behind;
+    // leaving a group keeps the one already stored. A pending pick is the coming
+    // route; after a completed turn `next` can be empty while `lastUsed` still
+    // carries the ordinary model that must come back on leaving.
+    const ordinary = [
+      pendingProvider !== '' && nextModel !== '' ? { provider: pendingProvider, model: nextModel, effort: (current?.reasoningEffort ?? '').trim() } : undefined,
+      lastProvider !== '' && lastModel !== '' ? { provider: lastProvider, model: lastModel, effort: (lastUsed?.reasoningEffort ?? '').trim() } : undefined,
+    ].find(candidate => candidate !== undefined && !isTwinRoute(candidate.provider))
+    const home: HomeSelection | undefined = ordinary === undefined
+      ? undefined
+      : (ordinary.effort === '' ? { provider: ordinary.provider, model: ordinary.model } : { provider: ordinary.provider, model: ordinary.model, reasoningEffort: ordinary.effort })
     void switchTo(sessionId, view.provider, groupId, home).then(() => {
       if (!aliveRef.current) return
       setBusy(false)
-      refreshHost(view.provider)
+      refreshHost(provider)
     }, (reason: unknown) => {
       if (!aliveRef.current) return
       setBusy(false)
@@ -319,8 +327,10 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
     }
     setOpen(true)
     // Opening re-prices the list: the over-threshold block depends on the
-    // context the Session carries right now, not on the mount-time answer.
-    refreshHost(view.provider)
+    // context the Session carries right now, not on the mount-time answer. Use
+    // the same projected provider as the mount effect, never the Host's stale
+    // request-header echo, so the route key cannot alternate between clicks.
+    refreshHost(provider)
   }
 
   /** Why one row cannot be chosen right now, when it cannot. */

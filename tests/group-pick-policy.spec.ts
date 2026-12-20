@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shouldReleaseGroupOnPick } from '../src/group-pick-policy.ts'
+import { routesOnlyGroupApplies, shouldReleaseGroupOnPick } from '../src/group-pick-policy.ts'
 import type { ConfigGroup, SessionGroupState } from '../src/config-group.ts'
 
 const routesOnly: ConfigGroup = { groupId: 'g', label: 'G', routes: {} } as ConfigGroup
@@ -17,5 +17,14 @@ describe('group release on main-model pick', () => {
     expect(shouldReleaseGroupOnPick(undefined, routesOnly, 'ark')).toBe(false)
     expect(shouldReleaseGroupOnPick({ groupId: 'g' }, routesOnly, 'ark')).toBe(false)
     expect(shouldReleaseGroupOnPick({ groupId: 'p', home: { provider: 'ark', model: 'x' } }, pinned, 'magpie')).toBe(true)
+  })
+  it('keeps a routes-only group applicable only to its home supplier while the home is known', () => {
+    expect(routesOnlyGroupApplies(state, 'magpie')).toBe(true)
+    expect(routesOnlyGroupApplies(state, 'open-design')).toBe(false)
+    expect(routesOnlyGroupApplies(state, '')).toBe(true)
+    expect(routesOnlyGroupApplies({ groupId: 'g' }, 'open-design')).toBe(true)
+    expect(routesOnlyGroupApplies({ groupId: 'g', home: { provider: '  ', model: 'm' } }, 'open-design')).toBe(true)
+    expect(routesOnlyGroupApplies(undefined, 'open-design')).toBe(true)
+    expect(shouldReleaseGroupOnPick(state, routesOnly, '  ')).toBe(false)
   })
 })

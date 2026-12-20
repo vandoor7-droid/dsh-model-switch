@@ -154,6 +154,18 @@ export function bridgePresetEntry(entry: Entry): boolean {
   return true
 }
 
+/** Read-only counters explaining whether the preset bridge reached live declarations. */
+export const presetBridgeDiagnostics = {
+  installed: false,
+  patchEvents: 0,
+  initEvents: 0,
+  entriesScanned: 0,
+  embeddedChanged: 0,
+  startupEntries: 0,
+  bridgedIds: [] as string[],
+  failures: [] as string[],
+}
+
 /** Contexts whose Loader listeners are already installed. */
 const bridgeInstalled = new WeakSet<object>()
 
@@ -172,19 +184,32 @@ export function installPresetBridge(ctx: Context): void {
   if (typeof (ctx as { on?: unknown }).on !== 'function') return
   if (bridgeInstalled.has(ctx)) return
   bridgeInstalled.add(ctx)
+  presetBridgeDiagnostics.installed = true
   const bridge = (entry: Entry): void => {
     try {
-      bridgePresetEntry(entry)
+      if (entry.options?.name === PRESET_PACKAGE) {
+        presetBridgeDiagnostics.entriesScanned += 1
+        if (bridgePresetEntry(entry)) {
+          presetBridgeDiagnostics.embeddedChanged += 1
+          const bridgedId = presetIdOf(entry)
+          if (!presetBridgeDiagnostics.bridgedIds.includes(bridgedId)) presetBridgeDiagnostics.bridgedIds.push(bridgedId)
+        }
+      }
     } catch (cause) {
+      const message = `${presetIdOf(entry)}: ${String(cause)}`
+      presetBridgeDiagnostics.failures.push(message.slice(0, 300))
+      if (presetBridgeDiagnostics.failures.length > 32) presetBridgeDiagnostics.failures.shift()
       ctx.logger.warn(`model-switch: failed to bridge agent preset ${presetIdOf(entry)}`)
       ctx.logger.warn(cause)
     }
   }
   ctx.on('loader/patch-context', async (entry, next) => {
+    presetBridgeDiagnostics.patchEvents += 1
     bridge(entry)
     await next()
   }, { prepend: true })
   ctx.on('loader/entry-init', entry => {
+    presetBridgeDiagnostics.initEvents += 1
     // The constructor fires before the Loader assigns `options`; bridge once
     // they are stored, which is still before the entry imports its plugin.
     void Promise.resolve().then(() => bridge(entry))
@@ -218,7 +243,9 @@ export async function bridgeAgentPresets(ctx: Context): Promise<readonly string[
   if (loader === undefined) return []
   installPresetBridge(ctx)
   const bridged: string[] = []
-  for (const entry of presetEntries(loader)) {
+  const liveEntries = presetEntries(loader)
+  presetBridgeDiagnostics.startupEntries = liveEntries.length
+  for (const entry of liveEntries) {
     const id = presetIdOf(entry)
     try {
       const { config, changed } = bridgePresetConfig(entry.options?.config)
@@ -231,6 +258,8 @@ export async function bridgeAgentPresets(ctx: Context): Promise<readonly string[
       }
       bridged.push(id)
     } catch (error) {
+      presetBridgeDiagnostics.failures.push(`${id}: ${String(error)}`.slice(0, 300))
+      if (presetBridgeDiagnostics.failures.length > 32) presetBridgeDiagnostics.failures.shift()
       ctx.logger.warn(`model-switch: failed to bridge agent preset ${id}: ${String(error)}`)
     }
   }

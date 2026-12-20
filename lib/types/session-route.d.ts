@@ -244,7 +244,7 @@ export declare function prepareModelSelectionProjection(ctx: Context): Promise<b
  * @param session - the session to resolve; undefined resolves to undefined.
  * @returns The provider, or undefined when nothing durable names one.
  */
-export declare function sessionProviderOf(ctx: Context, session: Session | undefined): string | undefined;
+export declare function sessionProviderOf(ctx: Context, session: Session | undefined, fallbackProvider?: string): string | undefined;
 /**
  * The subagent route one exact session's spawns should use.
  * @param ctx - context used for the optional session reads.

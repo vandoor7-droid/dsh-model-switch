@@ -71,6 +71,17 @@ export declare function presetEntry(loader: Loader | undefined, id: string): Ent
  * @returns Whether the row's stored config changed.
  */
 export declare function bridgePresetEntry(entry: Entry): boolean;
+/** Read-only counters explaining whether the preset bridge reached live declarations. */
+export declare const presetBridgeDiagnostics: {
+    installed: boolean;
+    patchEvents: number;
+    initEvents: number;
+    entriesScanned: number;
+    embeddedChanged: number;
+    startupEntries: number;
+    bridgedIds: string[];
+    failures: string[];
+};
 /**
  * Keep every declaration bridged as the Loader creates and mounts it.
  *

@@ -257,7 +257,7 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
         }
         if (connectionRpc === undefined) { local(); return }
         // The Host reads and writes the live settings: this client's snapshot can be older than the state.
-        void callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'release-group', { sessionId }).then(response => {
+        void callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'release-group', { sessionId, provider }).then(response => {
           if (response.ok) done(); else local()
         }, () => local())
       },

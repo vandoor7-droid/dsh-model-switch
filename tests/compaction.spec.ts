@@ -717,3 +717,137 @@ describe('manual compactNow override', () => {
     expect(events[0]).toMatchObject({ sessionId: 's-manual', route: { provider: 'magpie', model: 'group/free-1m' }, maxTokens: 16_384, before, after })
   })
 })
+
+
+describe('manual compactNow explicit session binding', () => {
+  it('keeps the group route when maintenance runs the summary outside the AsyncLocalStorage context', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const real = {
+      stream(options: Record<string, unknown>) {
+        seen.push({ provider: options.provider, model: options.model, maxTokens: options.maxTokens, purpose: options.purpose, sessionId: options.sessionId })
+        return (async function* () {})()
+      },
+      async resolveModelInfo(provider: string, model: string) { return { provider, id: model, name: model } },
+    }
+    // The fallback resolver deliberately returns nothing: only the explicit
+    // manual binding can supply the route in this test.
+    const llm = compactionLlm(real as never, () => undefined)
+    class DetachedMaintenance {
+      config = {}
+      ctx: { llm: unknown }
+      private release!: () => void
+      private settled!: Promise<{ compactionId: string }>
+      private job?: () => Promise<{ compactionId: string }>
+      constructor(_config: unknown, ctx: { llm: unknown }) {
+        this.ctx = ctx
+        // Register the continuation in the constructor, before the manual
+        // override exists. Resolving the gate later runs the job in this
+        // captured context, exactly like a host queue that drops ALS.
+        const gate = new Promise<void>(resolve => { this.release = resolve })
+        this.settled = gate.then(() => this.job!())
+      }
+      async compactIfNeeded(): Promise<null> { return null }
+      async compactNow(agent: { session: { id: string } }): Promise<{ compactionId: string }> {
+        const sessionId = agent.session.id
+        this.job = async () => {
+          for await (const _chunk of (this.ctx.llm as CompactionLlm).stream({
+            provider: 'orig', model: 'orig', purpose: 'compaction', sessionId, maxTokens: 65_536, messages: [],
+          } as never)) { /* drain */ }
+          return { compactionId: 'detached' }
+        }
+        this.release()
+        return this.settled
+      }
+    }
+    const Bound = sessionBoundEngine(DetachedMaintenance as never, undefined, undefined, {
+      manualRoute: () => ({ provider: 'magpie', model: 'group/free-1m' }),
+    }) as unknown as new (config: unknown, ctx: { llm: unknown }) => DetachedMaintenance
+    const engine = new Bound({}, { llm })
+    await expect(engine.compactNow({ session: { id: 's-lost' } })).resolves.toEqual({ compactionId: 'detached' })
+    expect(seen[0]).toEqual({ provider: 'magpie', model: 'group/free-1m', maxTokens: 65_536, purpose: 'compaction', sessionId: 's-lost' })
+
+    // The binding lives only for that call: a later auto compaction of the same
+    // session and any call for another session keep the engine route.
+    for await (const _chunk of (engine.ctx.llm as CompactionLlm).stream({
+      provider: 'orig', model: 'orig', purpose: 'compaction', sessionId: 's-lost', maxTokens: 65_536, messages: [],
+    } as never)) { /* drain */ }
+    for await (const _chunk of (engine.ctx.llm as CompactionLlm).stream({
+      provider: 'orig', model: 'orig', purpose: 'compaction', sessionId: 's-other', maxTokens: 65_536, messages: [],
+    } as never)) { /* drain */ }
+    expect(seen.slice(1).map(call => [call.provider, call.model])).toEqual([['orig', 'orig'], ['orig', 'orig']])
+  })
+
+  it('removes the explicit binding when the engine rejects the manual call', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const real = {
+      stream(options: Record<string, unknown>) {
+        seen.push({ provider: options.provider, model: options.model })
+        return (async function* () {})()
+      },
+      async resolveModelInfo(provider: string, model: string) { return { provider, id: model, name: model } },
+    }
+    const llm = compactionLlm(real as never, () => undefined)
+    class Rejecting {
+      config = {}
+      ctx: { llm: unknown }
+      constructor(_config: unknown, ctx: { llm: unknown }) { this.ctx = ctx }
+      async compactIfNeeded(): Promise<null> { return null }
+      async compactNow(): Promise<never> { throw new Error('agent already has active work') }
+    }
+    const Bound = sessionBoundEngine(Rejecting as never, undefined, undefined, {
+      manualRoute: () => ({ provider: 'magpie', model: 'group/free-1m' }),
+      manualMaxTokens: 16_384,
+    }) as unknown as new (config: unknown, ctx: { llm: unknown }) => Rejecting
+    const engine = new Bound({}, { llm })
+    await expect(engine.compactNow()).rejects.toThrow('already has active work')
+    for await (const _chunk of (engine.ctx.llm as CompactionLlm).stream({
+      provider: 'orig', model: 'orig', purpose: 'compaction', sessionId: 's-rejected', maxTokens: 65_536, messages: [],
+    } as never)) { /* drain */ }
+    expect(seen[0]).toEqual({ provider: 'orig', model: 'orig' })
+  })
+
+  it('rewrites the official summarize hook when the engine context holds the raw llm, not the proxy', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const rawLlm = {
+      stream(options: Record<string, unknown>) {
+        seen.push({ provider: options.provider, model: options.model, maxTokens: options.maxTokens, purpose: options.purpose })
+        return (async function* () {})()
+      },
+      async resolveModelInfo(provider: string, model: string) { return { provider, id: model, name: model } },
+    }
+    // The engine's ctx.llm is deliberately the raw adapter: in the failing preset
+    // realm the module that built the wrapper had no proxy on this instance, so
+    // neither ALS nor the session map could reach the stream. The hook itself
+    // must carry the route through the official config object.
+    class OfficialShape {
+      config: Record<string, unknown>
+      ctx: { llm: unknown }
+      constructor(_config: unknown, ctx: { llm: unknown }) {
+        this.ctx = ctx
+        this.config = { summarizationProvider: 'conversation', summarizationModel: 'conversation-model', maxTokens: 65_536, modelPolicies: [], headroomTokens: 1_024, thresholdRatio: 0.8, retainRatio: 0.16 }
+      }
+      async compactIfNeeded(): Promise<null> { return null }
+      protected async summarize(_input: unknown, agent: { session: { id: string } }): Promise<unknown> {
+        for await (const _chunk of (this.ctx.llm as { stream(options: unknown): AsyncIterable<unknown> }).stream({
+          provider: this.config.summarizationProvider, model: this.config.summarizationModel, maxTokens: this.config.maxTokens, purpose: 'compaction', sessionId: agent.session.id,
+        })) { /* drain */ }
+        return { provider: this.config.summarizationProvider, model: this.config.summarizationModel, maxTokens: this.config.maxTokens }
+      }
+      async compactNow(agent: { session: { id: string } }): Promise<unknown> {
+        return { compactionId: 'hook', summary: await this.summarize({}, agent) }
+      }
+    }
+    const Bound = sessionBoundEngine(OfficialShape as never, undefined, undefined, {
+      manualRoute: () => ({ provider: 'ark', model: 'ark-code-latest' }),
+      manualMaxTokens: 32_768,
+    }) as unknown as new (config: unknown, ctx: { llm: unknown }) => OfficialShape
+    const engine = new Bound({}, { llm: rawLlm })
+    const before = engine.config
+    const result = await engine.compactNow({ session: { id: 's-hook' } }) as { summary: { provider: string; model: string; maxTokens: number } }
+    expect(seen).toEqual([{ provider: 'ark', model: 'ark-code-latest', maxTokens: 32_768, purpose: 'compaction' }])
+    expect(result.summary).toEqual({ provider: 'ark', model: 'ark-code-latest', maxTokens: 32_768 })
+    // The shared engine config is never edited: the override lived on a per-call scope.
+    expect(engine.config).toBe(before)
+    expect(engine.config).toMatchObject({ summarizationProvider: 'conversation', summarizationModel: 'conversation-model', maxTokens: 65_536 })
+  })
+})

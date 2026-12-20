@@ -4,6 +4,7 @@ import type { ConfigGroup } from '../src/config-group.js'
 import type { ModelSwitchSettings } from '../src/host-settings.js'
 import { activeGroupId, answerConfigGroupView, configGroupSwitchView } from '../src/config-group-view.js'
 import type { GroupProviderRuntime } from '../src/twin-adapter.js'
+import { prepareModelSelectionProjection } from '../src/session-route.js'
 
 const DEEP: ConfigGroup = {
   groupId: 'deep',
@@ -28,6 +29,15 @@ describe('activeGroupId', () => {
     // A stale state for a main-model group does not make the session "in" it.
     expect(activeGroupId({ ...SETTINGS, sessionGroupState: { s1: { groupId: 'deep' } } } as ModelSwitchSettings, 'apigoto', 's1')).toBe('')
     expect(activeGroupId(SETTINGS, 'apigoto', 's1')).toBe('')
+  })
+
+  it('keeps a routes-only group only for the supplier the session came from', () => {
+    const settings = { ...SETTINGS, sessionGroupState: { s1: { groupId: 'routes', home: { provider: 'open-design', model: 'deepseek-v4.1-flash-1214' } } } } as ModelSwitchSettings
+    expect(activeGroupId(settings, 'open-design', 's1')).toBe('routes')
+    // The official seat picked a model of another supplier: the group no longer
+    // claims the session even before the release write reaches the settings.
+    expect(activeGroupId(settings, 'magpie', 's1')).toBe('')
+    expect(activeGroupId(settings, '', 's1')).toBe('routes')
   })
 })
 
@@ -91,11 +101,21 @@ describe('configGroupSwitchView', () => {
 })
 
 /** A Host with one session, a meter and a route registry. */
-function host(options: { headerProvider?: string; used?: number; registered?: boolean } = {}) {
+function host(options: { headerProvider?: string; used?: number; registered?: boolean; pendingProvider?: string } = {}) {
   const session = { requestHeader: () => ({ config: { provider: options.headerProvider ?? 'apigoto', model: 'gpt-6.1-sol' } }) }
   const services: Record<string, unknown> = {
     sessions: { get: (id: string) => (id === 'session-1' ? session : undefined) },
     tokenMeter: { measure: () => ({ totalTokens: options.used ?? 1_000 }) },
+    ...(options.pendingProvider === undefined ? {} : {
+      sessionProjections: {
+        register: () => Promise.resolve({
+          stateOf: () => ({
+            lastUsed: { provider: options.headerProvider ?? 'apigoto', model: 'gpt-6.1-sol' },
+            pending: { provider: options.pendingProvider, model: 'picked-model' },
+          }),
+        }),
+      },
+    }),
   }
   const ctx = { get: (name: string) => services[name] } as unknown as Context
   const runtime = {
@@ -128,6 +148,25 @@ describe('answerConfigGroupView', () => {
     const h = host({ registered: false })
     const view = await answerConfigGroupView(h.ctx, SETTINGS, h.runtime, { sessionId: 'session-1' })
     expect(view.groups[1]).toMatchObject({ blocked: 'unavailable', detail: '主模型所属供应商未注册' })
+  })
+
+  it('reports the pending supplier instead of a stale request header and falls back to default', async () => {
+    const routes = {
+      ...SETTINGS,
+      sessionGroupState: { 'session-1': { groupId: 'routes', home: { provider: 'apigoto', model: 'gpt-6.1-sol' } } },
+    } as ModelSwitchSettings
+    const h = host({ headerProvider: 'ms-deep', pendingProvider: 'magpie' })
+    expect(await prepareModelSelectionProjection(h.ctx)).toBe(true)
+    const changed = await answerConfigGroupView(h.ctx, routes, h.runtime, { sessionId: 'session-1', provider: 'magpie' })
+    expect(changed.provider).toBe('magpie')
+    expect(changed.activeId).toBe('')
+    expect(changed.groups[0]).toMatchObject({ id: '', active: true })
+
+    const same = host({ headerProvider: 'ms-deep', pendingProvider: 'apigoto' })
+    expect(await prepareModelSelectionProjection(same.ctx)).toBe(true)
+    const kept = await answerConfigGroupView(same.ctx, routes, same.runtime, { sessionId: 'session-1' })
+    expect(kept.provider).toBe('apigoto')
+    expect(kept.activeId).toBe('routes')
   })
 
   it('falls back to the provider the client names for an unknown session', async () => {

@@ -16,6 +16,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import { configGroupOf, dropSessionGroupState, type ConfigGroup, type SessionGroupHome, type SessionGroupStateEntry } from './config-group.js'
 import { MODEL_SWITCH_CONFIG_ID } from './client-contract.js'
 import { groupIdOfTwinRoute, twinRouteOf } from './twin-route.js'
+import { shouldReleaseGroupOnPick } from './group-pick-policy.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import type { ModelSwitchSettings } from './host-settings.js'
@@ -308,19 +309,22 @@ export async function releaseStoredGroup(
   settings: ModelSwitchSettings | undefined,
   request: unknown,
 ): Promise<GroupReleaseResult> {
-  const body = (request !== null && typeof request === 'object' ? request : {}) as { sessionId?: unknown }
+  const body = (request !== null && typeof request === 'object' ? request : {}) as { sessionId?: unknown; provider?: unknown }
   const sessionId = textOf(body.sessionId)
+  const nextProvider = textOf(body.provider)
   if (sessionId === '') return { status: 'unavailable', reason: 'no-session' }
   const stored = settings?.sessionGroupState?.[sessionId]
   if (stored === undefined || stored.groupId === '') return { status: 'absent' }
-  // A group that pins no main model never moves the session onto a hidden route:
-  // entering it only swaps capability routes, so the provider stays the ordinary
-  // one the model seat can resolve. A fresh model pick on that provider is not the
-  // user leaving the group, and dropping the state would silently send the
-  // session back to the default group. The `session/event` guard above already
-  // knows this rule; the release path has to honour it too.
+  // A group that pins no main model stays on the ordinary provider, so a fresh
+  // pick of the SAME supplier is not leaving it. Switching the main model to
+  // another supplier does leave it: that supplier's default group is the new
+  // home. The shared policy also decides this on the client; the Host must
+  // honour the same rule here instead of keeping every routes-only pick.
   const group = configGroupOf(settings?.configGroups, stored.groupId)
-  if (group !== undefined && group.main === undefined) return { status: 'kept' }
+  if (group !== undefined && group.main === undefined) {
+    if (nextProvider === '' || groupIdOfTwinRoute(nextProvider) !== undefined) return { status: 'kept' }
+    if (!shouldReleaseGroupOnPick(stored, group, nextProvider)) return { status: 'kept' }
+  }
   const entries: SessionGroupStateEntry[] = Object.entries(settings?.sessionGroupState ?? {}).map(([session, row]) => ({
     session,
     groupId: row.groupId,
@@ -392,7 +396,15 @@ export function installSessionGroupApply(
     const state = settings?.sessionGroupState?.[sessionId]
     if (state === undefined || state.groupId === '') return
     const group = configGroupOf(settings?.configGroups, state.groupId)
-    if (group?.main === undefined) return
+    if (group?.main === undefined) {
+      // A routes-only group follows the supplier the session ran before entering
+      // it. A pick on another supplier is the user leaving; the same supplier
+      // (or an unrecorded home) keeps the capabilities routed through the group.
+      const home = (state.home?.provider ?? '').trim()
+      if (group === undefined || home === '' || provider === home) return
+      left.add(session)
+      return
+    }
     // Still the group's own route (or its vision twin): nothing left the group.
     if (groupIdOfTwinRoute(provider) === group.groupId) return
     // Only a session that actually ran on the group's route can leave it; a

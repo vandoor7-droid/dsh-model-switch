@@ -17,6 +17,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { configGroupOf, type ConfigGroup } from './config-group.js'
 import { groupIdOfTwinRoute } from './twin-route.js'
+import { routesOnlyGroupApplies } from './group-pick-policy.js'
+import { sessionProviderOf } from './session-route.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 import type { EffectiveContextPlan } from './context-window-sync.js'
@@ -87,7 +89,7 @@ export function activeGroupId(settings: ConfigGroupSwitchSettings | undefined, p
   const state = sessionId === undefined ? undefined : settings?.sessionGroupState?.[sessionId]
   if (state === undefined || state.groupId === '') return ''
   const group = configGroupOf(settings?.configGroups, state.groupId)
-  return group !== undefined && group.main === undefined ? group.groupId : ''
+  return group !== undefined && group.main === undefined && routesOnlyGroupApplies(state, provider) ? group.groupId : ''
 }
 
 /**
@@ -247,13 +249,11 @@ export async function answerConfigGroupView(
   const body = (request !== null && typeof request === 'object' ? request : {}) as ConfigGroupSwitchRequest
   const sessionId = textOf(body.sessionId)
   const session = sessionOf(ctx, sessionId)
-  let headerProvider = ''
-  try {
-    headerProvider = textOf(session?.requestHeader?.()?.config?.provider)
-  } catch {
-    headerProvider = ''
-  }
-  const provider = headerProvider !== '' ? headerProvider : textOf(body.provider)
+  // Same source order the client already uses: the pending selection prices the
+  // coming request, then the consumed selection, then the logged request, then
+  // the caller's hint. A header that still names yesterday's supplier must not
+  // keep the old group active after the user picked a new one.
+  const provider = sessionProviderOf(ctx, session as never, textOf(body.provider)) ?? ''
   const windows = new Map<string, GroupWindow | undefined>()
   const unavailable = new Map<string, string | undefined>()
   for (const group of settings?.configGroups ?? []) {
