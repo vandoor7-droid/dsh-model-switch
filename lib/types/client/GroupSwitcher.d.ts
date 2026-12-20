@@ -3,9 +3,10 @@
  * a one-click switch to any global group.
  *
  * Registered at `conversation.input.right`, the row immediately left of the
- * model seat. The control stays invisible unless at least one
- * global group is configured, so a deployment that never created one sees no
- * new chrome at all.
+ * model seat. The control stays visible even when no global group has been
+ * configured: the trigger then names the provider default and the menu offers
+ * only that row, so the composer layout does not depend on whether a group
+ * exists.
  *
  * A switch is session-local: the write lands on this Session's state only, so
  * another Session keeps its own group and every new Session still starts on the

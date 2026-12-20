@@ -176,6 +176,19 @@ describe('Client ConfigForms surface', () => {
     stop()
   })
 
+  it('keeps the group control available locally when no global group is configured', () => {
+    const { registrations } = ctxWith()
+    const switcher = registrations.find(item => item['id'] === 'model-switch-group')!
+    const face = (switcher.inject as () => {
+      loadLocal(sessionId: string, provider: string): { provider: string; activeId: string; groups: Array<{ id: string; active: boolean }> } | undefined
+    })()
+    expect(face.loadLocal('s1', 'codex')).toMatchObject({
+      provider: 'codex',
+      activeId: '',
+      groups: [{ id: '', active: true }],
+    })
+  })
+
   it('exposes no Main-default editing surface on the settings face', () => {
     const { registration } = ctxWith()
     expect(installComposerPicker).toHaveBeenCalled()

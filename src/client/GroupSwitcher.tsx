@@ -3,9 +3,10 @@
  * a one-click switch to any global group.
  *
  * Registered at `conversation.input.right`, the row immediately left of the
- * model seat. The control stays invisible unless at least one
- * global group is configured, so a deployment that never created one sees no
- * new chrome at all.
+ * model seat. The control stays visible even when no global group has been
+ * configured: the trigger then names the provider default and the menu offers
+ * only that row, so the composer layout does not depend on whether a group
+ * exists.
  *
  * A switch is session-local: the write lands on this Session's state only, so
  * another Session keeps its own group and every new Session still starts on the
@@ -274,8 +275,10 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   // onClose changes, and an inline arrow would do that on every render.
   const closeMenu = useCallback((): void => { setOpen(false) }, [])
 
-  // The default alone is not a menu.
-  if (view === undefined || view.groups.length < 2) return null
+  // The default row alone still renders the control: a deployment that never
+  // created a global group sees the switcher naming the provider default, and
+  // its menu offers only that row. Only an absent or empty view stays blank.
+  if (view === undefined || view.groups.length === 0) return null
   const active = view.groups.find(group => group.active)
   const activeLabel = active === undefined || active.label === ''
     ? (active?.id === '' || active === undefined ? t('menu.default') : active.id)

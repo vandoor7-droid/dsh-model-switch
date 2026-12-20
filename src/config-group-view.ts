@@ -144,10 +144,10 @@ export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | unde
  * The Host prices a switch, so its rows win: they carry the window, the block
  * and the route availability. Its snapshot can still predate a settings write —
  * a group saved a moment ago is absent there — so a row only the local view
- * knows is kept rather than dropped. Without this, saving a group left the
- * composer control hidden until a remount, because one row is not a menu.
+ * knows is kept rather than dropped. Without this, a group saved a moment ago
+ * could stay missing from the composer menu until a remount.
  * @param host - the Host answer, when one arrived.
- * @param local - the answer built from the client settings, when they hold any group.
+ * @param local - the answer built from the client settings, always at least the default row.
  * @returns the union, or whichever side exists.
  */
 export function mergeSwitchViews(

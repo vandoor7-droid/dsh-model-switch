@@ -15,6 +15,9 @@
  * Everything else passes through untouched, and anything this module does not
  * recognise is left as it is: an unknown route stays visible, and a directory
  * whose snapshot is not shaped like the one the seat reads is never rewritten.
+ * A deployment with no configured global group has nothing to project: its
+ * directory's state, load and select are handed through without cloning or
+ * mapping, so the official seat keeps its own snapshot identity and behaviour.
  *
  * @module
  */
@@ -167,13 +170,20 @@ function mapSelection(selection: Selection, current: unknown, groups: readonly C
   return { ...selection, provider: twinRouteOf(group.groupId) }
 }
 
-/** One directory with its state projected and its picks mapped. */
+/** One directory with its state projected and its picks mapped while groups exist. */
 function wrapDirectory(directory: Directory, read: () => unknown): Directory {
   const store = directory.store
   const project = projectorOf(read)
+  /** Whether a configured global group gives this projection something to do. */
+  const projecting = (): boolean => groupsOf(read).length > 0
   const projectedStore = new Proxy(store, {
     get(target, property) {
-      if (property === 'getSnapshot') return () => project(target.getSnapshot())
+      if (property === 'getSnapshot') {
+        return () => {
+          const state = target.getSnapshot()
+          return projecting() ? project(state) : state
+        }
+      }
       const value = Reflect.get(target, property, target) as unknown
       return typeof value === 'function' ? value.bind(target) : value
     },
@@ -181,9 +191,15 @@ function wrapDirectory(directory: Directory, read: () => unknown): Directory {
   return new Proxy(directory, {
     get(target, property) {
       if (property === 'store') return projectedStore
-      if (property === 'load') return async () => project(await target.load())
+      if (property === 'load') {
+        return () => projecting() ? target.load().then(project) : target.load()
+      }
       if (property === 'select') {
-        return (selection: Selection) => target.select(mapSelection(selection, currentOf(store), groupsOf(read)))
+        return (selection: Selection) => {
+          const groups = groupsOf(read)
+          if (groups.length === 0) return target.select(selection)
+          return target.select(mapSelection(selection, currentOf(store), groups))
+        }
       }
       const value = Reflect.get(target, property, target) as unknown
       return typeof value === 'function' ? value.bind(target) : value

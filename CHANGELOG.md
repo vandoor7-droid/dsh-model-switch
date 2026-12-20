@@ -1,3 +1,13 @@
+## v0.22.3
+
+- **未创建任何全局组时也显示配置组选择器**：`GroupSwitcher` 不再因只有默认行而返回 `null`；触发按钮显示「默认（供应商默认组）」，菜单只有默认一项；`loadLocal` 零组时同样返回默认行，因此首次客户端渲染即可出现，不依赖 Host RPC 先回答。`PlanReviewCard` 内组选择器保持不变。
+- **零全局组时模型目录投影完全透传**：`installModelDirectoryProjection` 在 `configGroups` 为空时对官方 `ModelDirectory` 的 `getSnapshot()` 返回原状态引用、`load()`/`select()` 原样转发，仅在至少存在一个有效全局组时才隐藏孪生路由、改写 provider 与映射同源选择。这是针对旧宿主 DSH 0.2.2-rc.5 上「模型选择器点其他模型卡住」的防御性加固；隔离 lab 在单插件及多插件旧 profile 均未能复现该现象，因此不宣称已定位真实旧宿主上的唯一根因。
+- 测试：新增零组透传、保存首个组后启用投影、零组本地默认行视图、单组仍渲染等用例；`pnpm run check` 全绿——**99 文件 / 1249 测试** + pack 闸门。
+- 无头 lab 验收（virtual / 零真实额度）：
+  - rc.5 隔离平面（DSH 0.2.2-rc.5、0.22.3 工件）：`D:/dsh-artifacts/oldhost-update-diag/evidence/ms-diag-0223-release-report.json`——零全局组时切换器显示「默认（供应商默认组）」且菜单仅默认一项；官方模型选择器由 `ark-code-latest` 切到 `gpt-6.1-sol`，发送虚拟消息后探针下一轮记录模型 `gpt-6.1-sol`，无 console 异常。新建全局组无需刷新即出现在菜单、进组后座位显示源模型的补充冒烟见 `D:/dsh-artifacts/oldhost-update-diag/evidence/ms-diag-0223-final2-console.log`。
+  - rc.3 隔离平面（DSH 0.3.0-rc.3、0.22.3 工件）：`D:/dsh-artifacts/rc3-0-lab/evidence/probe-v0223.json` `pass:true`——零组选择器显示「默认（供应商默认组） 1M」、连续 14 次真实点击数字不消失、首条虚拟消息后读数保留，探针记录模型 `deepseek-flash`/`mimo-v2.6-flash`/`gpt-6.1-sol`。
+- 回滚：`git revert` 本次提交即可回到 0.22.2 行为；不涉及设置 schema 变更。
+
 ## v0.22.2
 
 - **空白新会话在发送首条消息前也显示配置组的上下文数字**：官方 `modelSelection` 投影对未发消息的新对话初始为 `{lastUsed:null,next:null}`，客户端因此传空 provider/model，Host 的 `effectiveContextForSession` 原本直接返回 `undefined`。现在请求与 live header 都没有完整路由时，Host 读取官方 `agentDefaultModel.currentSelection()` 的部署默认 provider/model 作为定价起点，仍按原有供应商组/能力路由计算有效窗口、触发线与预留；完整显式路由仍最优先，只给半对时不与默认模型混拼，默认服务缺席时保持原样不猜值。

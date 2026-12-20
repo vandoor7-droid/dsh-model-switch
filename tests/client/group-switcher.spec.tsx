@@ -205,10 +205,23 @@ async function open(buttons: () => HTMLButtonElement[]): Promise<void> {
 }
 
 describe('GroupSwitcher', () => {
-  it('renders nothing while the provider has a single group', async () => {
+  it('shows the default-only switcher when no global group is configured', async () => {
     const load = vi.fn(async () => view([{ id: '', label: '', active: true, blocked: 'already-active' }]))
-    const { container } = await mount(load)
-    expect(container.innerHTML).toBe('')
+    const { buttons } = await mount(load)
+    const trigger = triggerOf(buttons())
+    expect(trigger.getAttribute('aria-label')).toBe('trigger.aria:menu.default')
+    expect(trigger.textContent).toContain('menu.default')
+    await open(buttons)
+    const rows = buttons().filter(button => button.getAttribute('role') === 'menuitem')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]?.textContent).toContain('menu.default')
+  })
+
+  it('shows the default-only switcher from the local view when the Host has not answered', async () => {
+    const load = vi.fn(async () => undefined)
+    const { buttons } = await mount(load, { local: view([{ id: '', label: '', active: true }]) })
+    const trigger = triggerOf(buttons())
+    expect(trigger.textContent).toContain('menu.default')
   })
 
   it('renders nothing before the view arrives', async () => {
@@ -438,7 +451,7 @@ describe('GroupSwitcher', () => {
       groups: [{ id: '', label: '', active: true }, { id: 'free', label: 'Free', active: false }],
     }
     const { container, subscribe, settingsListeners } = await mount(load, { local, subscribe: true })
-    // One row is not a menu, and the merge keeps the local group visible anyway.
+    // The merge keeps the local group visible before the Host answer catches up.
     expect(container.querySelector('button')).not.toBeNull()
     expect(subscribe).toHaveBeenCalledOnce()
     expect(settingsListeners.size).toBe(1)

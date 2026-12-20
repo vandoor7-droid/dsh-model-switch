@@ -111,6 +111,48 @@ describe('installModelDirectoryProjection', () => {
     expect(store.getSnapshot()).not.toBe(next)
   })
 
+  it('passes the official directory through untouched when no global group exists', async () => {
+    const state: State = {
+      groups: [{ id: 'apigoto', name: 'Apigoto', models: [{ id: 'gpt-6.1-sol', name: 'GPT 6.1 Sol' }] }],
+      current: { provider: 'apigoto', model: 'gpt-6.1-sol' },
+      pending: null,
+      status: 'ready',
+    }
+    const d = fakeDirectory(structuredClone(state))
+    const raw = d.directory.store.getSnapshot()
+    const spy = vi.spyOn(d.directory.store, 'getSnapshot')
+    const h = host({ s1: d }, [])
+    const wrapped = h.resolver.directoryFor('s1')
+    expect(wrapped).not.toBe(d.directory)
+    expect(wrapped.store.getSnapshot()).toBe(raw)
+    expect(await wrapped.load()).toBe(raw)
+    spy.mockClear()
+    const selection = { provider: 'apigoto', model: 'mimo-v2.6-flash' }
+    await wrapped.select(selection)
+    expect(d.selected).toEqual([selection])
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('turns projection on when the first global group is saved', async () => {
+    const d = fakeDirectory(structuredClone(IN_GROUP))
+    let groups: unknown = []
+    const resolver = { directoryFor: () => d.directory }
+    const ctx = {
+      get: (name: string) => (name === 'modelDirectories' ? resolver : undefined),
+      effect: (fn: () => void | (() => void)) => { fn(); return () => undefined },
+    } as unknown as ClientContext
+    installModelDirectoryProjection(ctx, () => groups)
+    const wrapped = resolver.directoryFor()
+    expect(wrapped.store.getSnapshot()).toBe(d.directory.store.getSnapshot())
+    groups = GROUPS
+    const projected = wrapped.store.getSnapshot() as State
+    expect(projected).not.toBe(d.directory.store.getSnapshot())
+    expect(projected.groups?.map(group => group.id)).toEqual(['apigoto', 'ark'])
+    expect(projected.current).toEqual({ provider: 'apigoto', model: 'gpt-6.1-sol' })
+    await wrapped.select({ provider: 'apigoto', model: 'gpt-6.1-sol' })
+    expect(d.selected).toEqual([{ provider: 'ms-deep', model: 'gpt-6.1-sol' }])
+  })
+
   it('projects what load returns', async () => {
     const d = fakeDirectory(structuredClone(IN_GROUP))
     const h = host({ s1: d })

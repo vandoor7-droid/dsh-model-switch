@@ -202,9 +202,10 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       },
       // Built from the settings the client already holds: no RPC, so the switcher
       // still lists groups and marks the active one when the host is unreachable.
+      // With no global group configured it still returns the default row, so the
+      // control appears from the first client render instead of waiting for the Host.
       loadLocal: (sessionId: string, provider: string) => {
         const value = owned.getSnapshot().value
-        if ((value?.configGroups ?? []).length === 0) return undefined
         return configGroupSwitchView(
           { configGroups: normalizeConfigGroups(value?.configGroups), sessionGroupState: normalizeSessionGroupState(value?.sessionGroupState) },
           { provider, sessionId },

@@ -15,6 +15,9 @@
  * Everything else passes through untouched, and anything this module does not
  * recognise is left as it is: an unknown route stays visible, and a directory
  * whose snapshot is not shaped like the one the seat reads is never rewritten.
+ * A deployment with no configured global group has nothing to project: its
+ * directory's state, load and select are handed through without cloning or
+ * mapping, so the official seat keeps its own snapshot identity and behaviour.
  *
  * @module
  */
