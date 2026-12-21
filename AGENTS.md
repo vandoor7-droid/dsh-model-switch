@@ -59,3 +59,9 @@ This repository inherits `../AGENTS.md`; read it before changing this checkout.
 - 发布前无头浏览器 lab 验收（2026-12-05 用户要求固化，**硬闸门**）：任何升版本发布，打标签前必须用**无头**浏览器在 lab 平面跑完验收并留证——① 相关设置卡的渲染断言（截图落盘）；② auto preset 会话的行为断言（探针无 reviewer 请求 + `capabilities.status.skippedReadOnly` 计数变化）；③ 证据路径写进 `CHANGELOG` 条目。真正无头的手段为无界面 Edge/CDP（如 `cdp.mjs` 驱动 headless Edge）或可审计的程序化渲染/截图；不得把可见的 `bcdp_*` agent 浏览器当作无头证据，也不得为闸门另开可见窗口。`bcdp_*` 仅作可见交互的补充，`bcdp_help` 报 `backend=none` 时在报告里如实记录，不把它算作失败回避或替代证据。任一断言不过即停止：不打标签、不发 npm，先出报告。**例外**：纯文档更新（不升版本、不打包）不适用本闸门。
 - 发布后核对（官方源）：必须显式使用 `https://registry.npmjs.org/` 核对 npm `latest` dist-tag 指向新版本、GitHub Release 已生成；失败时看 Actions 日志中的 OIDC 校验步骤（它会给出授权缺失等明确错误）。
 - 发布后核对（镜像站）：本机桌面插件管理器按 profile 的 pnpm registry（当前为 `https://registry.npmmirror.com/`）取版本；发布后还须核对镜像 `latest` 已指向同一版本且 `dist.integrity` 与官方一致。若镜像滞后，用 npmmirror sync 接口触发同步并轮询到 `success` 后重新读回；仍失败则记为“官方已发布、镜像未同步”，不得据此判定官方发布失败或回滚，但要在发布报告中注明残留。
+
+## 计划审阅保留（v0.23.0）
+
+- 只在 `src/plan-review-retention.ts` 的独立 Host 行维护内存状态；不要用 `tools/pre-execute` 硬拦、改官方包或伪造批准结果。
+- 决定投递必须同时处理提前返回后原子派发的正常返回和迟到清理拒绝；不得吞掉已经观察到的用户批准/拒绝。
+- `reviewAnswer` 只认官方原始选项标签，不按界面本地化文案判断；诊断不得存计划正文或用户反馈。

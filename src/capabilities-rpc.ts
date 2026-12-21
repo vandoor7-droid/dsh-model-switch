@@ -15,6 +15,7 @@ import { compactionDiagnostics, compactionMountTelemetry } from './compaction.js
 import { presetBridgeDiagnostics } from './preset-sync.js'
 import { timelineReportRoutingStatus } from './timeline-report-stream.js'
 import { titleRoutingStatus } from './title-routing-diagnostics.js'
+import { planReviewRetentionStatus } from './plan-review-retention.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import { effectiveContextForSession } from './context-budget.js'
 import { answerSwitchGroup, releaseStoredGroup, type GroupApplyResult, type GroupReleaseResult } from './session-group-apply.js'
@@ -215,7 +216,7 @@ export function capabilitiesRpc(
       if (planWrite === undefined) return { ok: false, error: { details: {}, code: 'unsupported', message: 'Plan documents are unavailable in this Host' } }
       return { ok: true, value: await planWrite(payload) }
     }
-    if (endpoint === 'diagnostics') return { ok: true, value: { compaction: compactionDiagnostics, presetBridge: presetBridgeDiagnostics, timelineReportRouting: timelineReportRoutingStatus, titleRouting: titleRoutingStatus } }
+    if (endpoint === 'diagnostics') return { ok: true, value: { compaction: compactionDiagnostics, presetBridge: presetBridgeDiagnostics, timelineReportRouting: timelineReportRoutingStatus, titleRouting: titleRoutingStatus, planReviewRetention: planReviewRetentionStatus } }
     if (endpoint !== 'capabilities') return { ok: false, error: { details: {}, code: 'unknown-endpoint', message: 'Unknown Model Switch endpoint' } }
     if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || Object.keys(payload).some(key => key !== 'revision')) return { ok: false, error: { details: {}, code: 'invalid-request', message: 'Expected optional revision' } }
     const requested = (payload as { revision?: unknown }).revision

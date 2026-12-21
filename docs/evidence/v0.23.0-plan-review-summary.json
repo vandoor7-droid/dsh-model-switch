@@ -1,0 +1,37 @@
+{
+  "version": "0.23.0",
+  "host": "DSH 0.3.0-rc.4",
+  "scope": "virtual / zero real quota",
+  "coInstalled": "dsh-plan-strict 0.1.11",
+  "timeout": {
+    "programBudgetMs": 5000,
+    "pendingAfterTimeout": 1,
+    "screenshot": "plan-review-lab/evidence/approve-card.png",
+    "retainsReviewCard": true
+  },
+  "approval": {
+    "pendingBefore": 1,
+    "approvedAfter": 1,
+    "pendingAfter": 0,
+    "noticeSeenByNextMainRequest": true,
+    "strictDuplicateApprovalSeen": false
+  },
+  "rejection": {
+    "pendingBefore": 1,
+    "rejectedAfter": 1,
+    "pendingAfter": 0,
+    "keepPlanningNoticeSeen": true,
+    "feedback": "empty; feedback text covered by unit test"
+  },
+  "duplicate": {
+    "blockedCount": 1,
+    "pendingAfter": 1,
+    "firstReviewCancelled": false,
+    "error": "PLAN_REVIEW_PENDING"
+  },
+  "tests": {
+    "stateMachine": 10,
+    "repositoryTotal": 1265,
+    "repositoryFiles": 99
+  }
+}

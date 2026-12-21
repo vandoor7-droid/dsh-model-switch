@@ -1,3 +1,9 @@
+## v0.23.0
+
+- **PTC 计划审阅跨 `run_code` 超时保留。** 新增独立 Host 行 `model-switch-plan-review`（`dsh-model-switch/plan-review-retention`），只用公开 `tools/execute`、`tools/post-execute`、`user-questions/request`、`agent/pre-step`、`planMode.set` 与 Agent steer/followup。嵌套 `exit_plan_mode` 先向程序返回明确的非批准/非拒绝 pending 确认并让 PTC 子派发收敛；官方原提问继续存活。下一次模型步骤注入一次“计划已交给用户审阅、不要重复提交”的 `plugin:model-switch` 上下文；重复调用返回 `PLAN_REVIEW_PENDING` 工具错误，不创建第二张卡、不替换或取消第一张卡。批准走公开 `planMode.set(false)` 并唤醒模型执行；拒绝保留计划模式并把真实反馈交回修订。迟到清理失败不会吞掉已观察到的决定。状态仅保存在内存，不跨 Host 重启持久化。
+- **诊断与兼容。** capabilities `diagnostics.planReviewRetention` 只保留计数器及最近 16 条无计划正文/反馈正文的 `{at,sessionId,parentCallId,outcome,detail?}`。同装 `dsh-plan-strict@0.1.11` 不修改另一插件、不注册 pre-execute 硬拦截；本功能在保留审阅期间自行投递一次批准或拒绝 notice，不触发 strict 的第二条批准通知。新增 10 项状态机/公开事件管线测试。
+- **rc.4 隔离运行时验收（virtual / 零真实额度消耗）。** 独立 lab 使用本地 route-probe 假端点、独立 profile、真正无头 Edge/CDP；证据见 [docs/evidence/v0.23.0-plan-review-summary.json](docs/evidence/v0.23.0-plan-review-summary.json)。真实 PTC `run_code` 5000ms 超时后诊断仍 `pending=1`，无头页面保留官方计划卡和反馈输入框；真实鼠标点“确认执行”后 `approved=1, pending=0` 且下一次主模型请求含批准续行上下文；点“拒绝”后 `rejected=1, pending=0` 且主模型收到保持计划模式的通知（该次为空反馈，带反馈文本由单测覆盖）；待审时程序内第二次提交被拒、`blocked=1`、第一张卡仍未结束。同装 strict 的批准与拒绝各重跑通过，宿主无加载错误，无 strict 重复批准消息。截图与原始记录留档在隔离 lab 的 `plan-review-lab/evidence`（`timeout.json`、`approve.json`、`approve-card.png`、`reject.json`、`duplicate.json`）。
+
 ## v0.22.5
 
 - **时间线脉络报告不再按主代理模型整理，跟随所属会话的组路由。** 真机 `0.22.3` 的目标会话 `f4439` 共 27 次 `plugin:timeline/request` 的 provider/model 都与同轮主请求一致（`open-design/deepseek-v4.1-flash-1214` 20 次、`magpie/group/deepseek-flash` 7 次），连供应商默认报告目标也从未实际生效。两处缺陷叠加：旧 `timeline-report-shadow.ts` 在 `llm.prepareCall` 的过早上游改 pair，并把 `sessionId` 写死为 `undefined`，看不到稍后才出现在请求上的 `purpose:'timeline-report'` 与所属会话；它又依赖私有 Loader entry 上下文，真机派发根本没有被改写。现在只在官方公开 `llm/stream` waterfall 处理完整报告请求：读取实时设置、按「全局组 > 供应商默认组 > 部署级」解析，经官方 `prepareCall` 校验目标控制后派发；普通对话直接透传，目标准备失败按设计保留原 dispatch 以免丢报告。旧影子层与私有上下文测试整体删除。
