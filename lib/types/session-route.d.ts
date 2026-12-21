@@ -138,6 +138,16 @@ export declare function subagentRouteOf(settings: RouteBearingSettings | undefin
  */
 export declare function groupRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): CapabilityRoute | undefined;
 /**
+ * Title routing may observe only the real supplier when an older host folds a
+ * twin selection into its logged request header. The stored full group's main
+ * supplier is then additional public evidence that this session still runs it.
+ * Routes-only groups keep the stricter ownership rule in sessionGroupOf.
+ */
+export declare function titleGroupRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): {
+    readonly route: CapabilityRoute;
+    readonly groupId: string;
+} | undefined;
+/**
  * The group a session actually runs.
  *
  * The session's provider decides it: a group route (`ms-<groupId>`) names its

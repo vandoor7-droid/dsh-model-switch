@@ -206,6 +206,19 @@ export declare function resolveNamingPolicy(module: TitleLlmModule, forwarded: R
  * @param requestRoute - the session's logged main-request route, when one exists.
  * @returns The ordered, deduplicated candidates; empty when only the row policy applies.
  */
+export interface TitleRouteResolution {
+    readonly source: 'group' | 'deployment' | 'policy' | 'session' | 'none';
+    readonly candidates: readonly CapabilityRoute[];
+    readonly groupId?: string;
+}
+/**
+ * Resolve one naming request to the first configured title layer only.
+ * A group title pin is exclusive: failure never falls through to a provider
+ * default or the main conversation model. Only an unconfigured naming path
+ * follows the official session route.
+ */
+export declare function resolveTitleRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, policy: TitleLlmPolicy, requestRoute: CapabilityRoute | undefined, sessionId?: string): TitleRouteResolution;
+/** Compatibility view for callers that only need the single resolved candidate. */
 export declare function titleRouteCandidates(settings: RouteBearingSettings | undefined, provider: string | undefined, policy: TitleLlmPolicy, requestRoute: CapabilityRoute | undefined, sessionId?: string): readonly CapabilityRoute[];
 /**
  * Whether a failure may be retried on another candidate.

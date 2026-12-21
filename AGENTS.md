@@ -37,13 +37,12 @@ This repository inherits `../AGENTS.md`; read it before changing this checkout.
 - 官方「网页搜索与获取」下拉列的是已注册 provider（`listProviders()` 不按 `available()` 过滤），所以删掉注册即从下拉消失；不要再加「不可用时不显示」之类的旁路。
 - `docs/search-provider-audit.md` 保留为历史记录，不参与构建。
 
-## 运行时 UI 验证：用 dsh-browser-cdp，禁止另起可见窗口
+## 运行时 UI 验证：区分可见 agent 浏览器与真正的无头浏览器
 
-- 需要在运行时验证 Web UI（设置页、会话面板、插件卡片、热更新后的界面）时，**用已安装的 `dsh-browser-cdp` 插件提供的 `bcdp_*` 工具**（`bcdp_status` / `bcdp_navigate` / `bcdp_snapshot` / `bcdp_script` / `bcdp_space`），在独立 task space 里操作。
-- **不要**用 `Start-Process msedge.exe --remote-debugging-port …` 另开可见浏览器：会反复弹窗、抢占前台、打断用户的工作。
-- 标准流程：`bcdp_navigate` 打开 `http://127.0.0.1:3082/?token=<token>`（lab）→ `bcdp_snapshot` 取语义树与 `loc=` → `bcdp_script` 一次脚本完成多步交互与断言。表单提交要点击页面上的「发送消息」按钮，只发 Enter 不会提交。
-- 元素定位优先用 snapshot 的 `loc=`（跨调用稳定），不要用每次重排都会变的 `ref=`。
-- 只有 `bcdp_*` 确实不可用（插件未装 / `bcdp_status` 探测失败 / 浏览器起不来）时才回退到自起浏览器，且**回退前先说明原因**；验证结束必须清理：关闭 task space、停掉 host、杀掉自起进程、还原改动过的 profile patch。
+- `bcdp_*`（`dsh-browser-cdp` / ego 的可见 agent 浏览器）是可见浏览器，**不是无头浏览器**。它可以用于需要真实浏览器窗口的补充交互验收，但不得被写成“无头证据”，也不能替代发布硬闸门里的无头 lab 验收。
+- 需要人观察或交互时可用 `bcdp_*`：在独立 task space 操作；标准流程是导航到隔离 lab URL → 取语义快照 → 按 `loc=` 交互 → 重新读取状态/截图核实。表单提交点击页面上的「发送消息」按钮，不能只发 Enter。
+- `bcdp_help` 返回 `backend=none`、插件不可用或浏览器起不来时，直接说明原因，改用真正无头的方式（无界面 Edge/CDP 或程序化渲染）做发布闸门；不为了补 UI 证据另起可见窗口。
+- 验证结束必须清理：关闭 task space、停掉 host、杀掉仍存活的进程、还原改动过的隔离 profile patch；不碰桌面 profile。
 
 ## 发布：npm 自动发包（每次版本更新必走）
 
@@ -57,6 +56,6 @@ This repository inherits `../AGENTS.md`; read it before changing this checkout.
 - 发布自主权（2026-10-15 起）：**功能性/行为性更新（大更新）在推送到 `main` 后直接按上面的序列发版、打标签、推标签，无需逐次等用户确认**；**纯文档/措辞更新只推送 `main`，不发包、不打标签**。判定看改动是否触及运行时或用户可见行为（`src/`、构建产物 `lib/`、`cordis.patch.yml`、`package.json` 版本与依赖、`PRODUCT.md` 的冻结范围）——只改 `README*`、`docs/`、`CHANGELOG.md` 措辞、代码注释的属于“只推送”。拿不准时按“只推送”处理，等用户明示后再发。
 - 发布前提：npmjs.com 该包的 Trusted Publisher 已配置为 GitHub Actions（`vandoor7-droid` / `dsh-model-switch` / `release.yml`，Environment 留空）。该配置闲置不用会过期，长期未发版后应在推标签前重新确认。
 - `workflow_dispatch` 只跑发布闸门、绝不发布；只有标签触发才会 `npm publish`。本地改完版本但尚未打标签时，仓库随时可继续提交，不存在误发风险。
-- 发布前无头浏览器 lab 验收（2026-12-05 用户要求固化，**硬闸门**）：任何升版本发布，打标签前必须用**无头**浏览器在 lab 平面跑完验收并留证——① 相关设置卡的渲染断言（截图落盘）；② auto preset 会话的行为断言（探针无 reviewer 请求 + `capabilities.status.skippedReadOnly` 计数变化）；③ 证据路径写进 `CHANGELOG` 条目。手段优先 `bcdp_*`（`bcdp-browser` skill）；不可用时用 `cdp.mjs` + 无头 Edge，不得另开可见窗口，回退须在报告里写明原因。任一断言不过即停止：不打标签、不发 npm，先出报告。**例外**：纯文档更新（不升版本、不打包）不适用本闸门。
+- 发布前无头浏览器 lab 验收（2026-12-05 用户要求固化，**硬闸门**）：任何升版本发布，打标签前必须用**无头**浏览器在 lab 平面跑完验收并留证——① 相关设置卡的渲染断言（截图落盘）；② auto preset 会话的行为断言（探针无 reviewer 请求 + `capabilities.status.skippedReadOnly` 计数变化）；③ 证据路径写进 `CHANGELOG` 条目。真正无头的手段为无界面 Edge/CDP（如 `cdp.mjs` 驱动 headless Edge）或可审计的程序化渲染/截图；不得把可见的 `bcdp_*` agent 浏览器当作无头证据，也不得为闸门另开可见窗口。`bcdp_*` 仅作可见交互的补充，`bcdp_help` 报 `backend=none` 时在报告里如实记录，不把它算作失败回避或替代证据。任一断言不过即停止：不打标签、不发 npm，先出报告。**例外**：纯文档更新（不升版本、不打包）不适用本闸门。
 - 发布后核对（官方源）：必须显式使用 `https://registry.npmjs.org/` 核对 npm `latest` dist-tag 指向新版本、GitHub Release 已生成；失败时看 Actions 日志中的 OIDC 校验步骤（它会给出授权缺失等明确错误）。
 - 发布后核对（镜像站）：本机桌面插件管理器按 profile 的 pnpm registry（当前为 `https://registry.npmmirror.com/`）取版本；发布后还须核对镜像 `latest` 已指向同一版本且 `dist.integrity` 与官方一致。若镜像滞后，用 npmmirror sync 接口触发同步并轮询到 `success` 后重新读回；仍失败则记为“官方已发布、镜像未同步”，不得据此判定官方发布失败或回滚，但要在发布报告中注明残留。

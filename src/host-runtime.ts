@@ -7,7 +7,7 @@ import { autoReviewStatus } from './auto-review.js'
 import { ModelSwitchAdapterRegistry } from './adapter-registry.js'
 import { installCapabilitiesRpc } from './capabilities-rpc.js'
 import { installGroupProviders } from './twin-adapter.js'
-import { installTimelineReportShadow } from './timeline-report-shadow.js'
+import { installTimelineReportStreamRouting } from './timeline-report-stream.js'
 import { installSessionGroupApply } from './session-group-apply.js'
 import { allowDshRuntime } from './compatibility.js'
 import { bridgeAgentPresets } from './preset-sync.js'
@@ -50,16 +50,23 @@ export class ModelSwitchRuntime extends Service {
       // listeners need the registry to know which groups can be entered.
       const groupProviders = installGroupProviders(ctx, () => this.currentSettings())
       installSessionGroupApply(ctx, () => this.currentSettings(), groupProviders)
-      // Reports on sessions this plugin registers no adapter for are redirected
-      // here; the group routes handle their own (see src/twin-adapter.ts).
-      const shadowed = installTimelineReportShadow(ctx, () => this.currentSettings(), {
-        onAttach: count => ctx.logger.info(`model-switch: timeline report shadow armed on ${count} ${count === 1 ? 'entry' : 'entries'}`),
+      // The official report caller only reveals purpose and session on the
+      // public llm/stream waterfall, which is where session-aware routing lives.
+      installTimelineReportStreamRouting(ctx, () => this.currentSettings(), {
+        onRouted: entry => ctx.logger.info(
+          `model-switch: timeline report routed ${entry.sessionId ?? 'unknown-session'} `
+          + `${entry.from.provider}/${entry.from.model} -> ${entry.to?.provider ?? '?'}/${entry.to?.model ?? '?'}`,
+        ),
+        onSkipped: entry => {
+          if (entry.outcome === 'prepare-failed') {
+            ctx.logger.warn(
+              `model-switch: timeline report kept on ${entry.from.provider}/${entry.from.model}; `
+              + `${entry.to?.provider ?? '?'}/${entry.to?.model ?? '?'} could not be prepared`
+              + `${entry.detail === undefined ? '' : ` (${entry.detail})`}`,
+            )
+          }
+        },
       })
-      // One line per boot, naming which layer is live: zero means no Timeline
-      // context resolved a plain `llm` property (the Loader may resolve it
-      // through its proxy instead), so a pinned report route only reaches
-      // group-route sessions until an upstream seam exists.
-      if (shadowed === 0) ctx.logger.info('model-switch: timeline report shadow idle (no resolvable @deepseek-ai/dsh-timeline llm context in this composition)')
       // Plan documents are located from this session's own log; the tap records
       // every plan call this process sees, so arming a goal costs no log read.
       watchPlanCalls(ctx)

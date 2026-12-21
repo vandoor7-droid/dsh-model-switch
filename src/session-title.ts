@@ -52,9 +52,10 @@ import type {
 import type { ResolvedSessionTitleLlmConfig } from '@deepseek-ai/dsh-session-title-llm'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { titleSettingsReaderOf } from './title-settings-reader.js'
+import { recordTitleRoute, titleRoutingStatus } from './title-routing-diagnostics.js'
 import {
   deploymentRoute,
-  groupRoute,
+  titleGroupRouteOf,
   sessionProviderOf,
   type CapabilityRoute,
   type RouteBearingSettings,
@@ -380,6 +381,35 @@ export function resolveNamingPolicy(module: TitleLlmModule, forwarded: Record<st
  * @param requestRoute - the session's logged main-request route, when one exists.
  * @returns The ordered, deduplicated candidates; empty when only the row policy applies.
  */
+export interface TitleRouteResolution {
+  readonly source: 'group' | 'deployment' | 'policy' | 'session' | 'none'
+  readonly candidates: readonly CapabilityRoute[]
+  readonly groupId?: string
+}
+
+/**
+ * Resolve one naming request to the first configured title layer only.
+ * A group title pin is exclusive: failure never falls through to a provider
+ * default or the main conversation model. Only an unconfigured naming path
+ * follows the official session route.
+ */
+export function resolveTitleRoute(
+  settings: RouteBearingSettings | undefined,
+  provider: string | undefined,
+  policy: TitleLlmPolicy,
+  requestRoute: CapabilityRoute | undefined,
+  sessionId?: string,
+): TitleRouteResolution {
+  const group = titleGroupRouteOf(settings, provider, sessionId)
+  if (group !== undefined) return { source: 'group', candidates: [group.route], groupId: group.groupId }
+  const deployment = deploymentRoute(settings, 'title')
+  if (deployment !== undefined) return { source: 'deployment', candidates: [deployment] }
+  if (policy.provider !== undefined && policy.model !== undefined) return { source: 'policy', candidates: [{ provider: policy.provider, model: policy.model }] }
+  if (requestRoute !== undefined) return { source: 'session', candidates: [requestRoute] }
+  return { source: 'none', candidates: [] }
+}
+
+/** Compatibility view for callers that only need the single resolved candidate. */
 export function titleRouteCandidates(
   settings: RouteBearingSettings | undefined,
   provider: string | undefined,
@@ -387,18 +417,7 @@ export function titleRouteCandidates(
   requestRoute: CapabilityRoute | undefined,
   sessionId?: string,
 ): readonly CapabilityRoute[] {
-  const candidates: CapabilityRoute[] = []
-  const push = (route: CapabilityRoute | undefined): void => {
-    if (route === undefined) return
-    if (candidates.some(candidate => candidate.provider === route.provider && candidate.model === route.model)) return
-    candidates.push(route)
-  }
-  // sessionId carries the per-session group pin; without it only the provider default applies.
-  push(groupRoute(settings, provider, 'title', sessionId))
-  push(deploymentRoute(settings, 'title'))
-  if (policy.provider !== undefined && policy.model !== undefined) push({ provider: policy.provider, model: policy.model })
-  push(requestRoute)
-  return candidates
+  return resolveTitleRoute(settings, provider, policy, requestRoute, sessionId).candidates
 }
 
 /** One route candidate with its composed execution config. */
@@ -631,35 +650,64 @@ async function generateTitle(
   request: SessionTitleProviderRequest,
   settingsReader: () => ModelSwitchSettings | undefined,
 ): Promise<SessionTitleProviderResult> {
-  const candidates = titleRouteCandidates(settingsReader(), sessionProviderOf(ctx, request.session), plan.config, request.route, request.session?.id)
-  const attempts: readonly TitleAttempt[] = candidates.length === 0
+  const mainProvider = sessionProviderOf(ctx, request.session) ?? request.route?.provider ?? ''
+  const mainModel = request.route?.model ?? ''
+  const resolution = resolveTitleRoute(settingsReader(), mainProvider, plan.config, request.route, request.session?.id)
+  const recorded = new Set<string>()
+  const observe = (outcome: 'routed' | 'same-route' | 'followed-session' | 'failed' | 'no-route', route: CapabilityRoute | undefined, detail?: string): void => {
+    const key = outcome + '|' + (route === undefined ? '' : route.provider + '/' + route.model)
+    if (recorded.has(key)) return
+    recorded.add(key)
+    recordTitleRoute({
+      sessionId: request.session?.id ?? null,
+      main: { provider: mainProvider, model: mainModel },
+      source: resolution.source,
+      ...(resolution.groupId === undefined ? {} : { groupId: resolution.groupId }),
+      ...(route === undefined ? {} : { to: route }),
+      outcome,
+      ...(detail === undefined ? {} : { detail }),
+    })
+  }
+  if (resolution.source === 'none') observe('no-route', undefined)
+  const attempts: readonly TitleAttempt[] = resolution.candidates.length === 0
     ? [{ route: undefined, config: plan.config }]
-    : candidates.map(route => ({ route, config: composeTitleRoute(plan.config, route) }))
+    : resolution.candidates.map(route => ({ route, config: composeTitleRoute(plan.config, route) }))
   let lastError: unknown
+  let failedRoute: CapabilityRoute | undefined
   for (const attempt of attempts) {
+    failedRoute = attempt.route
     try {
-      return await runTitleCall(ctx, module, plan, request, attempt)
+      const result = await runTitleCall(ctx, module, plan, request, attempt)
+      const chosen = attempt.route ?? result.model
+      const followed = resolution.source === 'session' || resolution.source === 'none'
+      const outcome = chosen === undefined ? 'no-route' : followed ? 'followed-session' : chosen.provider === mainProvider && chosen.model === mainModel ? 'same-route' : 'routed'
+      observe(outcome, chosen)
+      if (outcome === 'routed' && chosen !== undefined) ctx.logger.info(`model-switch: session title routed ${request.session?.id ?? 'unknown-session'} ${mainProvider}/${mainModel} -> ${chosen.provider}/${chosen.model} (group=${resolution.groupId ?? resolution.source})`)
+      return result
     } catch (error) {
       lastError = error
       if (!shouldTryNextCandidate(error, request)) break
       if (!isMaxTokensFailure(error)) continue
-      // The budget, not the route, is the problem: retry this route wider first.
       const widened: TitleAttempt = {
         route: attempt.route,
         config: { ...attempt.config, maxOutputTokens: widerTitleBudget(attempt.config.maxOutputTokens) },
       }
       try {
-        return await runTitleCall(ctx, module, plan, request, widened)
+        const result = await runTitleCall(ctx, module, plan, request, widened)
+        const chosen = widened.route ?? result.model
+        const followed = resolution.source === 'session' || resolution.source === 'none'
+        observe(chosen === undefined ? 'no-route' : followed ? 'followed-session' : chosen.provider === mainProvider && chosen.model === mainModel ? 'same-route' : 'routed', chosen)
+        return result
       } catch (retryError) {
         lastError = retryError
         if (!shouldTryNextCandidate(retryError, request)) break
       }
     }
   }
-  const tried = attempts.map(attempt => attempt.route === undefined ? 'the row policy' : `${attempt.route.provider}/${attempt.route.model}`).join(' → ')
-  // A superseded or disposed request is not a route failure; the service owns that cancellation.
+  const detail = lastError instanceof Error ? lastError.message : String(lastError)
   if (!request.signal.aborted) {
-    ctx.logger.warn(`model-switch: session title generation failed on every candidate (${tried}): ${String(lastError)}`)
+    observe('failed', failedRoute, detail)
+    ctx.logger.warn(`model-switch: session title generation failed on ${failedRoute === undefined ? 'the official naming policy' : failedRoute.provider + '/' + failedRoute.model}; the configured title route is not bypassed to the main model: ${detail}`)
   }
   throw lastError
 }
@@ -995,6 +1043,7 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
   // The listeners are effects of this row's fiber on a real Host, so unloading
   // the profile unregisters them; a structural context keeps the same lifetime.
   const disposable = (): void => {
+    titleRoutingStatus.active = false
     for (const dispose of listeners.splice(0)) dispose()
   }
   const effect = (ctx as unknown as { effect?: (body: () => unknown, label: string) => unknown }).effect
@@ -1022,6 +1071,7 @@ export async function apply(ctx: Context): Promise<void> {
   // reader's identity is stable for the row's lifetime and re-reads the current
   // service on every request, so a settings save or a host rebuild needs no
   // remount and can never interrupt an in-flight naming request.
+  titleRoutingStatus.active = true
   const settingsReader = titleSettingsReaderOf(ctx)
   const entry = officialTitleEntry(ctx.get('loader', false))
   // A `disabled` official row is not an instantiated loader entry, so the row to

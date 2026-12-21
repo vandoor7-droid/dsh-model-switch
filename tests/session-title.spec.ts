@@ -10,6 +10,7 @@ describe('NAMING_CONFLICT_GUIDANCE', () => {
 })
 import type { Entry, Loader } from '@deepseek-ai/cordis-plugin-loader'
 import type { SessionTitleProviderRequest } from '@deepseek-ai/dsh-session-title'
+import { recordTitleRoute, resetTitleRoutingStatus, titleRoutingStatus, TITLE_ROUTING_HISTORY_LIMIT } from '../src/title-routing-diagnostics.ts'
 import {
   NAMING_CONFLICT_GUIDANCE,
   TITLE_CADENCES,
@@ -32,6 +33,7 @@ import {
   titleCadence,
   titleFromOutput,
   titleFromResponse,
+  resolveTitleRoute,
   titleRouteCandidates,
   titleSystemPrompt,
   widerTitleBudget,
@@ -513,7 +515,7 @@ describe('isModernTitleModule', () => {
   })
 })
 
-describe('titleRouteCandidates', () => {
+describe('resolveTitleRoute / titleRouteCandidates', () => {
   const policy = { ...EXECUTION, provider: 'row', model: 'row-model' }
   const settings = {
     titleProvider: 'flat',
@@ -521,22 +523,43 @@ describe('titleRouteCandidates', () => {
     providerGroups: { ark: { titleProvider: 'ark', titleModel: 'ark-model' } },
   } as never
 
-  it('orders group, deployment, row, then the session route', () => {
-    expect(titleRouteCandidates(settings, 'ark', policy, { provider: 'session', model: 's' })).toEqual([
-      { provider: 'ark', model: 'ark-model' },
-      { provider: 'flat', model: 'flat-model' },
-      { provider: 'row', model: 'row-model' },
-      { provider: 'session', model: 's' },
-    ])
+  it('selects only the first configured layer: group before deployment, row, session', () => {
+    expect(resolveTitleRoute(settings, 'ark', policy, { provider: 'session', model: 's' })).toMatchObject({
+      source: 'group', candidates: [{ provider: 'ark', model: 'ark-model' }],
+    })
+    expect(titleRouteCandidates(settings, 'ark', policy, { provider: 'session', model: 's' })).toEqual([{ provider: 'ark', model: 'ark-model' }])
+    expect(titleRouteCandidates({ titleProvider: 'flat', titleModel: 'flat-model' } as never, 'other', policy, { provider: 'session', model: 's' }))
+      .toEqual([{ provider: 'flat', model: 'flat-model' }])
+    expect(titleRouteCandidates(undefined, 'other', policy, { provider: 'session', model: 's' }))
+      .toEqual([{ provider: 'row', model: 'row-model' }])
+    expect(resolveTitleRoute(undefined, 'other', EXECUTION, { provider: 'session', model: 's' }))
+      .toMatchObject({ source: 'session', candidates: [{ provider: 'session', model: 's' }] })
   })
 
-  it('drops a candidate an earlier source already named', () => {
+  it('never includes a second layer as a fallback candidate', () => {
     expect(titleRouteCandidates(settings, 'ark', { ...policy, provider: 'flat', model: 'flat-model' }, undefined))
-      .toEqual([{ provider: 'ark', model: 'ark-model' }, { provider: 'flat', model: 'flat-model' }])
+      .toEqual([{ provider: 'ark', model: 'ark-model' }])
   })
 
   it('returns no candidate when neither settings nor the row pin a route', () => {
     expect(titleRouteCandidates(undefined, undefined, EXECUTION, undefined)).toEqual([])
+    expect(resolveTitleRoute(undefined, undefined, EXECUTION, undefined).source).toBe('none')
+  })
+
+  it('recognises a stored full group when the old host exposes only its canonical main supplier', () => {
+    const full = {
+      providerGroups: { apigoto: { titleProvider: 'apigoto', titleModel: 'provider-title' } },
+      configGroups: [{ groupId: 'deep', label: 'Deep', main: { provider: 'apigoto', model: 'main' }, routes: { titleProvider: 'ark', titleModel: 'group-title' } }],
+      sessionGroupState: { 'session-full': { groupId: 'deep' } },
+    } as never
+    expect(resolveTitleRoute(full, 'apigoto', policy, undefined, 'session-full')).toMatchObject({
+      source: 'group', groupId: 'deep', candidates: [{ provider: 'ark', model: 'group-title' }],
+    })
+    expect(resolveTitleRoute(full, 'ms-deep', policy, undefined, 'session-full')).toMatchObject({
+      source: 'group', groupId: 'deep', candidates: [{ provider: 'ark', model: 'group-title' }],
+    })
+    // A supplier changed by hand no longer authorizes the stored full group.
+    expect(resolveTitleRoute(full, 'other', policy, undefined, 'session-full')).toMatchObject({ source: 'policy' })
   })
 })
 
@@ -618,23 +641,19 @@ describe('naming route fallback', () => {
     expect(warns.some(line => line.includes('optional-session-title-all-prompts'))).toBe(true)
   })
 
-  it('falls through to the deployment pair when the group pair fails', async () => {
-    const { ctx, registrations } = bench(grouped)
+  it('keeps a configured group target exclusive when it fails; never silently asks the main model', async () => {
+    resetTitleRoutingStatus()
+    const { ctx, registrations, warns } = bench(grouped)
     await apply(ctx)
-
     await settle()
-    let call = 0
-    llm.generate.impl = async () => {
-      call += 1
-      if (call === 1) throw new Error('429: Requests are too frequent')
-      return { title: 'fallback title', messageSeqs: [1] }
-    }
-    const result = await registrations[0]!.generate(titleRequest(sessionOf('ark'), [message(1, 'only')]))
-    expect(result).toEqual({ title: 'fallback title', messageSeqs: [1] })
-    expect(llm.calls.map(entry => entry.config)).toEqual([
-      { ...POLICY, provider: 'ark', model: 'ark-code' },
-      { ...POLICY, provider: 'apigoto', model: 'mimo' },
-    ])
+    llm.generate.impl = async () => { throw new Error('429: Requests are too frequent') }
+    await expect(registrations[0]!.generate(titleRequest(sessionOf('ark'), [message(1, 'only')])))
+      .rejects.toThrow('429')
+    expect(llm.calls.map(entry => entry.config)).toEqual([{ ...POLICY, provider: 'ark', model: 'ark-code' }])
+    expect(warns.some(line => line.includes('not bypassed to the main model'))).toBe(true)
+    expect(titleRoutingStatus).toMatchObject({ active: true, observed: 1, routed: 0, failed: 1 })
+    expect(titleRoutingStatus.last[0]).toMatchObject({ source: 'group', outcome: 'failed', main: { provider: 'ark', model: '' }, to: { provider: 'ark', model: 'ark-code' } })
+    expect(titleRoutingStatus.last[0]?.detail).toContain('429')
   })
 
   it('retries the same route with a widened budget on a max-token failure', async () => {
@@ -653,20 +672,18 @@ describe('naming route fallback', () => {
     expect(llm.calls.map(entry => entry.config.maxOutputTokens)).toEqual([24, 96])
   })
 
-  it('reports every candidate failure when no route works', async () => {
+  it('reports only the configured failure and leaves the deployment row unused', async () => {
+    resetTitleRoutingStatus()
     const { ctx, registrations, warns } = bench(grouped)
     await apply(ctx)
-
     await settle()
     llm.generate.impl = async () => { throw new Error('boom') }
-    await expect(registrations[0]!.generate(titleRequest(sessionOf('ark'), [message(1, 'only')])))
-      .rejects.toThrow('boom')
-    expect(warns.some(line => line.includes('failed on every candidate'))).toBe(true)
-    // The bench's default fixture keeps the official row enabled, so the
-    // one-shot layer-order guidance lands first; assert on the failure line.
-    const failure = warns.find(line => line.includes('failed on every candidate'))
+    await expect(registrations[0]!.generate(titleRequest(sessionOf('ark'), [message(1, 'only')]))).rejects.toThrow('boom')
+    const failure = warns.find(line => line.includes('not bypassed to the main model'))
     expect(failure).toContain('ark/ark-code')
-    expect(failure).toContain('apigoto/mimo')
+    expect(failure).not.toContain('apigoto/mimo')
+    expect(llm.calls).toHaveLength(1)
+    expect(JSON.stringify(titleRoutingStatus)).not.toContain('only')
   })
 
   it('keeps a cancelled request silent instead of falling through', async () => {
@@ -689,6 +706,17 @@ describe('naming route fallback', () => {
   })
 })
 
+
+describe('title routing diagnostics', () => {
+  it('keeps a bounded metadata-only ring and counts failures', () => {
+    resetTitleRoutingStatus()
+    for (let i = 0; i < TITLE_ROUTING_HISTORY_LIMIT + 5; i++) recordTitleRoute({ sessionId: 's', main: { provider: 'p', model: 'm' }, source: 'group', to: { provider: 't', model: 'x' }, outcome: i === 0 ? 'failed' : 'routed', detail: 'PRIVATE_DETAIL_'.repeat(30) })
+    expect(titleRoutingStatus.last).toHaveLength(TITLE_ROUTING_HISTORY_LIMIT)
+    expect(titleRoutingStatus.observed).toBe(TITLE_ROUTING_HISTORY_LIMIT + 5)
+    expect(titleRoutingStatus.failed).toBe(1)
+    expect(titleRoutingStatus.last[0]?.detail?.length).toBeLessThanOrEqual(240)
+  })
+})
 
 describe('module availability', () => {
   it('reports an unavailable auxiliary package without registering', async () => {

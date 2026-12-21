@@ -90,7 +90,9 @@ export interface ReportRedirectInput {
   /** The service used to prepare the redirected call. */
   readonly llm: ReportLlmFace
   /** Report why the redirect did not happen. */
-  readonly onSkip?: (reason: ReportSkip) => void
+  readonly onSkip?: (reason: ReportSkip, failure?: string) => void
+  /** Called after the target prepared successfully, immediately before dispatch. */
+  readonly onRedirect?: (route: TimelineReportRoute) => void
 }
 
 /**
@@ -102,7 +104,7 @@ export interface ReportRedirectInput {
  * @returns the stream to hand back to the caller.
  */
 export async function* redirectTimelineReport(input: ReportRedirectInput): AsyncIterable<unknown> {
-  const { options, route, fallback, llm, onSkip } = input
+  const { options, route, fallback, llm, onSkip, onRedirect } = input
   if (options['purpose'] !== TIMELINE_REPORT_PURPOSE) {
     onSkip?.('not-a-report')
     yield* fallback()
@@ -140,14 +142,15 @@ export async function* redirectTimelineReport(input: ReportRedirectInput): Async
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
       }),
     )
-  } catch {
+  } catch (error) {
     // A pinned model that cannot serve the official controls (an effort it does not
     // publish, an output cap it rejects) leaves the report on its own route. The
     // alternative — rewriting the controls to fit — would change official behaviour.
-    onSkip?.('prepare-failed')
+    onSkip?.('prepare-failed', error instanceof Error ? error.message : String(error))
     yield* fallback()
     return
   }
+  onRedirect?.({ provider: route.provider, model: route.model })
   // The prepared configuration wins over the request, exactly as the official caller
   // does, so the dispatched request still matches what the service prepared.
   const resolved: Record<string, unknown> = { ...options, ...prepared.config }

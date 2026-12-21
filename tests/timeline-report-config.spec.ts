@@ -8,7 +8,7 @@ import {
   reportMaxTokensOf,
   timelineReportConfigStatus,
 } from '../src/timeline-report-config.js'
-import { TIMELINE_PLUGIN_NAME } from '../src/timeline-report-shadow.js'
+import { TIMELINE_PLUGIN_NAME } from '../src/timeline-report-config.js'
 
 describe('reportMaxTokensOf', () => {
   it('uses the plugin target when the deployment set nothing', () => {

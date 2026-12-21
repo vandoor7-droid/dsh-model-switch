@@ -32,7 +32,8 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
-import { TIMELINE_PLUGIN_NAME } from './timeline-report-shadow.js'
+/** The official package whose Loader entry owns Timeline interval reports. */
+export const TIMELINE_PLUGIN_NAME = '@deepseek-ai/dsh-timeline'
 
 /** Cordis plugin identity; matches the cordis.patch.yml insert row id. */
 export const name = 'model-switch-timeline-report-config'

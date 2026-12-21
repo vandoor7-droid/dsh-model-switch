@@ -81,7 +81,9 @@ export interface ReportRedirectInput {
     /** The service used to prepare the redirected call. */
     readonly llm: ReportLlmFace;
     /** Report why the redirect did not happen. */
-    readonly onSkip?: (reason: ReportSkip) => void;
+    readonly onSkip?: (reason: ReportSkip, failure?: string) => void;
+    /** Called after the target prepared successfully, immediately before dispatch. */
+    readonly onRedirect?: (route: TimelineReportRoute) => void;
 }
 /**
  * Dispatch one report request on the pinned route, or fall back.

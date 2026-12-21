@@ -44,6 +44,8 @@ const PRESETS = {
   title: '虚拟标题',
   // prime-memory distillation wants parseable JSON back.
   memory: '{"summary":"virtual distillation","items":[]}',
+  // Official Timeline interval reports require this strict JSON shape.
+  'timeline-report': '{"progress":["虚拟模型完成了时间线脉络整理。","路由与落盘由隔离 lab 记录验证。"],"uncertainties":[],"userActions":[]}',
   // A plan-shaped body; `--tool` is what actually opens the review card.
   plan: '## 虚拟计划\n\n1. 检查输入\n2. 执行变更\n3. 复核结果',
 }
@@ -74,6 +76,11 @@ if (toolName !== '') {
  * `--map '{"probe-review":{"preset":"classifier-allow"},"probe-plan":{"tool":"exit_plan_mode","args":{"plan":"## 虚拟计划"}}}'`.
  * A model without an entry keeps the process-wide `--preset` / `--tool` reply.
  *
+ * With `hang` and `once`, `hangOnce` delays only the follow-up request after the
+ * one-shot tool call was spent, so the tool can execute first and the resulting
+ * busy turn stays open long enough for periodic background work in a lab.
+ * `toolCycle: 2` repeats that pair per model (tool reply on request 1/3/…),
+ * while `hangUnlessTool: <ms>` delays each non-tool reply in the pair.
  * An entry may also set `finish`, the terminal `finish_reason` the stream reports:
  * `{"probe-short":{"preset":"ok","finish":"length"}}` makes that model answer and
  * then claim it hit the output cap, which is how a truncated report is reproduced
@@ -118,6 +125,8 @@ function readBody(request) {
 
 /** Models that already got their one-shot tool call (see `--map` `once`). */
 const servedOnce = new Set()
+/** Per-model request indexes for periodic `toolCycle` replies. */
+const requestIndexes = new Map()
 
 /**
  * When set, every chat request also logs a truncated tail of its LAST message,
@@ -165,9 +174,13 @@ const server = createServer(async (request, response) => {
     // `once` keeps a replayed tool call from looping: the first request gets the
     // tool call, later ones for that model get plain text (a tool call on every
     // request makes the agent retry it until it is stopped by hand).
+    const requestIndex = requestIndexes.get(model) ?? 0
+    requestIndexes.set(model, requestIndex + 1)
     const oneShotSpent = pinned?.once === true && servedOnce.has(model)
     if (pinned?.once === true && !oneShotSpent) servedOnce.add(model)
-    const toolOverride = oneShotSpent ? undefined : pinned?.tool
+    const toolCycle = Number(pinned?.toolCycle)
+    const cycleAllows = Number.isFinite(toolCycle) && toolCycle > 1 ? requestIndex % toolCycle === 0 : true
+    const toolOverride = oneShotSpent || !cycleAllows ? undefined : pinned?.tool
     const replyTool = pinned === undefined
       ? toolName
       : (toolOverride === undefined ? '' : String(toolOverride))
@@ -186,7 +199,9 @@ const server = createServer(async (request, response) => {
     // `streamIdleTimeoutMs` must abort here, which is how the review-timeout write
     // is verified end to end. A map entry may override it per model, so the main
     // model can answer immediately while only the reviewer stalls.
-    const hangMs = Number(pinned?.hang ?? flag('hang', '0'))
+    const cycleHang = pinned?.hangUnlessTool !== undefined && replyTool === '' ? pinned.hangUnlessTool : undefined
+    const configuredHang = cycleHang ?? (pinned?.hangOnce === true ? (oneShotSpent ? pinned.hang : 0) : pinned?.hang)
+    const hangMs = Number(configuredHang ?? flag('hang', '0'))
     if (Number.isFinite(hangMs) && hangMs > 0) await new Promise((resolve) => setTimeout(resolve, hangMs))
     if (stream) {
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' })

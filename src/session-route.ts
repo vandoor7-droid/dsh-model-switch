@@ -214,6 +214,37 @@ export function groupRoute(
 }
 
 /**
+ * Title routing may observe only the real supplier when an older host folds a
+ * twin selection into its logged request header. The stored full group's main
+ * supplier is then additional public evidence that this session still runs it.
+ * Routes-only groups keep the stricter ownership rule in sessionGroupOf.
+ */
+export function titleGroupRouteOf(
+  settings: RouteBearingSettings | undefined,
+  provider: string | undefined,
+  sessionId?: string,
+): { readonly route: CapabilityRoute; readonly groupId: string } | undefined {
+  const observed = provider ?? ''
+  const twin = groupIdOfTwinRoute(observed)
+  if (twin !== undefined) {
+    const route = pairOf(configGroupOf(settings?.configGroups, twin)?.routes, CAPABILITY_FIELDS.title)
+    return route === undefined ? undefined : { route, groupId: twin }
+  }
+  if (present(observed) && sessionId !== undefined) {
+    const state = settings?.sessionGroupState?.[sessionId]
+    const group = state === undefined || state.groupId === '' ? undefined : configGroupOf(settings?.configGroups, state.groupId)
+    if (group?.main !== undefined && group.main.provider === observed) {
+      const route = pairOf(group.routes, CAPABILITY_FIELDS.title)
+      if (route !== undefined) return { route, groupId: group.groupId }
+    }
+  }
+  const route = groupRoute(settings, provider, 'title', sessionId)
+  if (route === undefined) return undefined
+  const state = sessionId === undefined ? undefined : settings?.sessionGroupState?.[sessionId]
+  return state?.groupId === undefined ? { route, groupId: 'provider-default' } : { route, groupId: state.groupId }
+}
+
+/**
  * The group a session actually runs.
  *
  * The session's provider decides it: a group route (`ms-<groupId>`) names its
@@ -356,7 +387,10 @@ function timelineReportGlobalGroup(
   const state = settings?.sessionGroupState?.[sessionId]
   if (state === undefined || state.groupId === '') return undefined
   const group = configGroupOf(settings?.configGroups, state.groupId)
-  return group?.main === undefined ? group : undefined
+  if (group?.main !== undefined) return undefined
+  // A routes-only report pin follows the same supplier ownership as every
+  // other capability: a state left behind after changing suppliers is stale.
+  return routesOnlyGroupApplies(state, provider) ? group : undefined
 }
 
 /** The `modelSelection` projection state this module reads. */

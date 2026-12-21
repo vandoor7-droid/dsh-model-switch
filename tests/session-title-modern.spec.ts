@@ -198,7 +198,7 @@ describe('the 0.2.1 provider-prepared line', () => {
     expect(llm.executed[0]?.prepared.input.startsWith('Generate the session title from this JSON array')).toBe(true)
   })
 
-  it('widens the budget on a max-token response and then falls through', async () => {
+  it('widens the budget on a max-token response, then keeps that target exclusive when it fails', async () => {
     const { ctx, registrations } = bench({
       settings: {
         titleProvider: 'apigoto',
@@ -213,19 +213,16 @@ describe('the 0.2.1 provider-prepared line', () => {
     llm.impl = async () => {
       call += 1
       if (call === 1) return { blocks: [], finish: { kind: 'max-tokens' }, model: { provider: 'ark', model: 'ark-code' } }
-      if (call === 2) throw new Error('429: Requests are too frequent')
-      return { blocks: [{ type: 'text', text: 'Recovered' }], finish: { kind: 'stop' }, model: { provider: 'apigoto', model: 'mimo' } }
+      throw new Error('429: Requests are too frequent')
     }
-    const result = await registrations[0]!.generate({
+    await expect(registrations[0]!.generate({
       session: sessionOf('ark'),
       messages: [message(1, 'only')],
       signal: new AbortController().signal,
-    } as unknown as SessionTitleProviderRequest)
-    expect(result).toMatchObject({ title: 'Recovered' })
+    } as unknown as SessionTitleProviderRequest)).rejects.toThrow('429')
     expect(llm.executed.map(entry => [entry.config.provider, entry.config.maxOutputTokens])).toEqual([
       ['ark', 24],
       ['ark', 96],
-      ['apigoto', 24],
     ])
   })
 
