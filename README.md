@@ -228,6 +228,10 @@ dsh plugin --profile web add --force \
 
 0.4.7 至 0.4.x 的搜索接入设计与实测证据保留在 [搜索接入审计](docs/search-provider-audit.md)，仅作历史记录。
 
+### rc.5 插件自更新热修复（0.24.1）
+
+DSH `0.2.2-rc.5` 的插件管理器在自更新时先停用旧插件、再安装新版本；pnpm 删除旧 virtual store 后，HMR 仍按旧绝对路径导入，导致一次成功安装被报成 10 个入口 `ENOENT`。本插件随包提供独立 Host 行 `dsh-model-switch/hot-update-bridge`：它只在检测到对本包的 `remove`/`install` 操作时启动一个有界子进程，跨过插件卸载继续观察 profile 的包链接；新版本稳定后，如果旧路径已被删除，就建立指向新物理目录的 junction。真实旧目录、非本包的 symlink 与路径逃逸一律拒绝，正常停止或超时也会写明确状态。它不修改 DSH Core，不接管其他插件的更新，只承接本包在 rc.5 上的更新窗口。
+
 ## 兼容性
 
 DSH Host peer 和开发依赖接受 `>=0.1.7-alpha.2`，包括 rc.1 和后续版本。开发锁文件解析到 rc.2。Cordis 接受 `>=4.0.4 <5.0.0`。

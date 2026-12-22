@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "version": "0.24.1",
+  "plan": "rc.5 hot-update compatibility bridge",
+  "rootCause": [
+    "pluginManager.updateBundle emits reason=remove before the new install; the install-started event arrives after the old plugin rows are unloaded.",
+    "pnpm replaces the virtual-store hash directory; old Loader rows keep importing the removed absolute path.",
+    "Loader row baseUrl is normally the profile root, not the package directory."
+  ],
+  "runtime": {
+    "host": "0.2.2-rc.5",
+    "isolation": "separate DSH_HOME and profile; loopback-only npm registry; virtual / zero real quota",
+    "nodes": [
+      "no real provider credentials",
+      "no desktop profile changes"
+    ]
+  },
+  "cases": {
+    "success": {
+      "beforeVersion": "0.24.0",
+      "targetVersion": "0.24.1",
+      "ui": "headless Edge/CDP: clicked update, then confirmed",
+      "application": "applied",
+      "warnings": [],
+      "components": "10/10 running",
+      "bridgePhase": "alias-created",
+      "oldPath": "junction -> 0.24.1",
+      "screenshots": [
+        "evidence/ui-update-before.png",
+        "evidence/ui-update-after.png"
+      ]
+    },
+    "rollback": {
+      "targetVersion": "0.24.2",
+      "injectedFailure": "INTENTIONAL_BRIDGE_ROLLBACK_TEST",
+      "restoreApplication": "applied",
+      "restoredVersion": "0.24.1",
+      "oldRealDirectory": "preserved"
+    }
+  },
+  "automatedChecks": {
+    "testFiles": 100,
+    "tests": 1273,
+    "build": "pass",
+    "packCheck": "pass",
+    "typecheck": "pass"
+  },
+  "limitations": [
+    "First migration from a package without the bridge remains manual.",
+    "Unrelated rows that already fail activation can still make rc.5 classify an update as failed; this is outside the bridge scope.",
+    "Bridge repairs only dsh-model-switch and never modifies DSH Core."
+  ],
+  "compatibilityRegression": {
+    "host": "0.3.0-rc.4",
+    "isolatedProfile": true,
+    "packageVersion": "0.24.1",
+    "installApplication": "applied",
+    "installWarnings": [],
+    "activeRows": "10/10",
+    "bridgeStatus": null,
+    "ordinarySessionCreated": true,
+    "pluginCapabilitiesRpc": "ok",
+    "sessionListRpc": "ok"
+  }
+}

@@ -202,6 +202,10 @@ On 2026-12-06, at the user's request, the plugin stopped registering a `web` sea
 
 The 0.4.7–0.4.x search design and its lab evidence stay in [search-provider-audit.md](docs/search-provider-audit.md) as history.
 
+### Hot self-update repair on rc.5 (0.24.1)
+
+DSH `0.2.2-rc.5` deactivates the old plugin before installing the new version. After pnpm removes the old virtual-store directory, HMR still imports through the captured absolute path, so a successful install is reported as ten `ENOENT` rows and rolled back. This package ships an independent Host row, `dsh-model-switch/hot-update-bridge`: it arms a bounded detached child only for this package's own `remove`/`install` operation, survives the plugin unload, watches the profile's package link, and—once the new version is stable and the old path is gone—creates a junction from each old physical path to the new package. Real directories, symlinks not owned by the bridge, and path escapes are rejected; a normal stop or timeout records a bounded status. It does not modify DSH Core, take over other plugins' updates, or make the first migration from an older package automatic.
+
 ## Compatibility
 
 DSH Host peers and development dependencies accept `>=0.1.7-alpha.2`, including rc.1 and later releases. The development lockfile resolves to rc.2. Cordis accepts `>=4.0.4 <5.0.0`.

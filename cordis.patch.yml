@@ -76,6 +76,11 @@
     - id: model-switch-plan-review
       name: 'dsh-model-switch/plan-review-retention'
 
+    # On DSH rc.5, keep the old package path importable through a hot self-update.
+    # The child only acts after this package's own public update event fires.
+    - id: model-switch-hot-update-bridge
+      name: 'dsh-model-switch/hot-update-bridge'
+
     # 2026-10-31 冻结：automode 适配行已移除，本插件不再支持 @log.li/dsh-automode。
     # 源码保留一个版本（src/automode-compat.ts 标注 deprecated），下个大版本删除。
 

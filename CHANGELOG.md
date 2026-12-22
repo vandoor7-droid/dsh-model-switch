@@ -1,3 +1,11 @@
+## v0.24.1
+
+- **0.2.2-rc.5 插件管理器自更新不再把旧物理路径留给 HMR。** rc.5 的 `updateBundle` 先发 `plugin-manager/operation reason=remove`，此时旧插件仍加载；随后的 `install` 事件发出时旧桥接代码已被卸载。pnpm 完成换版后删除旧 virtual-store 目录，HMR 再按该绝对路径导入 10 个入口，于是全部 `ENOENT` 并把一次成功安装判成失败。新增独立 Host 行 `model-switch-hot-update-bridge`（`dsh-model-switch/hot-update-bridge`）：在 `remove` 开始、模块仍存活时武装独立子进程，跨越插件卸载继续监视 profile 的包链接；目标版本稳定后，若旧物理路径已被 pnpm 删除，就建立指向新包目录的 junction，旧 Loader 路径由此继续解析到新代码。子进程不跟随任意 symlink，不删除任何真实旧目录，超时窗口有限；正常停止或更新超时则拒绝操作并在状态文件写明确原因。
+- **两处 rc.5 真机教训已固化为测试。** 初版只监听 `install`，但在 rc.5 永远收不到该事件；Loader 行的 `baseUrl` 也常是 profile 根而不是包根，曾被误判为“真实旧目录仍存在”而拒绝修复。现在目标从桥接模块自身的 `import.meta.url` 和带 `dsh-model-switch` `package.json` 的候选目录解析物理根；低于旧版本的已安装版本按官方回滚处理并清理本次别名，不再误记成一次降级更新。新增 8 项桥接状态机、链接替换、真实目录拒绝与回滚测试。
+- **隔离 rc.5 无头验收（virtual / 零真实额度消耗）。** 独立 profile 从 `0.4.84` 的同一 HMR 失效背景起步，再用本版 `0.24.0 → 0.24.1` 验证：真正无头 Edge/CDP 点击「更新到 0.24.1」并确认后，界面显示「已更新到 0.24.1」「新版本已开始运行」，插件管理器返回 `application: applied`、`warnings: []`，10 个组件全部 `running`；桥接状态为 `alias-created`，旧 virtual-store 路径已成为指向 `0.24.1` 的 junction。故意在目标包注入导入错误的回滚测试返回 restore `application: applied`，旧真实目录未被触碰。仓库内摘要见 [docs/evidence/v0.24.1-rc5-hot-update.json](docs/evidence/v0.24.1-rc5-hot-update.json)；原始截图与结果留档在隔离 lab：`evidence/ui-update-before.png`、`evidence/ui-update-after.png`、`evidence/update-result-0.24.1.json`、`evidence/update-result-0.24.2.json` 与 `evidence/bootstrap2-result.json`。
+- **工程：pnpm 12 设置迁移。** `package.json` 顶层的 `pnpm.overrides` 已不再被 pnpm 读取；90 条开发覆盖迁到 `pnpm-workspace.yaml` 的 `overrides`，消除 pack/typecheck 警告并保持原有版本钉死。
+- **限制。** 本修复只处理插件自身更新期间的旧路径失效；profile 内其它插件的既有激活失败仍可能让 rc.5 管理器把整次更新判为失败并回滚（隔离验收中复制 profile 的官方 preset 行即属此类，已单独禁用后验证）。桥接不是通用插件更新器，也不修改 DSH Core。0.3.0-rc.4 隔离回归中本包安装为 `applied`、10 行 active、无桥接状态文件，普通会话创建与 Model Switch 能力 RPC 均正常。
+
 ## v0.23.0
 
 - **PTC 计划审阅跨 `run_code` 超时保留。** 新增独立 Host 行 `model-switch-plan-review`（`dsh-model-switch/plan-review-retention`），只用公开 `tools/execute`、`tools/post-execute`、`user-questions/request`、`agent/pre-step`、`planMode.set` 与 Agent steer/followup。嵌套 `exit_plan_mode` 先向程序返回明确的非批准/非拒绝 pending 确认并让 PTC 子派发收敛；官方原提问继续存活。下一次模型步骤注入一次“计划已交给用户审阅、不要重复提交”的 `plugin:model-switch` 上下文；重复调用返回 `PLAN_REVIEW_PENDING` 工具错误，不创建第二张卡、不替换或取消第一张卡。批准走公开 `planMode.set(false)` 并唤醒模型执行；拒绝保留计划模式并把真实反馈交回修订。迟到清理失败不会吞掉已观察到的决定。状态仅保存在内存，不跨 Host 重启持久化。

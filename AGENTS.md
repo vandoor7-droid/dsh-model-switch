@@ -60,6 +60,15 @@ This repository inherits `../AGENTS.md`; read it before changing this checkout.
 - 发布后核对（官方源）：必须显式使用 `https://registry.npmjs.org/` 核对 npm `latest` dist-tag 指向新版本、GitHub Release 已生成；失败时看 Actions 日志中的 OIDC 校验步骤（它会给出授权缺失等明确错误）。
 - 发布后核对（镜像站）：本机桌面插件管理器按 profile 的 pnpm registry（当前为 `https://registry.npmmirror.com/`）取版本；发布后还须核对镜像 `latest` 已指向同一版本且 `dist.integrity` 与官方一致。若镜像滞后，用 npmmirror sync 接口触发同步并轮询到 `success` 后重新读回；仍失败则记为“官方已发布、镜像未同步”，不得据此判定官方发布失败或回滚，但要在发布报告中注明残留。
 
+## 自更新热桥（v0.24.1）
+
+- 桥接器只能由升级前已运行的版本启动；没有桥接器的旧包首次迁移仍需用户手动重装一次，不得宣称旧版本可直接热更新。
+- 只监听官方 `plugin-manager/operation` 的 `started` 事件，只接受 `target === 'dsh-model-switch'`；不 monkeypatch 插件管理器、不伪造 resolution。
+- 旧包路径必须解析为带本包 `package.json` 的物理目录；真实旧目录永不由桥接器删除。只可替换自己登记过的 junction/symlink，外来链接与路径逃逸一律拒绝。
+- 观察到 profile 版本回滚到旧版时，优先清理本次桥接别名，不得阻塞官方 restore；状态文件只写阶段、时间和错误码，不写配置或凭据。
+- Event 缺失、profile 不可写或子进程启动失败时只记录状态并放弃修复，不阻塞官方更新。
+
+
 ## 计划审阅保留（v0.23.0）
 
 - 只在 `src/plan-review-retention.ts` 的独立 Host 行维护内存状态；不要用 `tools/pre-execute` 硬拦、改官方包或伪造批准结果。
