@@ -126,26 +126,59 @@ export interface MemoryRoute extends CapabilityRoute {
 /**
  * The distillation route one deployment should use.
  *
- * Distillation is a background pipeline with no session of its own, so the group
- * key is the deployment default provider (the provider the profile starts
- * sessions on) rather than a session's provider. A provider without a group falls
- * back to the flat memory pair; an empty pair leaves the memory plugin at its own
- * default. The reasoning effort rides the same layering: the group's effort,
- * else the flat effort, else the memory plugin's own auto resolution.
+ * Distillation is a background pipeline with no session of its own, so a caller
+ * without a session resolves through the deployment default provider (the
+ * provider the profile starts sessions on). A caller that knows the session
+ * passes both: the session's group then outranks that provider's default group,
+ * which is what makes the dialog group switch move the distillation route. A
+ * group without a memory pin falls back to the flat memory pair; an empty pair
+ * leaves the memory plugin at its own default. The reasoning effort rides the
+ * same layering: the group's effort, else the flat effort, else the memory
+ * plugin's own auto resolution.
  * @param settings - live Model Switch settings.
- * @param provider - the deployment default provider, when one is observable.
+ * @param provider - the session's provider (or the deployment default, without a session).
+ * @param sessionId - the session whose stored group should win, when known.
  * @returns The complete route, or undefined when nothing is pinned.
  */
-export function memoryRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined): MemoryRoute | undefined {
-  const group = groupRoute(settings, provider, 'memory')
+export function memoryRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): MemoryRoute | undefined {
+  const group = groupRoute(settings, provider, 'memory', sessionId)
   if (group !== undefined) {
-    const effort = groupOfCanonical(settings?.providerGroups, provider ?? '')?.memoryReasoningEffort
+    // The effort belongs to the group the route came from: a stored session group
+    // outranks the provider default, exactly like the pair above.
+    const effort = sessionGroupOf(settings, provider, sessionId)?.memoryReasoningEffort
     return present(effort) ? { ...group, reasoningEffort: effort } : group
   }
   const flat = deploymentRoute(settings, 'memory')
   if (flat === undefined) return undefined
   const flatEffort = settings?.memoryReasoningEffort
   return present(flatEffort) ? { ...flat, reasoningEffort: flatEffort } : flat
+}
+
+/**
+ * The distillation route one explicit group asks for.
+ *
+ * A dialog switch names the group outright, which outranks any stored session
+ * state: the pick has to move the route even when the state write has not
+ * reached the Host yet, or the two seats disagree for as long as that write
+ * takes. A group without a memory pin falls back to the provider's default
+ * group (and then the flat pair), exactly like the session form.
+ * @param settings - live Model Switch settings.
+ * @param groupId - the group named by the switch; `''` asks for the default group.
+ * @param provider - the provider that session runs, when one is observable.
+ * @returns The complete route, or undefined when nothing is pinned.
+ */
+export function memoryRouteForGroup(
+  settings: RouteBearingSettings | undefined,
+  groupId: string,
+  provider: string | undefined,
+): MemoryRoute | undefined {
+  const group = groupId === '' ? undefined : configGroupOf(settings?.configGroups, groupId)
+  const pair = group === undefined ? undefined : pairOf(group.routes, CAPABILITY_FIELDS.memory)
+  if (pair !== undefined) {
+    const effort = group?.routes.memoryReasoningEffort
+    return present(effort) ? { ...pair, reasoningEffort: effort } : pair
+  }
+  return memoryRouteOf(settings, provider)
 }
 
 /**
@@ -397,6 +430,14 @@ function timelineReportGlobalGroup(
 interface ModelSelectionState {
   readonly lastUsed?: ModelSelection | null
   readonly pending?: ModelSelection | null
+  /**
+   * The official wire view of the same state: `{ lastUsed, next }`, where
+   * `next` is the selection a request has not consumed yet (internally
+   * `pending`). Some `stateOf` faces hand back this wire shape instead of the
+   * internal fold, so both fields are read; without this fallback the freshest
+   * supplier was invisible and the view fell back to the previous request header.
+   */
+  readonly next?: ModelSelection | null
 }
 
 /**
@@ -566,7 +607,8 @@ export function prepareModelSelectionProjection(ctx: Context): Promise<boolean> 
 function projectionProvider(ctx: Context, session: Session): string | undefined {
   const state = modelSelectionStateOf(ctx, session)
   if (state === undefined) return undefined
-  if (present(state.pending?.provider)) return state.pending.provider
+  const next = state.pending ?? state.next ?? undefined
+  if (present(next?.provider)) return next.provider
   if (present(state.lastUsed?.provider)) return state.lastUsed.provider
   return undefined
 }

@@ -4,6 +4,8 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import {
   deploymentRoute,
   groupRoute,
+  memoryRouteForGroup,
+  memoryRouteOf,
   modelSelectionStateOf,
   prepareModelSelectionProjection,
   sessionGroupOf,
@@ -317,6 +319,55 @@ describe('sessionGroupOf', () => {
     const settings = { providerGroups: groups, sessionGroupState: { 'session-a': { groupId: 'deleted' } } }
     expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
     expect(sessionGroupOf(settings, 'ms-deleted', 'session-a')).toBeUndefined()
+  })
+})
+
+describe('memory distillation route', () => {
+  const providerGroups = { 'open-design': { memoryProvider: 'open-design', memoryModel: 'eco', memoryReasoningEffort: 'max' } }
+  const configGroups = [
+    { groupId: 'free-01', label: 'Free', main: undefined, routes: { memoryProvider: 'magpie', memoryModel: 'free-1m', memoryReasoningEffort: 'max' } },
+  ]
+
+  it('keys the route on the deployment default provider without a session', () => {
+    expect(memoryRouteOf({ providerGroups }, 'open-design')).toEqual({ provider: 'open-design', model: 'eco', reasoningEffort: 'max' })
+    expect(memoryRouteOf({ providerGroups }, '')).toBeUndefined()
+  })
+
+  it('lets a session group outrank the provider default', () => {
+    // The reported bug: the dialog group switch never reached distillation, so
+    // the route stayed on the deployment default for every session.
+    const settings = { providerGroups, configGroups, sessionGroupState: { s1: { groupId: 'free-01' } } }
+    expect(memoryRouteOf(settings, 'open-design', 's1')).toEqual({ provider: 'magpie', model: 'free-1m', reasoningEffort: 'max' })
+    // Another session, and this session after it left the group, stay on the
+    // provider's own default group.
+    expect(memoryRouteOf(settings, 'open-design', 's2')).toEqual({ provider: 'open-design', model: 'eco', reasoningEffort: 'max' })
+    expect(memoryRouteOf({ providerGroups, configGroups, sessionGroupState: { s1: { groupId: '' } } }, 'open-design', 's1'))
+      .toEqual({ provider: 'open-design', model: 'eco', reasoningEffort: 'max' })
+  })
+
+  it('resolves the group an explicit dialog switch names, before any state write', () => {
+    // The client writes the session state separately; the switch request itself
+    // must already move the route or the two seats disagree until it lands.
+    expect(memoryRouteForGroup({ providerGroups, configGroups }, 'free-01', 'open-design'))
+      .toEqual({ provider: 'magpie', model: 'free-1m', reasoningEffort: 'max' })
+    // An unnamed (default) group and a group without a memory pin both fall back
+    // to the provider's default group.
+    expect(memoryRouteForGroup({ providerGroups, configGroups }, '', 'open-design'))
+      .toEqual({ provider: 'open-design', model: 'eco', reasoningEffort: 'max' })
+    expect(memoryRouteForGroup({ providerGroups, configGroups: [{ groupId: 'plain', label: 'Plain', main: undefined, routes: {} }] }, 'plain', 'open-design'))
+      .toEqual({ provider: 'open-design', model: 'eco', reasoningEffort: 'max' })
+  })
+
+  it('falls back to the flat memory pair when the group pins no memory route', () => {
+    const settings = {
+      providerGroups: {},
+      configGroups: [{ groupId: 'plain', label: 'Plain', main: undefined, routes: {} }],
+      sessionGroupState: { s1: { groupId: 'plain' } },
+      memoryProvider: 'apigoto',
+      memoryModel: 'mimo-v2.6-flash',
+      memoryReasoningEffort: 'low',
+    }
+    expect(memoryRouteOf(settings, 'open-design', 's1')).toEqual({ provider: 'apigoto', model: 'mimo-v2.6-flash', reasoningEffort: 'low' })
   })
 })
 

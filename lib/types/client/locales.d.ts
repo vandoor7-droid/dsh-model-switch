@@ -108,7 +108,7 @@ export declare const zh: {
     readonly providerGroupIdDuplicate: "该组 ID 已存在。";
     readonly providerGroupIdTooLong: "组 ID 最多 32 个字符。";
     readonly providerGroupIdCharset: "组 ID 只能包含字母、数字、- 和 _。";
-    readonly memoryGroupScope: "按部署默认供应商解析，不随会话切组生效";
+    readonly memoryGroupScope: "未切组时按部署默认供应商解析；在对话框切组后跟随该会话的组（记忆插件只有一条全局路由，多会话并行时以最后切换者为准）";
     readonly visionGroupScope: "按部署默认供应商解析，不随会话切组生效";
     readonly groupOverridesLabel: "组覆盖：{pins}；无组时用上方默认值";
     readonly groupOverridesMore: "组覆盖：{listed} 等 {count} 个组；无组时用上方默认值";

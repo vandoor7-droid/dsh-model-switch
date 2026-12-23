@@ -182,6 +182,56 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
   // is being dropped: one write at a time.
   const switching = new Set<string>()
   const releasing = new Set<string>()
+  /**
+   * Releases requested while this client was switching a session (or already writing
+   * one). They used to be dropped, which left the stale group in place until a restart
+   * put it back; each is retried once after the switching window closes.
+   */
+  const releaseRetries = new Map<string, string>()
+  /**
+   * Drop a Session's stored group after the user picked a model in the official
+   * seat. The Host performs the same check itself; this keeps the client's own
+   * settings in step so the next cold start does not put the Session back.
+   */
+  const releaseStale = (sessionId: string, provider: string): void => {
+    if (provider === '' || isTwinRoute(provider)) return
+    // A stored group that pins NO main model leaves the session on its ordinary
+    // provider by design (entering it only swaps capability routes). A fresh
+    // model pick there is therefore not the user leaving the group: only a
+    // group with a main model owns a hidden route a pick could have left.
+    const snapshot = owned.getSnapshot().value
+    const stored = normalizeSessionGroupState(snapshot?.sessionGroupState)[sessionId]
+    if (stored !== undefined && stored.groupId !== '') {
+      const storedGroup = configGroupOf(normalizeConfigGroups(snapshot?.configGroups), stored.groupId)
+      // Routes-only groups are kept across same-supplier model changes and only
+      // released when the main provider changes; pinned groups release on a pick.
+      if (!shouldReleaseGroupOnPick(stored, storedGroup, provider)) return
+    }
+    if (switching.has(sessionId) || releasing.has(sessionId)) { releaseRetries.set(sessionId, provider); return }
+    releasing.add(sessionId)
+    const done = (): void => {
+      releasing.delete(sessionId)
+      const retried = releaseRetries.get(sessionId)
+      if (retried === undefined) return
+      releaseRetries.delete(sessionId)
+      // The switching window clears three seconds after the switch settles;
+      // re-deciding against the settings read at that point is what keeps a
+      // group the user just entered (its recorded home is the same supplier).
+      setTimeout(() => { releaseStale(sessionId, retried) }, 3200)
+    }
+    // Fallback for a Host without the endpoint: drop the entry this client knows about.
+    const local = (): void => {
+      const stored = normalizeSessionGroupState(owned.getSnapshot().value?.sessionGroupState)[sessionId]
+      if (stored === undefined || stored.groupId === '') { done(); return }
+      void saveSessionGroupStateFenced(owned, sessionId, '', undefined, { drop: true }).catch(() => undefined).finally(done)
+    }
+    if (connectionRpc === undefined) { local(); return }
+    // The Host reads and writes the live settings: this client's snapshot can be older than the state.
+    void callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'release-group', { sessionId, provider }).then(response => {
+      if (response.ok) done(); else local()
+    }, () => local())
+  }
+
   // `conversation.input.right` is the row immediately before the official model
   // seat, which is where the group control belongs: the seat reports the route a
   // group makes, so the two read as one control pair.
@@ -232,35 +282,7 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       // The Session runs an ordinary provider while its stored state still names
       // a group: the user picked a model in the official seat. Drop the state so
       // the next cold start does not put the Session back into the group.
-      releaseStale: (sessionId: string, provider: string) => {
-        if (provider === '' || isTwinRoute(provider)) return
-        // A stored group that pins NO main model leaves the session on its ordinary
-        // provider by design (entering it only swaps capability routes). A fresh
-        // model pick there is therefore not the user leaving the group: only a
-        // group with a main model owns a hidden route a pick could have left.
-        const snapshot = owned.getSnapshot().value
-        const stored = normalizeSessionGroupState(snapshot?.sessionGroupState)[sessionId]
-        if (stored !== undefined && stored.groupId !== '') {
-          const storedGroup = configGroupOf(normalizeConfigGroups(snapshot?.configGroups), stored.groupId)
-          // Routes-only groups are kept across same-supplier model changes and only
-          // released when the main provider changes; pinned groups release on a pick.
-          if (!shouldReleaseGroupOnPick(stored, storedGroup, provider)) return
-        }
-        if (switching.has(sessionId) || releasing.has(sessionId)) return
-        releasing.add(sessionId)
-        const done = (): void => { releasing.delete(sessionId) }
-        // Fallback for a Host without the endpoint: drop the entry this client knows about.
-        const local = (): void => {
-          const stored = normalizeSessionGroupState(owned.getSnapshot().value?.sessionGroupState)[sessionId]
-          if (stored === undefined || stored.groupId === '') { done(); return }
-          void saveSessionGroupStateFenced(owned, sessionId, '', undefined, { drop: true }).catch(() => undefined).finally(done)
-        }
-        if (connectionRpc === undefined) { local(); return }
-        // The Host reads and writes the live settings: this client's snapshot can be older than the state.
-        void callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'release-group', { sessionId, provider }).then(response => {
-          if (response.ok) done(); else local()
-        }, () => local())
-      },
+      releaseStale: (sessionId: string, provider: string) => { releaseStale(sessionId, provider) },
     }),
   }, GroupSwitcher))
 

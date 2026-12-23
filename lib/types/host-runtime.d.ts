@@ -8,6 +8,12 @@ declare module '@deepseek-ai/cordis' {
     interface Events {
         /** Model Switch settings changed; reread via `modelSwitch.currentSettings()`. */
         'model-switch/settings-update'(): void;
+        /**
+         * A dialog group switch changed which session's group the deployment-wide
+         * memory route follows (`memory-route-target`). Emitted after the switch
+         * applied, so adapters holding a process-global route re-read it.
+         */
+        'model-switch/memory-route-target'(): void;
     }
 }
 /** Host owner for Model Switch settings. */

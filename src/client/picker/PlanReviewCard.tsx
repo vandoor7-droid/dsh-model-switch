@@ -151,6 +151,38 @@ async function respondDismiss(
   }
 }
 
+/**
+ * Withdraw the takeover, settling the Host call when closing the panel alone
+ * would leave it waiting.
+ *
+ * A card keyed by a tool call (`dismissal === 'hide'`) is only removed from the
+ * panel: the Host waterfall behind it keeps waiting, so the review stays pending
+ * in the transcript and the next turn inherits it. Such a card is answered with
+ * the non-approval label instead, exactly like Keep, and the withdrawal below
+ * then clears the panel.
+ * @param wait - the matched pending question carrier.
+ * @param rejectedMessage - message for a refused answer/withdrawal.
+ * @param unsupportedMessage - message when the Host exposes no withdrawal verb.
+ * @param settleByAnswer - answers the question with its non-approval option.
+ * @returns nothing; rejects with the same errors as {@link respondDismiss}.
+ */
+async function withdrawReview(
+  wait: PendingQuestion,
+  rejectedMessage: string,
+  unsupportedMessage: string,
+  settleByAnswer: () => Promise<void>,
+): Promise<void> {
+  if (wait.dismissal === 'hide') {
+    try {
+      await settleByAnswer()
+    } catch {
+      // The answer can be refused (a terminal state, a vanished call); the
+      // withdrawal below still gives the human the composer back.
+    }
+  }
+  await respondDismiss(wait, rejectedMessage, unsupportedMessage)
+}
+
 function sourceProviderOf(provider: string, view: GroupSwitchView | undefined): string {
   if (!isTwinRoute(provider)) return provider
   const groupId = groupIdOfTwinRoute(provider)
@@ -255,6 +287,24 @@ function PlanReviewState({
   /** Why the last write attempt failed, so the hint stops promising a file. */
   const [planWriteReason, setPlanWriteReason] = useState<string | undefined>(undefined)
   const operationLocked = useRef(false)
+  /** False once this card unmounted, so a settled action cannot set state on a gone card. */
+  const aliveRef = useRef(true)
+  useEffect(() => () => { aliveRef.current = false }, [])
+  const alive = (): boolean => aliveRef.current
+  /**
+   * Whether the Host still waits on this review.
+   *
+   * `channel` is the released answer surface: `none` means the question already
+   * settled (a concurrent answer, or the turn teardown withdrew it). A card whose
+   * request is still live must be withdrawn even when the turn cancel resolved.
+   */
+  const stillPending = (): boolean => {
+    try {
+      return matched.getSnapshot().channel !== 'none'
+    } catch {
+      return true
+    }
+  }
 
   useEffect(() => { load() }, [load])
   useEffect(() => {
@@ -319,7 +369,7 @@ function PlanReviewState({
    * withdrawal action must stay reachable, or a rejected answer would leave the
    * card with no way back to the composer.
    */
-  const settle = (send: () => Promise<void>, force = false): void => {
+  const settle = (send: () => Promise<void>, force = false, stillWaiting?: () => boolean): void => {
     if (busy) return
     if (!force && (operationLocked.current || blocked)) return
     operationLocked.current = true
@@ -330,7 +380,18 @@ function PlanReviewState({
       setBlocked(state.blocked)
       setError(state.error)
     }).then((completed) => {
-      if (!completed && !terminal) operationLocked.current = false
+      if (!completed && !terminal) { operationLocked.current = false; return }
+      // A completed answer settles the review and the slot drops this card, so the
+      // lock stays set: it is what stops a second click from answering twice. A
+      // withdrawal is different — a resolved `cancel()` on an already-finished turn
+      // returns without settling anything, and such a card would stay disabled for
+      // the lifetime of its mount (the reported freeze). When the caller supplies
+      // the observation that the Host still waits on the review, release the lock
+      // so the action stays reachable.
+      if (completed && !terminal && alive() && stillWaiting !== undefined && stillWaiting()) {
+        operationLocked.current = false
+        setBusy(false)
+      }
     })
   }
 
@@ -579,11 +640,18 @@ function PlanReviewState({
                         await discussPlan(
                           cancelTurn,
                           matched.sessionId,
-                          () => respondDismiss(matched, t('plan.cancelRejected'), t('plan.dismissUnsupported')),
+                          () => withdrawReview(
+                            matched,
+                            t('plan.cancelRejected'),
+                            t('plan.dismissUnsupported'),
+                            () => respondAnswer(matched, review.id, decline?.label ?? review.approve.label, t('plan.responseRejected'), false),
+                          ),
+                          stillPending,
                         )
                       })
                     },
                     true,
+                    stillPending,
                   )
                 }}
               >

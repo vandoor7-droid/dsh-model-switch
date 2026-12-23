@@ -1,0 +1,52 @@
+{
+  "release": "0.24.2",
+  "measuredAt": "2026-12-23T07:06:59Z",
+  "virtual": true,
+  "quota": "zero real model calls; every provider pointed at the local route probe 127.0.0.1:4719 with a fake key",
+  "host": {
+    "dsh": "0.2.2-rc.5",
+    "profile": "lab (isolated lab profile)",
+    "plugin": "dsh-model-switch@0.24.2",
+    "memory": "dsh-prime-memory@0.29.9"
+  },
+  "checks": {
+    "memoryRouteFollowsDialogGroup": {
+      "pass": true,
+      "evidence": "evidence/rpc-2026-12-23T06-59-20-080Z.json",
+      "detail": [
+        "switch-group -> deep: status primeMemory.target = {sessionId: lab-session-0242, provider: \"\", groupId: \"deep\"}, replays = 1, planned route apigoto/memory-deep",
+        "memory plugin own live section read back through settings/describe: distillProvider=apigoto, distillModel=memory-deep, distillChain=[]",
+        "switch-group -> \"\": planned route apigoto/memory-default and live section back to distillModel=memory-default"
+      ]
+    },
+    "settingsPanelRender": {
+      "pass": true,
+      "evidence": "evidence/ui-2026-12-23T07-06-59-966Z.json",
+      "screenshot": "evidence/ui-settings-2026-12-23T07-06-59-966Z.png",
+      "detail": [
+        "headless Edge (--headless=new, no visible window, CDP 9361) opened the shell and clicked the sidebar entry 模型切换",
+        "the panel rendered the global group rows Deep / Free / Gate, 新建组 and the 按供应商默认组 card"
+      ]
+    },
+    "groupReleaseOnSupplierChange": {
+      "pass": "unit-level only",
+      "evidence": "tests/session-group-apply.spec.ts, tests/plan-review-card.spec.tsx",
+      "detail": [
+        "Host persists the drop (settings/sessionGroupState write) when a real model/selection arrives on another supplier; 3 new cases cover recorded-home, unrecorded-home (lastUsed stand-in) and pinned-group paths",
+        "the running lab could not drive an official session turn: rc.5 session/prompt rejects the payload shapes tried here, so this path is proven by the host state machine tests rather than by a live turn"
+      ]
+    },
+    "planCardDiscussWithdrawal": {
+      "pass": "component-level only",
+      "evidence": "tests/picker/plan-discuss.spec.ts (8), tests/picker/plan-review-card.spec.tsx (38)",
+      "detail": [
+        "discuss now always withdraws the pending question unless a probe shows it already settled; the card releases its action lock for an ineffective withdrawal",
+        "the lab could not mount a plan-review card: rc.5 registers exit_plan_mode only in plan mode and the lab shell exposed no plan-mode toggle, so the click path stays covered by component tests"
+      ]
+    }
+  },
+  "limitations": [
+    "rc.5 emits one live distillation route per process; parallel sessions share it and the most recent dialog switch wins (documented in the memory scope caption)",
+    "plan-review card UI click and the live-turn group release were not automated in this lab round; both are covered by unit/component tests and reported as such"
+  ]
+}

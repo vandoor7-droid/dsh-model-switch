@@ -13,6 +13,7 @@ import {
 } from '../src/session-group-apply.js'
 import type { GroupProviderRuntime } from '../src/twin-adapter.js'
 import { prepareModelSelectionProjection } from '../src/session-route.js'
+import { memoryRouteTargetOf, resetMemoryRouteTarget } from '../src/memory-route-target.js'
 
 const DEEP: ConfigGroup = {
   groupId: 'deep',
@@ -396,6 +397,85 @@ describe('installSessionGroupApply', () => {
     })
     h.handlers.get('agent/status')!({ agent })
     expect(selections).toEqual([])
+  })
+
+  it('records the switched session as the memory route target and announces it', async () => {
+    // One live memory route serves the process, so the switch has to name the
+    // session that owns it or the adapter keeps the deployment default forever.
+    resetMemoryRouteTarget()
+    const emitted: string[] = []
+    const { agent } = fakeAgent({ provider: 'open-design', model: 'eco' })
+    const h = host({ agents: { 'session-1': agent } })
+    ;(h.ctx as unknown as { emit?: (name: string) => void }).emit = (name: string) => { emitted.push(name) }
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'routes' }), h.runtime)
+    expect(await answerSwitchGroup(h.ctx, settings({ groupId: 'routes' }), h.runtime, { sessionId: 'session-1', groupId: 'routes' }))
+      .toEqual({ status: 'unchanged' })
+    expect(memoryRouteTargetOf()).toEqual({ sessionId: 'session-1', provider: 'open-design', groupId: 'routes' })
+    expect(emitted).toEqual(['model-switch/memory-route-target'])
+  })
+
+  it('records a cold session with an empty provider so its stored group still resolves', async () => {
+    resetMemoryRouteTarget()
+    const h = host()
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'routes' }), h.runtime)
+    expect(await answerSwitchGroup(h.ctx, settings({ groupId: 'routes' }), h.runtime, { sessionId: 'session-1', groupId: 'routes' }))
+      .toEqual({ status: 'queued' })
+    expect(memoryRouteTargetOf()).toEqual({ sessionId: 'session-1', provider: '', groupId: 'routes' })
+  })
+
+  it('drops a routes-only group when the main supplier changed without a recorded home', async () => {
+    // The reported bug: the entry outlives the process-only `left` mark, so a
+    // group used at the previous supplier came back after switching providers.
+    const updates: Record<string, unknown>[] = []
+    const { agent } = fakeAgent({ provider: 'open-design', model: 'eco' })
+    const h = host({
+      projections: { lastUsed: { provider: 'open-design', model: 'eco' }, pending: null },
+      settingsForm: { update: async (_name: string, patch: unknown) => { updates.push(patch as Record<string, unknown>) } },
+    })
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'routes' }), h.runtime)
+    const session = (agent as { session: object }).session
+    ;(h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, {
+      type: 'model/selection',
+      data: { provider: 'magpie', model: 'mix' },
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(updates).toEqual([{ sessionGroupState: [] }])
+  })
+
+  it('keeps a routes-only group across a model change on the same supplier', async () => {
+    const updates: unknown[] = []
+    const { agent } = fakeAgent({ provider: 'open-design', model: 'eco' })
+    const h = host({
+      projections: { lastUsed: { provider: 'open-design', model: 'eco' }, pending: null },
+      settingsForm: { update: async (_name: string, patch: unknown) => { updates.push(patch) } },
+    })
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'routes' }), h.runtime)
+    const session = (agent as { session: object }).session
+    ;(h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, {
+      type: 'model/selection',
+      data: { provider: 'open-design', model: 'flash-1214' },
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(updates).toEqual([])
+  })
+
+  it('drops a pinned group the user left through the official seat', async () => {
+    const updates: Record<string, unknown>[] = []
+    const { agent } = fakeAgent({ provider: 'ms-deep', model: 'gpt-6.1-sol', reasoningEffort: 'high' })
+    const h = host({
+      agents: { 'session-1': agent },
+      projections: { lastUsed: { provider: 'ms-deep', model: 'gpt-6.1-sol' }, pending: null },
+      settingsForm: { update: async (_name: string, patch: unknown) => { updates.push(patch as Record<string, unknown>) } },
+    })
+    installSessionGroupApply(h.ctx, () => settings({ groupId: 'deep' }), h.runtime)
+    h.handlers.get('agent/status')!({ agent })
+    const session = (agent as { session: object }).session
+    ;(h.handlers.get('session/event') as unknown as (s: unknown, e: unknown) => void)(session, {
+      type: 'model/selection',
+      data: { provider: 'apigoto', model: 'gpt-6.1-sol' },
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(updates).toEqual([{ sessionGroupState: [] }])
   })
 
   it('entering a group again clears a previous pick', async () => {

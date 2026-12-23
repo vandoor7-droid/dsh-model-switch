@@ -438,6 +438,29 @@ describe('authenticated-host fallback through the settings form', () => {
     expect(primeMemoryCompatStatus.installed).toBe(false)
   })
 
+  it('replaces a hand-set chain only for the one pass an explicit switch triggered', async () => {
+    // A dialog group switch that names a memory route IS a user decision: it has
+    // to outrank the chain the user set earlier, or the reported "switching the
+    // group never moves the distillation model" would persist forever.
+    const shared = fallbackHost({ live: { distillProvider: 'ark', distillModel: 'ark-code-latest', distillChain: [] } })
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401 }) as unknown as Response))
+    let directed = true
+    const adapter = installPrimeMemoryCompat(shared.ctx as never, shared.loader as never, () => ({ provider: 'apigoto', model: 'mimo-v2.6-flash' }), {
+      takeUserDirected: () => { const now = directed; directed = false; return now },
+    })
+    disposers.push(adapter.dispose)
+    await vi.waitFor(() => expect(shared.update).toHaveBeenCalledTimes(1))
+    expect(shared.update.mock.calls[0]?.[1]).toMatchObject({ live: { distillProvider: 'apigoto', distillModel: 'mimo-v2.6-flash' } })
+    expect(primeMemoryCompatStatus.route).toBe('apigoto/mimo-v2.6-flash')
+    // The decision is spent: a later background pass keeps the user's own chain.
+    // The fixture's live section is one committed object: mutate it the way the
+    // memory plugin's own settings page would, instead of swapping the reference.
+    Object.assign(shared.live, { distillProvider: 'ark', distillModel: 'ark-code-latest', distillChain: [], distillLayerChains: { l1: [], l2: [], l3: [] }, reasoningEffort: '' })
+    adapter.replay()
+    await vi.waitFor(() => expect(primeMemoryCompatStatus.routeSkipped).toBe('user-set'))
+    expect(shared.update).toHaveBeenCalledTimes(1)
+  })
+
   it('does not claim success when the form read-back does not carry the route', async () => {
     const shared = fallbackHost({ ignoreUpdate: true })
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 401 }) as unknown as Response))

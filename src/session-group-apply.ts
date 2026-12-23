@@ -21,6 +21,7 @@ import type { GroupProviderRuntime } from './twin-adapter.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { modelSelectionStateOf, prepareModelSelectionProjection } from './session-route.js'
+import { noteMemoryRouteTarget } from './memory-route-target.js'
 
 /** What one apply attempt did. */
 export type GroupApplyStatus =
@@ -233,6 +234,46 @@ export function applyAgentGroup(
   return { status: 'applied' }
 }
 
+/** The provider a live agent runs, or '' when it is not readable. */
+function agentProviderOf(agent: AgentFace | undefined): string {
+  try {
+    return textOf(agent?.model?.current?.()?.provider)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Record which session's group the deployment-wide memory route follows.
+ *
+ * `dsh-prime-memory` owns one live route for the whole process, so a dialog
+ * switch cannot be per session; the contract shipped here is "the group switched
+ * to most recently". The provider decides how that group resolves: the agent's
+ * live route once it moved, else the stored home, else whatever the session last
+ * ran, and `''` for a cold session (a stored group resolves without a provider).
+ * @param ctx - the Host context.
+ * @param settings - live Model Switch settings.
+ * @param sessionId - the session the switch happened in.
+ * @param agent - that session's live agent, when mounted.
+ * @param session - the session object, when the Host still has it.
+ */
+function recordMemoryTarget(
+  ctx: Context,
+  settings: ModelSwitchSettings | undefined,
+  sessionId: string,
+  groupId: string,
+  agent: AgentFace | undefined,
+  session: object | undefined,
+): void {
+  const provider = agentProviderOf(agent)
+    || textOf(settings?.sessionGroupState?.[sessionId]?.home?.provider)
+    || (session === undefined ? '' : lastUsedProviderOf(ctx, session))
+  noteMemoryRouteTarget(sessionId, provider, groupId)
+  try {
+    (ctx as unknown as { emit?: (name: string) => void }).emit?.('model-switch/memory-route-target')
+  } catch { /* a host without emit keeps the recorded target for the next pass */ }
+}
+
 /**
  * Answer one `switch-group` request: the client has already written the
  * session's state, and this applies it to the live agent at once when there is
@@ -263,8 +304,9 @@ export async function answerSwitchGroup(
   const session = sessionObjectOf(ctx, sessionId)
   if (session !== undefined) left.delete(session)
   const agent = agentOf(ctx, sessionId)
-  if (agent === undefined) return { status: 'queued' }
-  return applyAgentGroup(ctx, settings, runtime, agent)
+  const result = agent === undefined ? { status: 'queued' as const } : applyAgentGroup(ctx, settings, runtime, agent)
+  recordMemoryTarget(ctx, settings, sessionId, groupId, agent, session)
+  return result
 }
 
 /** What one release attempt did. */
@@ -287,6 +329,50 @@ export interface GroupReleaseResult {
 /** The settings seam one release writes through. */
 interface SettingsFormsFace {
   update?(name: string, patch: unknown, expectedRevision?: number): Promise<void>
+}
+
+/** The durable entry list a settings write patches back. */
+function sessionGroupEntries(settings: ModelSwitchSettings | undefined): SessionGroupStateEntry[] {
+  return Object.entries(settings?.sessionGroupState ?? {}).map(([session, row]) => ({
+    session,
+    groupId: row.groupId,
+    homeProvider: row.home?.provider ?? '',
+    homeModel: row.home?.model ?? '',
+    homeReasoningEffort: row.home?.reasoningEffort ?? '',
+  }))
+}
+
+/** Sessions whose stored group is being dropped right now, so events never stack writes. */
+const droppingGroups = new Set<string>()
+
+/**
+ * Drop one session's stored group without asking the release policy.
+ *
+ * Used when the Host itself observed the user leaving (an official `model/selection`
+ * on another supplier): the decision is already made, only the durable write is
+ * left. `left` alone would not survive a restart or a hot reload, and the stale
+ * entry would put the session back into the group on the next agent event.
+ * @param ctx - the Host context.
+ * @param settings - live Model Switch settings (read again by the caller on retry).
+ * @param sessionId - the session whose entry is removed.
+ * @returns Whether the entry was written away.
+ */
+async function dropStoredGroup(ctx: Context, settings: ModelSwitchSettings | undefined, sessionId: string): Promise<boolean> {
+  if (settings?.sessionGroupState?.[sessionId] === undefined) return false
+  if (droppingGroups.has(sessionId)) return false
+  droppingGroups.add(sessionId)
+  try {
+    const next = dropSessionGroupState(sessionGroupEntries(settings), sessionId)
+    const forms = serviceOf<SettingsFormsFace>(ctx, 'settings')
+    if (typeof forms?.update !== 'function') return false
+    await forms.update(MODEL_SWITCH_CONFIG_ID, { sessionGroupState: next })
+    return true
+  } catch (cause) {
+    ctx.logger?.debug?.('model-switch: failed to drop a stored configuration group: ' + (cause instanceof Error ? cause.message : String(cause)))
+    return false
+  } finally {
+    droppingGroups.delete(sessionId)
+  }
 }
 
 /**
@@ -325,14 +411,7 @@ export async function releaseStoredGroup(
     if (nextProvider === '' || groupIdOfTwinRoute(nextProvider) !== undefined) return { status: 'kept' }
     if (!shouldReleaseGroupOnPick(stored, group, nextProvider)) return { status: 'kept' }
   }
-  const entries: SessionGroupStateEntry[] = Object.entries(settings?.sessionGroupState ?? {}).map(([session, row]) => ({
-    session,
-    groupId: row.groupId,
-    homeProvider: row.home?.provider ?? '',
-    homeModel: row.home?.model ?? '',
-    homeReasoningEffort: row.home?.reasoningEffort ?? '',
-  }))
-  const next = dropSessionGroupState(entries, sessionId)
+  const next = dropSessionGroupState(sessionGroupEntries(settings), sessionId)
   const forms = serviceOf<SettingsFormsFace>(ctx, 'settings')
   if (typeof forms?.update !== 'function') return { status: 'unavailable', reason: 'settings-seam-missing' }
   try {
@@ -396,13 +475,32 @@ export function installSessionGroupApply(
     const state = settings?.sessionGroupState?.[sessionId]
     if (state === undefined || state.groupId === '') return
     const group = configGroupOf(settings?.configGroups, state.groupId)
+    // Leaving is both a process mark and a durable write: the mark alone covers
+    // this process only, and the stored entry is what puts the session back into
+    // the group after a restart, a hot reload or another client.
+    const leave = (): void => {
+      left.add(session)
+      void dropStoredGroup(ctx, settings, sessionId)
+    }
     if (group?.main === undefined) {
       // A routes-only group follows the supplier the session ran before entering
       // it. A pick on another supplier is the user leaving; the same supplier
-      // (or an unrecorded home) keeps the capabilities routed through the group.
+      // keeps the capabilities routed through the group.
+      if (group === undefined) return
       const home = (state.home?.provider ?? '').trim()
-      if (group === undefined || home === '' || provider === home) return
-      left.add(session)
+      if (home !== '') {
+        if (provider === home) return
+        leave()
+        return
+      }
+      // Entered before a home was recorded. The provider this session last ran on
+      // stands in for it: a pick on that supplier is a model change inside the
+      // same group, while any other supplier means the main provider changed —
+      // and that supplier's default group is the session's new home, which is the
+      // picker state the user reported as stuck on an older group.
+      const previous = lastUsedProviderOf(ctx, session)
+      if (previous === '' || previous === provider) return
+      leave()
       return
     }
     // Still the group's own route (or its vision twin): nothing left the group.
@@ -410,6 +508,6 @@ export function installSessionGroupApply(
     // Only a session that actually ran on the group's route can leave it; a
     // queued cold session must still get its group on the first step.
     if (!applied.has(session) && groupIdOfTwinRoute(lastUsedProviderOf(ctx, session)) !== group.groupId) return
-    left.add(session)
+    leave()
   })
 }

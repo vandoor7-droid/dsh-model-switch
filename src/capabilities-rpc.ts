@@ -9,6 +9,7 @@ import { automodeCompatView } from './automode-compat.js'
 import { subagentDiscoveryHintStatus } from './subagent-runtime.js'
 import { reviewTimeoutStatus } from './review-timeout.js'
 import { primeMemoryCompatStatus } from './prime-memory-compat.js'
+import { memoryRouteTargetOf } from './memory-route-target.js'
 import { visionRouterCompatStatus } from './vision-router-compat.js'
 import { timelineReportConfigStatus } from './timeline-report-config.js'
 import { compactionDiagnostics, compactionMountTelemetry } from './compaction.js'
@@ -257,6 +258,9 @@ export function installCapabilitiesRpc(
           route: primeMemoryCompatStatus.route,
           routeSkipped: primeMemoryCompatStatus.routeSkipped,
           replays: primeMemoryCompatStatus.replays,
+          // Which session's group the one deployment-wide memory route follows;
+          // absent until a dialog group switch named one.
+          target: memoryRouteTargetOf() ?? null,
         },
         visionRouter: {
           installed: visionRouterCompatStatus.installed,

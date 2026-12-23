@@ -21,6 +21,12 @@
  * The official Stop button takes the same route (`conversation.cancel()`), so
  * this is a shipped seam rather than a special case.
  *
+ * A returned `cancel()` proves nothing about the pending question: once the
+ * turn has already ended it is a no-op that resolves, and the review card plus
+ * the Host waterfall behind it stay live forever (the reported "discuss does
+ * nothing and the card locks up"). The withdrawal therefore always runs unless
+ * an observation says the question is already gone.
+ *
  * @module dsh-model-switch/picker/discuss-plan
  */
 /** How the review was withdrawn. */
@@ -28,16 +34,26 @@ export type DiscussOutcome = 'interrupted' | 'dismissed';
 /** Session-scoped turn cancellation, when the Host exposes one. */
 export type CancelTurn = (sessionId: string) => Promise<void>;
 /**
- * Withdraw the review by interrupting the turn, falling back to dismissal.
+ * Whether the Host is still waiting on this review right now.
+ *
+ * The probe reads the released card state; `false` means the question already
+ * settled (another window answered it, or the turn teardown withdrew it), which
+ * is the only case where a withdrawal may be skipped or its failure ignored.
+ */
+export type PendingProbe = () => boolean;
+/**
+ * Withdraw the review by interrupting the turn, then make sure it is gone.
  *
  * Order matters: cancellation is what keeps the work details expanded, so it is
- * tried first and only genuinely unavailable/refused cancellation falls through
- * to the released withdrawal (which still gives the human the composer back, just
- * without the expansion guarantee).
+ * tried first. The released withdrawal then runs regardless, because a resolved
+ * cancellation says nothing about the pending question; only a probe that observes
+ * the question is already settled lets it be skipped. A failed withdrawal is
+ * surfaced unless that same probe shows the card went away meanwhile.
  *
  * @param cancelTurn - the session cancel seam; absent on a Host without one.
  * @param sessionId - the session whose turn is being withdrawn.
- * @param dismiss - the released `PendingQuestion` withdrawal.
+ * @param dismiss - the withdrawn `PendingQuestion` withdrawal.
+ * @param isStillPending - observes whether the Host still waits on the review.
  * @returns Which route withdrew the review.
  */
-export declare function discussPlan(cancelTurn: CancelTurn | undefined, sessionId: string, dismiss: () => Promise<void>): Promise<DiscussOutcome>;
+export declare function discussPlan(cancelTurn: CancelTurn | undefined, sessionId: string, dismiss: () => Promise<void>, isStillPending?: PendingProbe): Promise<DiscussOutcome>;

@@ -187,7 +187,17 @@ export declare function readMemoryLive(ctx: Context): Promise<MemoryLiveProbe>;
  * @param routeOf - resolves this plugin's distillation route for one settings snapshot.
  * @returns The disposer and a replay hook.
  */
-export declare function installPrimeMemoryCompat(ctx: Context, loader: Loader | undefined, routeOf: () => MemoryRoute | undefined): {
+export interface PrimeMemoryCompatOptions {
+    /**
+     * Consume one explicit user decision (a dialog group switch that named a memory
+     * route). While it is pending, a chain the user set earlier may be replaced:
+     * the new decision outranks the previous one. Background passes keep the
+     * original "user-set stays" guard, so a plugin restart never rewrites a route
+     * the user pinned by hand.
+     */
+    takeUserDirected?: () => boolean;
+}
+export declare function installPrimeMemoryCompat(ctx: Context, loader: Loader | undefined, routeOf: () => MemoryRoute | undefined, options?: PrimeMemoryCompatOptions): {
     dispose: () => void;
     replay: () => boolean;
 };

@@ -26,7 +26,8 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
-import { memoryRouteOf, type CapabilityRoute, type MemoryRoute } from './session-route.js'
+import { memoryRouteForGroup, memoryRouteOf, type CapabilityRoute, type MemoryRoute } from './session-route.js'
+import { memoryRouteTargetOf, takeMemoryRouteDecision } from './memory-route-target.js'
 import { deploymentDefaultProviderOf, isPrimeMemoryRow, memoryRouteLivePatch, type DistillChainEntry } from './prime-memory-route.js'
 
 /** Row name and dependencies, mirroring the sibling adapter row. */
@@ -421,10 +422,22 @@ const PIN_AFTER_ATTEMPTS = 8
  * @param routeOf - resolves this plugin's distillation route for one settings snapshot.
  * @returns The disposer and a replay hook.
  */
+export interface PrimeMemoryCompatOptions {
+  /**
+   * Consume one explicit user decision (a dialog group switch that named a memory
+   * route). While it is pending, a chain the user set earlier may be replaced:
+   * the new decision outranks the previous one. Background passes keep the
+   * original "user-set stays" guard, so a plugin restart never rewrites a route
+   * the user pinned by hand.
+   */
+  takeUserDirected?: () => boolean
+}
+
 export function installPrimeMemoryCompat(
   ctx: Context,
   loader: Loader | undefined,
   routeOf: () => MemoryRoute | undefined,
+  options: PrimeMemoryCompatOptions = {},
 ): { dispose: () => void; replay: () => boolean } {
   /** The route this adapter wrote last, so it may replace its own value only. */
   let adoptedRoute: string | undefined
@@ -559,6 +572,9 @@ export function installPrimeMemoryCompat(
    * without a restart. Only when both live seams fail do we fall back to a static pin.
    */
   const reconcile = async (): Promise<void> => {
+    // One pass per explicit decision: a decision that is not consumed here would
+    // otherwise let a later background pass rewrite the same route again.
+    const userDirected = options.takeUserDirected?.() === true
     if (!memoryRowPresent()) {
       primeMemoryCompatStatus.routeSkipped = 'no-row'
       return
@@ -586,7 +602,7 @@ export function installPrimeMemoryCompat(
       }
       // A chain the user set themselves stays; a chain this adapter wrote on an
       // earlier pass does not.
-      if (userSetIn(live, wanted)) {
+      if (!userDirected && userSetIn(live, wanted)) {
         primeMemoryCompatStatus.routeSkipped = 'user-set'
         primeMemoryCompatStatus.route = undefined
         return
@@ -633,7 +649,7 @@ export function installPrimeMemoryCompat(
     // only live state we can see: enforce the user-intent guard and keep the
     // write idempotent if it already carries our route.
     if (!probe.ok) {
-      if (userSetIn(sectionLive, wanted)) {
+      if (!userDirected && userSetIn(sectionLive, wanted)) {
         primeMemoryCompatStatus.routeSkipped = 'user-set'
         primeMemoryCompatStatus.route = undefined
         return
@@ -754,12 +770,30 @@ export function apply(ctx: Context): void {
     withProvider.inject(['webServer'], (scope: Context) => scope.effect(() => {
       const runtime = scope.modelSwitch
       const loader = scope.get('loader', false) as Loader | undefined
-      const routeOf = (): MemoryRoute | undefined => memoryRouteOf(runtime.currentSettings(), deploymentDefaultProviderOf(loader))
-      const adapter = installPrimeMemoryCompat(scope, loader, routeOf)
+      const routeOf = (): MemoryRoute | undefined => {
+        // The dialog group switch records the session it happened in; without one
+        // the deployment default provider keys the route, exactly as before.
+        const target = memoryRouteTargetOf()
+        const fallback = deploymentDefaultProviderOf(loader)
+        const provider = target === undefined || target.provider === '' ? fallback : target.provider
+        const settings = runtime.currentSettings()
+        // An explicit switch names its group: that outranks the stored session
+        // state, which the client writes separately and may not have reached here
+        // yet. Without a target the deployment default keys the route, as before.
+        if (target !== undefined) return memoryRouteForGroup(settings, target.groupId, provider)
+        return memoryRouteOf(settings, provider)
+      }
+      const adapter = installPrimeMemoryCompat(scope, loader, routeOf, { takeUserDirected: () => takeMemoryRouteDecision() })
       const off = scope.on('model-switch/settings-update', () => {
         if (adapter.replay()) scope.logger.info('model-switch: re-applied the dsh-prime-memory distillation route after a settings change')
       })
-      return () => { off(); adapter.dispose() }
+      // A group switch in a dialog is not a settings change of this plugin: it
+      // writes the session's group through its own RPC, so the adapter has to be
+      // told separately or the route would only move on the next restart.
+      const offTarget = scope.on('model-switch/memory-route-target', () => {
+        if (adapter.replay()) scope.logger.info('model-switch: re-applied the dsh-prime-memory distillation route after a session group switch')
+      })
+      return () => { off(); offTarget(); adapter.dispose() }
     }, 'model-switch: keep the dsh-prime-memory route aligned with the settings'))
   })
 }

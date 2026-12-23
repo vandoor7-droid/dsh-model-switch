@@ -67,16 +67,30 @@ async function actClick(click: () => void): Promise<void> {
   })
 }
 
+/**
+ * One released pending-question carrier for the card.
+ *
+ * Mirrors the official card's own state: `getSnapshot().channel` is the answer
+ * surface, and it becomes `none` once the question settles. A fixture that never
+ * settles (\`settles: false\`) reproduces the reported freeze, where the Host keeps
+ * waiting after the action reported success.
+ */
 function wait(
   answer = vi.fn(async () => undefined),
   key = 'plan-1',
   cancel?: () => Promise<void>,
   dismiss?: () => Promise<void>,
+  options: { settles?: boolean } = {},
 ) {
+  let channel: 'waterfall' | 'none' = 'waterfall'
+  const settles = options.settles !== false
+  const settle = (): void => { if (settles) channel = 'none' }
   return {
-    kind: 'plan-review', key, sessionId: 'session-1', answer,
+    kind: 'plan-review', key, sessionId: 'session-1', dismissal: 'cancel' as const,
+    answer: async (...args: unknown[]) => { await answer(...args); settle() },
+    getSnapshot: () => ({ state: 'open', waitState: 'editing', countdown: undefined, channel, closed: false }),
     ...(cancel === undefined ? {} : { cancel }),
-    ...(dismiss === undefined ? {} : { dismiss }),
+    ...(dismiss === undefined ? {} : { dismiss: async () => { await dismiss(); settle() } }),
     questions: [{
       id: 'approve-plan', question: 'Ready?', detail: '# Plan', multiSelect: false,
       intent: { kind: 'plan-review', approve: 'Approve' },
@@ -501,6 +515,26 @@ describe('PlanReviewCard', () => {
     expect(statusTexts(card.container).every(text => text === '')).toBe(true)
     // A settled withdrawal leaves the card inert until the Host withdraws it.
     expect(approve(card, en['plan.approve']).disabled).toBe(true)
+  })
+
+  it('withdraws and stays reachable when an ended turn leaves the review pending', async () => {
+    // The reported bug: the turn had already finished, so the official cancel()
+    // resolved as a no-op, nothing withdrew the question, and the card locked
+    // every action. The withdrawal must still run, and an ineffective one must
+    // not leave the card frozen.
+    const answer = vi.fn(async () => undefined)
+    const cancel = vi.fn(async () => undefined)
+    const dismiss = vi.fn(async () => undefined)
+    const matched = wait(answer, 'plan-1', cancel, dismiss, { settles: false })
+    const fixture = props({ matched, cancelTurn: async () => undefined, t: locale(en) })
+    const card = await mountCard(fixture)
+
+    await act(async () => { discuss(card, en['plan.discuss']).click(); await Promise.resolve(); await Promise.resolve() })
+
+    expect(dismiss).toHaveBeenCalledOnce()
+    expect(statusTexts(card.container).every(text => text === '')).toBe(true)
+    expect(approve(card, en['plan.approve']).disabled).toBe(false)
+    expect(buttonWithText(card.container, en['plan.discuss']).disabled).toBe(false)
   })
 
   it('names a Host that exposes no withdrawal verb instead of guessing one', async () => {
