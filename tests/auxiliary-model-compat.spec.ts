@@ -56,6 +56,18 @@ describe('auxiliary-model delegation', () => {
     ])
   })
 
+  it('migrates each task namespace once, never starving the later rows', async () => {
+    // Each withdrawing row calls in on its own; a single global marker used to
+    // let the first row (title) starve timeline and auto review.
+    const seen: string[] = []
+    const update = async (ns: string) => { seen.push(ns) }
+    await applyMigration([{ ns: 'auxiliary-model-session-title', value: { model: { provider: 'p', model: 'm' } } }], update)
+    await applyMigration([{ ns: 'auxiliary-model-timeline-report', value: { model: { provider: 'p', model: 'm' } } }], update)
+    expect(seen).toEqual(['auxiliary-model-session-title', 'auxiliary-model-timeline-report'])
+    await applyMigration([{ ns: 'auxiliary-model-timeline-report', value: { model: { provider: 'p', model: 'm' } } }], update)
+    expect(seen).toHaveLength(2)
+  })
+
   it('records a failed migration without throwing', async () => {
     const writes = [{ ns: 'auxiliary-model-session-title', value: { model: { provider: 'p', model: 'm' } } }]
     const failed = await applyMigration(writes, async () => { throw new Error('denied') })

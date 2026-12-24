@@ -18,7 +18,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, LlmRuntime, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { timelineReportRouteOf, type RouteBearingSettings } from './session-route.js'
-import { delegationOf, migratePinFor } from './auxiliary-model-compat.js'
+import { delegationOf, migratePinFor, migrateTimelineBudget } from './auxiliary-model-compat.js'
 import {
   redirectTimelineReport,
   TIMELINE_REPORT_PURPOSE,
@@ -194,6 +194,8 @@ export function installTimelineReportStreamRouting(
     // Hand the pinned report route over once so the official row keeps sending
     // reports where the operator already pointed them.
     const current = readSettings()
+    const budget = (current as { timelineReportMaxTokens?: unknown } | undefined)?.timelineReportMaxTokens
+    if (typeof budget === 'number') migrateTimelineBudget(ctx, budget)
     migratePinFor(ctx, {
       timelineReportProvider: current?.timelineReportProvider,
       timelineReportModel: current?.timelineReportModel,

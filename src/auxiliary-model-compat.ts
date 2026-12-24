@@ -37,6 +37,8 @@ export const auxiliaryDelegationStatus = {
   tasks: [] as string[],
   missing: [] as string[],
   migratedAt: null as string | null,
+  /** Official settings namespaces already written, so each task migrates once. */
+  migrated: [] as string[],
   migrationFailed: null as string | null,
   probe: null as null | { found: boolean; isObject: boolean; listType: string; taskCount: number | null; error: string | null },
 }
@@ -48,6 +50,7 @@ export function resetAuxiliaryDelegationStatus(): void {
   auxiliaryDelegationStatus.tasks = []
   auxiliaryDelegationStatus.missing = []
   auxiliaryDelegationStatus.migratedAt = null
+  auxiliaryDelegationStatus.migrated = []
   auxiliaryDelegationStatus.migrationFailed = null
 }
 
@@ -125,8 +128,8 @@ export function delegationStateOf(
 export interface AuxiliaryMigrationWrite {
   /** Settings namespace, i.e. the official `auxiliary-model-<task>` row id. */
   readonly ns: string
-  /** The live value: a pinned pair plus an optional effort. */
-  readonly value: { model: { provider: string; model: string }; reasoningEffort?: string }
+  /** The live value: a pinned pair plus an optional effort, or another official field. */
+  readonly value: Record<string, unknown>
 }
 
 /** The legacy plugin settings the migration reads. */
@@ -194,7 +197,13 @@ export async function applyMigration(
 ): Promise<boolean> {
   if (writes.length === 0) return true
   try {
-    for (const write of writes) await update(write.ns, write.value)
+    for (const write of writes) {
+      // Per namespace, not per run: each withdrawing row migrates its own task, and
+      // a single global marker would let the first row starve the other two.
+      if (auxiliaryDelegationStatus.migrated.includes(write.ns)) continue
+      await update(write.ns, write.value)
+      auxiliaryDelegationStatus.migrated.push(write.ns)
+    }
     auxiliaryDelegationStatus.migratedAt = new Date().toISOString()
     auxiliaryDelegationStatus.migrationFailed = null
     return true
@@ -219,8 +228,34 @@ interface SettingsFace {
  * @param ctx - the withdrawing row's context.
  * @param values - that row's legacy pin.
  */
+/**
+ * Hand the timeline report output budget to the official row.
+ *
+ * The official \`@deepseek-ai/dsh-timeline\` row owns \`reportMaxTokens\` in its own
+ * settings namespace, so a budget the operator set here would otherwise be lost
+ * and reports would silently shrink to the official default.
+ * @param ctx - the withdrawing row's context.
+ * @param maxTokens - the budget this plugin was applying.
+ */
+export function migrateTimelineBudget(ctx: Context, maxTokens: number): void {
+  if (!Number.isFinite(maxTokens) || maxTokens <= 0) return
+  const face = settingsFaceOf(ctx)
+  if (face === undefined) return
+  void applyMigration([{ ns: 'timeline', value: { reportMaxTokens: Math.trunc(maxTokens) } }], (ns, value) => face.update!(ns, value))
+}
+
+/** The settings face, or undefined when this host does not expose it. */
+function settingsFaceOf(ctx: Context): SettingsFace | undefined {
+  let face: SettingsFace | undefined
+  try {
+    face = (ctx as unknown as { get: (name: string, strict: false) => unknown }).get('settings', false) as SettingsFace | undefined
+  } catch {
+    return undefined
+  }
+  return typeof face?.update === 'function' ? face : undefined
+}
+
 export function migratePinFor(ctx: Context, values: LegacyAuxiliaryValues): void {
-  if (auxiliaryDelegationStatus.migratedAt !== null) return
   const writes = migrationWritesOf(values)
   if (writes.length === 0) return
   let face: SettingsFace | undefined

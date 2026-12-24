@@ -32,6 +32,8 @@ export declare const auxiliaryDelegationStatus: {
     tasks: string[];
     missing: string[];
     migratedAt: string | null;
+    /** Official settings namespaces already written, so each task migrates once. */
+    migrated: string[];
     migrationFailed: string | null;
     probe: null | {
         found: boolean;
@@ -78,14 +80,8 @@ export declare function delegationStateOf(service: AuxiliaryTaskList | undefined
 export interface AuxiliaryMigrationWrite {
     /** Settings namespace, i.e. the official `auxiliary-model-<task>` row id. */
     readonly ns: string;
-    /** The live value: a pinned pair plus an optional effort. */
-    readonly value: {
-        model: {
-            provider: string;
-            model: string;
-        };
-        reasoningEffort?: string;
-    };
+    /** The live value: a pinned pair plus an optional effort, or another official field. */
+    readonly value: Record<string, unknown>;
 }
 /** The legacy plugin settings the migration reads. */
 export interface LegacyAuxiliaryValues {
@@ -131,6 +127,16 @@ export declare function applyMigration(writes: readonly AuxiliaryMigrationWrite[
  * @param ctx - the withdrawing row's context.
  * @param values - that row's legacy pin.
  */
+/**
+ * Hand the timeline report output budget to the official row.
+ *
+ * The official \`@deepseek-ai/dsh-timeline\` row owns \`reportMaxTokens\` in its own
+ * settings namespace, so a budget the operator set here would otherwise be lost
+ * and reports would silently shrink to the official default.
+ * @param ctx - the withdrawing row's context.
+ * @param maxTokens - the budget this plugin was applying.
+ */
+export declare function migrateTimelineBudget(ctx: Context, maxTokens: number): void;
 export declare function migratePinFor(ctx: Context, values: LegacyAuxiliaryValues): void;
 /**
  * Record one decision for diagnostics and for the settings surface.
