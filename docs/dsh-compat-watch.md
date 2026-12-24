@@ -35,6 +35,23 @@ request while it still sat on `next`. It followed the same evidence bar as a
 `latest` move (contract diff + real-host lab run + rc.2 regression), so the line
 is listed as verified even though `latest` still points at `0.2.1-rc.2`.
 
+## 2026-12-24 watch — rc.5 patrol, and pure delegation on the alpha line
+
+**基线（2026-12-24）**：npm `@deepseek-ai/dsh` 的 `latest` = `0.3.0-rc.4`、`next` = `0.3.0-rc.5`、`alpha` = `0.4.0-alpha.1`；桌面安装态只读核对仍为 `0.3.0-rc.4`（“已推送更新”不等于已安装，真机结论待用户更新后补）。
+
+**rc.5 静态巡检**：依赖清单 rc.4→rc.5 零增删；前端两包（`dsh-client-ui-conversation` 371 文件、`dsh-client-ui-model-selection` 54 文件）按完整路径比对**零变化**；`dsh-api-session-controller`（236 项）、`dsh-agent-default-model`（18 项）零变化；仅 `dsh-llm`、`dsh-settings` 各有一个实现文件体积变化，与发布说明的 pwsh 改动一致。模型座位协议巡检 `watch-model-seat.mjs --self-test` 全绿，正式运行 **NOT APPLICABLE**（本插件自 `c4b8905` 起不再接管 `conversation.input.model`）。
+
+**rc.5 运行时（隔离 lab，virtual / 零真实额度消耗）**：`0.3.0-rc.5` + 本插件 `0.24.2` + `dsh-prime-memory@0.36.0`，所有供应商指向本地 `route-probe`（假凭据 `PROBE_API_KEY=sk-probe`）。断言：宿主启动、插件 RPC `tools` 有内容、会话往返抵达上游（探针记录 `probe-title` + `probe-main`）、切组后请求落到组指定模型 `probe-alt`、`dsh-prime-memory` 自身 live 段读回 `distillProvider=probe`/`distillModel=probe-memory`（L1/L2/L3 链一致）、设置卡无头渲染（截图 `rc5-settings.png`）。证据：`docs/evidence/delegation-dual-plane.json` 与 `D:/dsh-artifacts/ms-rc5-lab/evidence/`。
+
+**alpha 纯让位（方案 D）**：alpha 的 `ctx.auxiliaryModel` 服务出现后，本插件对命名 / 自动审查 / 时间线报告**整体退出**，不再注册、不再改写、不再有卡片。
+
+- 判据是**服务存在**，不是任务声明：实装槽位行只 `registerPreference(id.slice(16))`，从不声明任务，base+web 平面 `list()` 恒为 0——按“三任务齐全”会让让位永不触发，而那个平面在 alpha 上本来就会崩（复用官方标题调用报 `Cannot read properties of undefined (reading 'resolve')`）。
+- 版本分流写在 `cordis.patch.yml`：两条官方行用 `disabled: !!js "!ctx.get('auxiliaryModel')"`，旧版禁用、新版保留启用，不需要运行时改用户 profile。
+- 双平面实测：rc.5 平面命名仍走本插件（探针 `probe-title`，零回归）；alpha 平面 `titleRouting.active=false`、时间线改写关闭、零失败，官方行接管命名（探针记录两条同模型请求）。
+- 迁移：每行只搬自己那一项（`auxiliary-model-<task>.model`），一次性、失败只记诊断。**边界**：组内 pin 是按组路由语义，官方没有对应概念，搬不过去，升级后需在官方卡重选一次。
+- P4：官方 `@deepseek-ai/dsh-timeline` 自带 `reportMaxTokens`（默认 4096，上限 32768），让位不丢输出上限。
+- **已知缺口**：官方平面上三张设置卡仍会渲染——客户端设置面注入的是静态 `RUNTIME_CAPABILITIES`，插件 RPC 在该面拿不到 `connectionRpc`，`settings/describe` 的 `model-switch` 快照也不含投影字段（实测缺席）。组件侧 `withheld` 已就绪，等一条客户端真能读到的通道。
+
 ## 2026-12-18 watch — `next` moved to `0.3.0-rc.4`; full patrol on the rc.4 plane (desktop still on rc.3)
 
 `@deepseek-ai/dsh` dist-tags read back from the official registry on 2026-12-18: `latest` = **`0.3.0-rc.3`**, `next` = **`0.3.0-rc.4`**, `alpha` = **`0.3.0-alpha.1`**. The user reported the desktop update push, but a read-only check of this machine says the desktop has not moved: `app.asar/package.json` and `app.asar/dsh/package.json` both still report **`0.3.0-rc.3`**, the `app.asar` mtime is 2026-12-16T16:00+08, the running `DeepSeek Harness.exe` started 2026-12-17 17:16, and the updater `pending` directory still holds `deepseek-harness-0.3.0-rc.3-win-x64.exe`. Installing rc.4 stays a user action, so every rc.4 claim below is a lab-plane claim and the rc.4 desktop line remains open.
@@ -65,7 +82,7 @@ Fresh `DSH_HOME`, bundled pnpm 11.28.5, `@deepseek-ai/dsh 0.3.0-rc.4` from the o
   the last list row at the same width (850px), its create panel shows the id hint with 创建/取消, and cancelling
   closes it and restores the entry (`evidence/probe-rc4-core.json`, `probe-rc4-core-panel.png`,
   `probe-rc4-core-create.png`). The probe rewrites `configGroups`/`sessionGroupState`, so the profile patch was
-  restored byte-identical from `evidence/probe-rc4-core-before.yml` afterwards.
+  restored byte-identical from `evidence/probe-rc4-core-before.yml` afterwards.
 - `dsh-vision-router 3.6.2` genuinely activates on rc.4: its own diagnostics log records `plugin=3.6.2` with the `contract=batch-attachments` line (`home/logs/vision-router/vision-router.log`). An actual image turn was not exercised, so `visionRouter.latestVerified` stays where it is.
 
 Two plane-fixture facts cost time and belong on record: a fresh home starts with the first-run overlay (探索未至之境, 暂不需要/下一步) and with no workspace state, so a probe has to dismiss the overlay and carry `home/storages/workspace.json` before any composer exists. That was the entire reason the UI leg of the first rc.4 run reported no trigger; it was not an rc.4 problem.

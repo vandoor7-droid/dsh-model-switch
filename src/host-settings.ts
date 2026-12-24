@@ -1,5 +1,6 @@
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { delegationPlane } from './delegation-state.js'
 // Re-used by the exported interfaces below, so declaration emit needs them in scope.
 import { normalizeSessionGroupPins, type SessionGroupPin, type SessionGroupPinEntry } from './session-pin.js'
 import {
@@ -23,6 +24,8 @@ export type SubagentMode = 'follow-main' | 'fixed'
 
 /** Resolved live values consumed by Model Switch. */
 export interface ModelSwitchSettings {
+  /** Read-only projection: the official auxiliary-model plane owns the three tasks. */
+  auxiliaryDelegated?: boolean
   subagentMode: SubagentMode
   subagentProvider?: string
   subagentModel?: string
@@ -234,6 +237,8 @@ export const Config: z<any, Config, 'plain'> = z.object({
   timelineReportModel: z.string().volatile(),
   timelineReportReasoningEffort: z.string().volatile(),
   timelineReportMaxTokens: z.number().step(1).min(0).max(32768).volatile(),
+  /** Read-only projection of the live delegation plane; nothing writes it back. */
+  auxiliaryDelegated: z.boolean().default(false),
   providerGroups: z.array(z.object({
     provider: z.string().default(''),
     /** Group identity within the provider; '' is that provider's default group. */
@@ -337,6 +342,8 @@ export function readConfig(config: Config): ModelSwitchSettings {
   const configGroups = normalizeConfigGroups(config.configGroups.get())
   const sessionGroupState = normalizeSessionGroupState(config.sessionGroupState.get())
   return {
+    // Absent unless the official plane owns the tasks, so the projection of a\n    // plugin-plane host stays byte-identical to its previous shape.
+    ...(delegationPlane.current === 'official' ? { auxiliaryDelegated: true } : {}),
     subagentMode: config.subagentMode.get(),
     ...(subagentProvider === undefined ? {} : { subagentProvider }),
     ...(subagentModel === undefined ? {} : { subagentModel }),

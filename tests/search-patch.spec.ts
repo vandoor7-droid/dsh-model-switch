@@ -24,7 +24,10 @@ it('preserves existing global search and custom fetch pins through real patch co
   expect(composed.find(entry => entry.id === 'web')?.config).toEqual({ searchProvider: 'previous-search', fetchProvider: 'custom-fetch' })
   expect(composed.find(entry => entry.id === 'compaction-basic')?.disabled).toBe(true)
   expect(composed.some(entry => entry.id === 'model-switch-compaction')).toBe(true)
-  expect(composed.find(entry => entry.id === 'session-title-llm')?.disabled).toBe(true)
+  // Naming is version-adaptive: the row stays disabled only on hosts without
+  // the official auxiliary-model service, so composition carries an expression.
+  const namingDisabled = composed.find(entry => entry.id === 'session-title-llm')?.disabled
+  expect(String((namingDisabled as { __jsExpr?: string } | undefined)?.__jsExpr ?? '')).toContain('auxiliaryModel')
   expect(composed.find(entry => entry.id === 'optional-session-title-all-prompts')?.disabled).toBe(true)
   expect(composed.some(entry => entry.id === 'model-switch-session-title')).toBe(true)
   // Disabling keeps the original row in the tree, so the replacement's own row

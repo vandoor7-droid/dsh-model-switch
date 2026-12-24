@@ -126,6 +126,12 @@ const compactionThreshold = deriveConfigForm(owned, deriveCompactionThresholdSet
         ])
         if (!accepted) throw new Error('settings-rejected')
       },
+      ...(connectionRpc === undefined ? {} : { readAuxiliaryDelegation: async (): Promise<'official' | 'plugin' | undefined> => {
+        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'tools', {})
+        if (!response.ok || response.value === undefined) return undefined
+        const state = (response.value as { status?: { auxiliaryModel?: { state?: unknown } } }).status?.auxiliaryModel?.state
+        return state === 'official' || state === 'plugin' ? state : undefined
+      } }),
       ...(connectionRpc === undefined ? {} : { scanTools: async () => {
         const rpc = connectionRpc
         const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'tools', {})

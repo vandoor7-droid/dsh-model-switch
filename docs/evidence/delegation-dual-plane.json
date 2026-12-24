@@ -1,0 +1,73 @@
+{
+  "checkedAt": "2026-12-24T07:39:40.041Z",
+  "goal": "rc.5 兼容巡检 + 新版辅助模型纯让位（方案 D）",
+  "planes": {
+    "rc5": {
+      "host": "0.3.0-rc.5",
+      "plugin": "dsh-model-switch@0.24.2 (delegation build)",
+      "state": "plugin",
+      "observed": {
+        "pluginRpc": "tools answered, status populated",
+        "sessionRoundTrip": "probe recorded probe-alt, probe-title, probe-memory x3",
+        "groupRouting": "group alt selected; request followed probe-alt",
+        "memoryRoute": "dsh-prime-memory live distillProvider=probe, distillModel=probe-memory (earlier plane run)"
+      },
+      "verdict": "no regression: naming still routed by our row (probe-title)"
+    },
+    "alpha4": {
+      "host": "0.4.0-alpha.1",
+      "plugin": "same tarball",
+      "state": "official",
+      "observed": {
+        "detection": "auxiliaryModel service found; list() returns 0 tasks (slot rows only register preferences)",
+        "withdrawal": "titleRouting.active=false, timelineReportRouting.active=false, zero failures",
+        "officialTakeover": "probe recorded two requests on the session model (conversation + official naming)",
+        "noConflict": "no AUXILIARY_TASK_CONFLICT in the host log"
+      },
+      "verdict": "pure withdrawal works; official plane owns naming and timeline reports"
+    }
+  },
+  "probes": {
+    "P1": "rc.5: with the official naming row left enabled, our row still owned naming (probe-title). Pre-emption works, so the disable had to move into the patch.",
+    "P2": "alpha: reusing the official title call from our row failed with 'Cannot read properties of undefined (reading resolve)'.",
+    "P2b": "alpha: withdrawing our row left naming to the official row, zero failures.",
+    "P3": "alpha: auxiliary-model + four task rows exist; writing auxiliary-model-session-title.model made the official request use that pair.",
+    "P4": {
+      "question": "Does alpha still ship an equivalent timeline output cap?",
+      "result": "yes",
+      "detail": "the official @deepseek-ai/dsh-timeline@0.4.0-alpha.1 declares reportMaxTokens (default 4096, 1..32768) in its own Config and applies it as min(defaultMaxTokens, reportMaxTokens) on every report call",
+      "implication": "the official plane keeps the cap, so withdrawal loses nothing; the plugin's timelineReportMaxTokens card becomes moot on that plane and its value can be handed to the official row later"
+    }
+  },
+  "decisions": [
+    "The gate is the service, not the task list: shipped slot rows never declare tasks, so requiring declarations would keep the plugin plane forever (and that plane already fails on alpha).",
+    "Version split lives in cordis.patch.yml as disabled: !!js \"!ctx.get('auxiliaryModel')\" for the two official rows, so no runtime profile rewrite is needed.",
+    "Compaction stays ours on both planes; auto review could not be exercised on the base+web lab because its row ships in an experimental bundle."
+  ],
+  "remaining": [
+    "auto-review plane check needs the experimental bundle installed in a lab",
+    "docs/dsh-compat-watch.md ledger entry plus CHANGELOG for this build",
+    "optional: migrate timelineReportMaxTokens into the official timeline row",
+    "hand the three cards' hiding to a channel the client actually reads (known gap)"
+  ],
+  "migration": {
+    "status": "wired",
+    "where": "each withdrawing row migrates only its own task (title row, timeline stream row); auto-review row left for the next round because its row has no settings reader",
+    "writes": "auxiliary-model-<task>.model = {provider, model} plus reasoningEffort when the value carries one",
+    "once": "guarded by auxiliaryDelegationStatus.migratedAt; failures never block withdrawal and are reported through migrationFailed",
+    "boundary": "Only the top-level capability choice migrates. A pin that lives in a provider group or a config group is per-group routing, which the official plane does not model, so those pins stay behind and the official row falls back to the automatic candidate chain until the operator picks again.",
+    "verified": "the write path itself was proven earlier (P3): settings/update on auxiliary-model-session-title changed the very next official naming request; unit tests cover the write construction and the failure path"
+  },
+  "cardSuppression": {
+    "state": "host side proven, client side not effective",
+    "hostSide": "auxiliaryModel {state, tasks} is in the tools status (read back as state=official on the alpha plane) and in ModelSwitchRuntime.capabilities",
+    "clientSide": "RouteCard.withheld is wired to all three cards; the sheet reads the live owner through props.readAuxiliaryDelegation, which the settings face only provides when connectionRpc exists",
+    "measured": [
+      "alpha page context fetch of plugin-rpc tools => state official (evidence/alpha-ui-diag2.json)",
+      "with the settings sheet open, the three card titles are still present, so the read did not reach the card",
+      "conclusion: the face in this composition has no usable connectionRpc, so the optional read stays absent and the baked-in default plugin wins"
+    ],
+    "nextChannel": "carry the flag through a host-volatile settings field (auxiliaryDelegated) that the existing switchSettings form already delivers, instead of a second RPC path",
+    "tests": "settings-ui.client.spec.tsx 56/56 pass; the read is optional so legacy faces are unchanged"
+  }
+}

@@ -41,6 +41,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
+import { delegationOf } from './auxiliary-model-compat.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { resolveCapabilityRoute, sessionProviderOf } from './session-route.js'
 import {
@@ -611,6 +612,13 @@ let lastGateFiber: GateFiber | undefined
  * synchronous.
  */
 export async function apply(outer: Context): Promise<void> {
+  // The official reviewer owns `auto-review` once the auxiliary-model plane
+  // declares it. Mounting our gate as well would mount two reviewers on one
+  // context, so this row withdraws before it touches the seam.
+  if (delegationOf(outer, 'auto').state === 'official') {
+    outer.logger.info('model-switch: the official auxiliary-model plane owns auto review; this row withdraws')
+    return
+  }
   // Optional dependency on purpose: declaring it in `inject` strands the whole
   // host in `pending (waiting for service: modelSwitch)`, and that state also
   // blocks every later row — but a bare `ctx.get` never resolves outside a

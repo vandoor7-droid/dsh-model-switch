@@ -1,3 +1,15 @@
+## v0.24.3
+
+- **新版辅助模型平面出现后，本插件对命名 / 自动审查 / 时间线报告整体让位。** DSH `0.4.0-alpha.1` 新增 `ctx.auxiliaryModel`，官方自己拥有这三个任务；本插件检测到该服务后不再注册标题提供者、不再挂审查 gate、不再改写 `llm/stream`，避免同 id 双占（`AUXILIARY_TASK_CONFLICT`）与双审查。旧版宿主没有该服务，行为完全不变。
+- **判据是“服务存在”，不是“任务声明齐全”。** 实装槽位行只 `registerPreference(id.slice(16))`、从不声明任务，base+web 平面 `list()` 恒为 0；按计划原定的“三任务齐全”会让让位永不触发，而该平面在 alpha 上复用官方标题调用会报 `Cannot read properties of undefined (reading 'resolve')`。任务列表只作诊断。
+- **版本分流写进补丁，无需运行时改用户配置。** `cordis.patch.yml` 的 `auto-review` 与 `session-title-llm` 两条改用 `disabled: !!js "!ctx.get('auxiliaryModel')"`：旧版禁用（我方接管），新版保持启用（官方接管）。压缩仍归本插件。
+- **旧值一次性迁移，边界写清。** 每个让位行只搬自己那一项到官方 `auxiliary-model-<task>` 行；失败只记 `migrationFailed`、不阻塞让位。**组内 pin 搬不过去**：那是“按组路由”语义，官方辅助模型平面没有对应概念，升级后需在官方卡里重选一次。
+- **双平面实测（virtual / 零真实额度消耗）。** rc.5 平面：命名仍走本插件（探针记录 `probe-title`，零回归）；alpha 平面：`titleRouting.active=false`、时间线改写关闭、零失败，官方行接管命名。证据 `docs/evidence/delegation-dual-plane.json`。
+- **rc.5 兼容声明。** 静态巡检：依赖零增删，前端两包按完整路径比对零变化，仅 `dsh-llm`/`dsh-settings` 各一处实现变化；隔离 lab 断言通过（启动、插件 RPC、会话抵达上游、切组路由、记忆蒸馏 live 段读回、设置卡无头渲染）。`dshReleases` 增 `0.3.0-rc.5`。
+- **P4：官方时间线行自带 `reportMaxTokens`**（默认 4096，上限 32768），让位不丢输出上限。
+- **已知缺口（如实记录）。** 官方平面上三张设置卡仍会渲染：客户端设置面注入的是静态 `RUNTIME_CAPABILITIES`，插件 RPC 在该面拿不到 `connectionRpc`，`settings/describe` 快照也不含投影字段（实测缺席）。组件侧开关已就绪，等一条客户端真能读到的通道；在此之前这些卡“可点但不生效”。
+- **门禁。** `pnpm run check` 全绿（tsc + build + 全量测试 + pack 闸门）；回滚 `git revert` 本提交即回到 `v0.24.2`。
+
 ## v0.24.2
 
 - **计划卡「到聊天中说」不再把卡片锁死。** 轮次已结束后 `conversation.cancel()` 是空操作且正常 resolve，旧 `discussPlan` 把它当成“已撤销”直接返回，官方 `user-questions` 的待答问题与卡片原样留在会话里；`settlePlanAction` 成功路径又不复位 `busy`/`operationLocked`，卡片于是永久禁用、聊天输入框回不来（切走再回来重挂载才复位，再点仍复现）。现在 `discussPlan` 在 cancel 之后仍执行撤销，只有探测到问题确已消失才跳过；`dismissal===`hide` 的命名卡先按“保持计划”结算，避免只关面板而 Host 端继续等待；卡片在“动作成功但问题仍在等待”时释放操作锁。新增 8 项 `discussPlan` 用例与 1 项计划卡回归（`tests/picker/plan-discuss.spec.ts`、`tests/picker/plan-review-card.spec.tsx`，合计 46 项通过）。

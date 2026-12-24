@@ -6,6 +6,8 @@ import { type ConfigGroup, type ConfigGroupEntry, type SessionGroupState, type S
 export type SubagentMode = 'follow-main' | 'fixed';
 /** Resolved live values consumed by Model Switch. */
 export interface ModelSwitchSettings {
+    /** Read-only projection: the official auxiliary-model plane owns the three tasks. */
+    auxiliaryDelegated?: boolean;
     subagentMode: SubagentMode;
     subagentProvider?: string;
     subagentModel?: string;

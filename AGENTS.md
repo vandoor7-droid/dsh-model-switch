@@ -29,6 +29,7 @@ This repository inherits `../AGENTS.md`; read it before changing this checkout.
 - lab 的模型选择器、自动化任务、子代理、压缩、命名、审查、记忆蒸馏等一切会发起 LLM 调用的路径，都必须落在虚拟端点上；需要特定回复形态时用 `route-probe --preset`（`ok` / `classifier-allow` / `classifier-deny` / `title` / `memory` / `plan`）或 `--tool` 回放工具调用。
 - 验证结论必须写明「virtual / 零真实额度消耗」以及记录器日志路径；**不得**把虚拟实测写成真实调用验收。
 - 确需真实调用时（例如核实供应商侧行为），先向用户说明目的与预期消耗，取得明确同意后单独成轮执行，不与常规 lab 验证混在一起。
+- **真实调用授权（用户 2026-12-24，长期有效）**：测试可直接使用桌面 `magpie` 供应商下的 `group/free-1m`（“free”模型），额度不限，不再逐次申请。凭据只经桌面 profile 的 `apiKeyEnv`（`MAGPIE_GATEWAY_KEY`）同名环境变量注入进程环境，不复制到 lab 配置、不落盘、不写入证据或仓库；此类结果标注「real / free 模型」并与「virtual / 零额度」证据分开记录。
 
 ## 已冻结：Web 搜索与图像生成路由（2026-12-06）
 

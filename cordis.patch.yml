@@ -12,7 +12,10 @@
 # row: the non-insert target is then unknown and skipped with a warning.
 - id: auto-review
   name: '@deepseek-ai/dsh-experimental-auto-review'
-  disabled: true
+  # Version-adaptive: the official reviewer stays disabled on hosts without the
+  # auxiliary-model service, and stays enabled once that service exists so the
+  # official plane owns the task (Model Switch then withdraws its own row).
+  disabled: !!js "!ctx.get('auxiliaryModel')"
 
 # The official compaction engine hardwires the conversation target as its
 # summarization route; Model Switch replaces it with its own row so the
@@ -29,7 +32,9 @@
 # row as all-prompts keeps its cadence.
 - id: session-title-llm
   name: '@deepseek-ai/dsh-session-title-first-prompt-llm'
-  disabled: true
+  # Same split as auto-review: without the service our row owns naming; with it
+  # the official row must stay enabled so it can declare the session-title task.
+  disabled: !!js "!ctx.get('auxiliaryModel')"
 
 # DSH 0.2.1's optional experimental session-titles bundle disables the row above
 # and inserts its own all-prompts provider row. Model Switch owns this seam as

@@ -20,6 +20,8 @@ export interface ModelSwitchSettingsFace {
   t: (key: ModelSwitchLocaleKey) => string
   hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; timelineReportSettings: ConfigViewForm<TimelineReportView>; compactionThresholdSettings: ConfigViewForm<CompactionThresholdView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
   capabilities: RuntimeCapabilities
+  /** Live plane owner read from the Host; absent when the tools endpoint is unreachable. */
+  readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | undefined>
   /**
    * Apply one row's changes as a SINGLE revision-fenced write, so a refused
    * write can never leave a half-written provider/model pair behind.
@@ -134,9 +136,12 @@ function RouteIcon({ kind }: { kind: RouteIconKind }): ReactNode {
   return null
 }
 
-function RouteCard({ title, summary, hint, note, icon, open, onToggle, disabled = false, badge, badgeWarn = false, trailing, expandable = true, children }: {
-  title: string; summary: string; hint?: string; note?: string | undefined; icon: RouteIconKind; open: boolean; onToggle: () => void; disabled?: boolean; badge?: string; badgeWarn?: boolean; trailing?: ReactNode; expandable?: boolean; children?: ReactNode
+function RouteCard({ title, summary, hint, note, icon, open, onToggle, disabled = false, badge, badgeWarn = false, trailing, expandable = true, withheld = false, children }: {
+  title: string; summary: string; hint?: string; note?: string | undefined; icon: RouteIconKind; open: boolean; onToggle: () => void; disabled?: boolean; badge?: string; badgeWarn?: boolean; trailing?: ReactNode; expandable?: boolean; withheld?: boolean; children?: ReactNode
 }): ReactNode {
+  // `withheld` keeps the card out of the tree when the official plane owns this
+  // capability: a card that saves a value nothing reads would be a lie.
+  if (withheld) return null
   const header = <button type="button" className={css.routeHeader} disabled={disabled} aria-expanded={disabled || !expandable ? undefined : open} onClick={onToggle}>
     <span className={css.routeIcon}><RouteIcon kind={icon} /></span>
     <span className={css.routeCopy}>
@@ -397,7 +402,26 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       <p role="status" className={css.hint}>{props.t('remoteSettingsUnavailable')}</p>
     </main>
   }
-  const unavailable = (key: keyof RuntimeCapabilities): string => { const reason = props.capabilities[key].reason; return reason === undefined ? props.t('unavailable') : props.t(('reason.' + reason) as ModelSwitchLocaleKey) }
+  // `auxiliaryDelegation` is a shape of its own (state + task ids), never a
+  // reason-bearing capability, so it stays out of this lookup.
+  const unavailable = (key: Exclude<keyof RuntimeCapabilities, 'auxiliaryDelegation'>): string => { const reason = props.capabilities[key].reason; return reason === undefined ? props.t('unavailable') : props.t(('reason.' + reason) as ModelSwitchLocaleKey) }
+  // Withheld cards: the official auxiliary-model plane owns naming, auto review
+  // and timeline reports on this host, so those three cards would only offer a
+  // setting nothing reads.
+  // The static capabilities above cannot know what this Host actually ships, so
+  // the live owner is read once on mount and wins over the baked-in default.
+  const switchValue = switchSettings.value
+  const [delegated, setDelegated] = useState(props.capabilities.auxiliaryDelegation?.state === 'official' || switchValue?.auxiliaryDelegated === true)
+  useEffect(() => {
+    let alive = true
+    void props.readAuxiliaryDelegation?.()
+      .then(state => { if (alive && state !== undefined) setDelegated(state === 'official') })
+      .catch(() => { /* an unreachable read keeps the baked-in default */ })
+    return () => { alive = false }
+  }, [])
+  // The settings projection carries the same flag, so a re-read of the sheet
+  // (or a host rebuild) updates the decision without a second request.
+  useEffect(() => { if (switchValue?.auxiliaryDelegated === true) setDelegated(true) }, [switchValue?.auxiliaryDelegated])
   const toggle = (route: RouteId): void => { setOpen(current => current === route ? undefined : route); setMessage(undefined) }
   const subagentRoute = subagentDraft === undefined ? undefined : { ...(subagentDraft.provider === undefined ? {} : { provider: subagentDraft.provider }), ...(subagentDraft.model === undefined ? {} : { model: subagentDraft.model }) }
   const subagentCatalogModel = matchCatalogModel(groups.find(group => group.id === subagentDraft?.provider)?.models ?? [], subagentDraft?.model)
@@ -812,7 +836,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
 
     <section className={css.group}><h2 className={css.groupLabel}>{props.t('capabilityRoutes')}</h2>
 
-      <RouteCard title={props.t('autoReview')} summary={autoReviewDraft === undefined ? props.t('loading') : autoReviewOn ? routeName(groups, autoReviewDraft) : props.t('autoReviewFollow')} hint={props.t('autoReviewHelp')} note={groupNote(props.t, groupPins.autoReview)} icon="autoReview" open={open === 'autoReview' && autoReviewOn} onToggle={() => { if (autoReviewOn) toggle('autoReview') }} expandable={autoReviewOn} trailing={autoReviewDraft === undefined ? undefined : <InstantSwitch checked={autoReviewOn} disabled={autoReviewSwitchDisabled} label={props.t('autoReview')} onChange={persistAutoReviewEnabled} />}>
+      <RouteCard withheld={delegated} title={props.t('autoReview')} summary={autoReviewDraft === undefined ? props.t('loading') : autoReviewOn ? routeName(groups, autoReviewDraft) : props.t('autoReviewFollow')} hint={props.t('autoReviewHelp')} note={groupNote(props.t, groupPins.autoReview)} icon="autoReview" open={open === 'autoReview' && autoReviewOn} onToggle={() => { if (autoReviewOn) toggle('autoReview') }} expandable={autoReviewOn} trailing={autoReviewDraft === undefined ? undefined : <InstantSwitch checked={autoReviewOn} disabled={autoReviewSwitchDisabled} label={props.t('autoReview')} onChange={persistAutoReviewEnabled} />}>
         {autoReviewDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t((props.capabilities.autoReview?.available ?? true) ? 'autoReviewTakeoverNote' : 'autoReviewTakeoverWarning')}</p><p className={css.hint}>{props.t('autoReviewRouteHelp')}</p><div className={css.formGrid}>
           <Field label={props.t('provider')} value={autoReviewDraft.provider ?? ''} disabled={busy !== undefined || !autoReview.writable} choices={autoReviewChoices.providers} onChange={provider => { const first = groups.find(group => group.id === provider)?.models[0]; setAutoReviewDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />
           <Field label={props.t('model')} value={autoReviewDraft.model ?? ''} disabled={busy !== undefined || !autoReview.writable} choices={autoReviewChoices.models} onChange={model => { setAutoReviewDraft({ ...autoReviewDraft, model }) }} />
@@ -845,7 +869,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         <p className={css.hint}>{props.t('windowSyncHelp')}</p>
       </RouteCard>
 
-      <RouteCard title={props.t('sessionTitle')} summary={titleDraft === undefined ? props.t('loading') : titleOn ? routeName(groups, titleDraft) : props.t('titleFollow')} hint={props.t('titleHelp')} note={groupNote(props.t, groupPins.title)} icon="sessionTitle" open={open === 'sessionTitle' && titleOn} onToggle={() => { if (titleOn) toggle('sessionTitle') }} expandable={titleOn} trailing={titleDraft === undefined ? undefined : <InstantSwitch checked={titleOn} disabled={titleSwitchDisabled} label={props.t('sessionTitle')} onChange={persistTitleEnabled} />}>
+      <RouteCard withheld={delegated} title={props.t('sessionTitle')} summary={titleDraft === undefined ? props.t('loading') : titleOn ? routeName(groups, titleDraft) : props.t('titleFollow')} hint={props.t('titleHelp')} note={groupNote(props.t, groupPins.title)} icon="sessionTitle" open={open === 'sessionTitle' && titleOn} onToggle={() => { if (titleOn) toggle('sessionTitle') }} expandable={titleOn} trailing={titleDraft === undefined ? undefined : <InstantSwitch checked={titleOn} disabled={titleSwitchDisabled} label={props.t('sessionTitle')} onChange={persistTitleEnabled} />}>
         {titleDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('titleRouteHelp')}</p><div className={css.formGrid}>
           <Field label={props.t('provider')} value={titleDraft.provider ?? ''} disabled={busy !== undefined || !sessionTitle.writable} choices={titleChoices.providers} onChange={provider => { const first = groups.find(group => group.id === provider)?.models[0]; setTitleDraft({ provider, ...(first === undefined ? {} : { model: first.id }) }) }} />
           <Field label={props.t('model')} value={titleDraft.model ?? ''} disabled={busy !== undefined || !sessionTitle.writable} choices={titleChoices.models} onChange={model => { setTitleDraft({ ...titleDraft, model }) }} />
@@ -871,7 +895,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         </div><Actions t={props.t} busy={busy === 'vision'} disabled={busy !== undefined || !vision.writable} {...(message?.route === 'vision' ? { message: message.text } : {})} onCancel={() => { resetVision(); setMessage(undefined) }} onSave={() => { void run('vision', () => props.saveCapability('vision', pairOps(visionDraft))) }} /></>}
       </RouteCard> : null}
 
-      {TIMELINE_REPORT_CAPABILITY_UI ? <RouteCard title={props.t('timelineReport')} summary={timelineReportDraft === undefined ? props.t('loading') : compact(routePairConfigured(timelineReportDraft) ? routeName(groups, timelineReportDraft) : props.t('timelineReportFollow'), props.t('timelineReportBudgetSummary').replace('{tokens}', String(reportBudgetOf(timelineReportDraft))))} hint={props.t('timelineReportHelp')} note={groupNote(props.t, groupPins.timelineReport)} icon="timelineReport" open={open === 'timelineReport'} onToggle={() => { toggle('timelineReport') }}>
+      {TIMELINE_REPORT_CAPABILITY_UI ? <RouteCard withheld={delegated} title={props.t('timelineReport')} summary={timelineReportDraft === undefined ? props.t('loading') : compact(routePairConfigured(timelineReportDraft) ? routeName(groups, timelineReportDraft) : props.t('timelineReportFollow'), props.t('timelineReportBudgetSummary').replace('{tokens}', String(reportBudgetOf(timelineReportDraft))))} hint={props.t('timelineReportHelp')} note={groupNote(props.t, groupPins.timelineReport)} icon="timelineReport" open={open === 'timelineReport'} onToggle={() => { toggle('timelineReport') }}>
         {timelineReportDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><p className={css.hint}>{props.t('timelineReportRouteHelp')}</p>
           <p className={css.hint}>{props.t('timelineReportRouteOnly')}</p>
           <p className={css.hint}>{props.t('timelineReportBudgetHelp')}</p>

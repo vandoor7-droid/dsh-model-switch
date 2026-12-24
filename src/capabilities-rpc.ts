@@ -9,6 +9,7 @@ import { automodeCompatView } from './automode-compat.js'
 import { subagentDiscoveryHintStatus } from './subagent-runtime.js'
 import { reviewTimeoutStatus } from './review-timeout.js'
 import { primeMemoryCompatStatus } from './prime-memory-compat.js'
+import { auxiliaryDelegationStatus } from './auxiliary-model-compat.js'
 import { memoryRouteTargetOf } from './memory-route-target.js'
 import { visionRouterCompatStatus } from './vision-router-compat.js'
 import { timelineReportConfigStatus } from './timeline-report-config.js'
@@ -274,6 +275,18 @@ export function installCapabilitiesRpc(
           wanted: timelineReportConfigStatus.wanted,
           routeSkipped: timelineReportConfigStatus.skipped,
           replays: timelineReportConfigStatus.replays,
+        },
+        // Which plane owns naming, auto review and timeline reports right now.
+        // `missing` names the official tasks we could not see, which is how a
+        // half-shipped auxiliary-model bundle shows up instead of a silent loss.
+        auxiliaryModel: {
+          state: auxiliaryDelegationStatus.state,
+          override: auxiliaryDelegationStatus.override,
+          tasks: auxiliaryDelegationStatus.tasks,
+          missing: auxiliaryDelegationStatus.missing,
+          migratedAt: auxiliaryDelegationStatus.migratedAt,
+          migrationFailed: auxiliaryDelegationStatus.migrationFailed,
+          probe: auxiliaryDelegationStatus.probe,
         },
         compaction: {
           mounts: compactionMountTelemetry.mounts,

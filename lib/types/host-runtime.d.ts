@@ -27,6 +27,10 @@ export declare class ModelSwitchRuntime extends Service {
             available: boolean;
             reason: "auto-review-takeover";
         };
+        auxiliaryDelegation: {
+            state: import("./auxiliary-model-compat.js").AuxiliaryDelegationState;
+            tasks: string[];
+        };
         mainDefaults: Readonly<{
             available: true;
         }>;

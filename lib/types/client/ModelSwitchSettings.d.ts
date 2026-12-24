@@ -22,6 +22,8 @@ export interface ModelSwitchSettingsFace {
         switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'>;
     };
     capabilities: RuntimeCapabilities;
+    /** Live plane owner read from the Host; absent when the tools endpoint is unreachable. */
+    readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | undefined>;
     /**
      * Apply one row's changes as a SINGLE revision-fenced write, so a refused
      * write can never leave a half-written provider/model pair behind.

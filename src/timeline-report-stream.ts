@@ -18,6 +18,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, LlmRuntime, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { timelineReportRouteOf, type RouteBearingSettings } from './session-route.js'
+import { delegationOf, migratePinFor } from './auxiliary-model-compat.js'
 import {
   redirectTimelineReport,
   TIMELINE_REPORT_PURPOSE,
@@ -186,6 +187,22 @@ export function installTimelineReportStreamRouting(
   readSettings: () => RouteBearingSettings | undefined,
   hooks: TimelineReportStreamHooks = {},
 ): () => void {
+  // Once the official auxiliary-model plane owns timeline reports, rewriting
+  // the stream here would compute a second route on top of the official one and
+  // the two could disagree. Withdraw instead of racing it.
+  if (delegationOf(ctx, 'auto').state === 'official') {
+    // Hand the pinned report route over once so the official row keeps sending
+    // reports where the operator already pointed them.
+    const current = readSettings()
+    migratePinFor(ctx, {
+      timelineReportProvider: current?.timelineReportProvider,
+      timelineReportModel: current?.timelineReportModel,
+      timelineReportReasoningEffort: current?.timelineReportReasoningEffort,
+    })
+    ctx.logger.info('model-switch: the official auxiliary-model plane owns timeline reports; stream rewriting stays off')
+    timelineReportRoutingStatus.active = false
+    return () => {}
+  }
   const handler = createTimelineReportStreamHandler(readSettings, hooks)
   const listener = handler as unknown as (
     this: LlmRuntime,

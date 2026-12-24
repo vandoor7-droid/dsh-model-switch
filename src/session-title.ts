@@ -52,6 +52,7 @@ import type {
 import type { ResolvedSessionTitleLlmConfig } from '@deepseek-ai/dsh-session-title-llm'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { titleSettingsReaderOf } from './title-settings-reader.js'
+import { delegationOf, migratePinFor } from './auxiliary-model-compat.js'
 import { recordTitleRoute, titleRoutingStatus } from './title-routing-diagnostics.js'
 import {
   deploymentRoute,
@@ -1065,6 +1066,21 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
  * @param ctx - this row's context.
  */
 export async function apply(ctx: Context): Promise<void> {
+  // The official auxiliary-model plane owns this task once it declares it.
+  // Registering a second provider would double-own `session-title` and break
+  // both sides, so this row withdraws completely instead of competing.
+  const delegation = delegationOf(ctx, 'auto')
+  if (delegation.state === 'official') {
+    // Hand the pinned naming choice over once: the official plane reads its own
+    // preference row, so a legacy pin would otherwise be silently lost.
+    const legacy = titleSettingsReaderOf(ctx)()
+    migratePinFor(ctx, {
+      titleProvider: legacy?.titleProvider,
+      titleModel: legacy?.titleModel,
+    })
+    ctx.logger.info('model-switch: the official auxiliary-model plane owns session naming; this row withdraws')
+    return
+  }
   // The settings route is optional: a scope that depends on `modelSwitch` reads
   // it, while the row itself never waits for it — an absent `model-switch` row
   // keeps official naming behavior instead of leaving this row pending. The

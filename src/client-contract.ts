@@ -9,6 +9,8 @@ export const MODEL_SWITCH_CONFIG_ID = 'model-switch'
 export const PROVIDERS_CONFIG_ID = 'llm-providers-ui'
 
 export interface ModelSwitchSettingsView {
+  /** Read-only projection: the official auxiliary-model plane owns the three tasks. */
+  auxiliaryDelegated?: boolean
   subagentMode: 'follow-main' | 'fixed'
   subagentProvider?: string; subagentModel?: string; subagentReasoningEffort?: string
   autoReviewProvider?: string; autoReviewModel?: string

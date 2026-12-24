@@ -4,6 +4,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { Config, readConfig, type Config as ModelSwitchSettingsConfig, type ModelSwitchSettings } from './host-settings.js'
 import { RUNTIME_CAPABILITIES } from './runtime-capabilities.js'
 import { autoReviewStatus } from './auto-review.js'
+import { auxiliaryDelegationStatus } from './auxiliary-model-compat.js'
 import { ModelSwitchAdapterRegistry } from './adapter-registry.js'
 import { installCapabilitiesRpc } from './capabilities-rpc.js'
 import { installGroupProviders } from './twin-adapter.js'
@@ -34,6 +35,7 @@ export class ModelSwitchRuntime extends Service {
     return {
       ...RUNTIME_CAPABILITIES,
       autoReview: autoReviewStatus.held ? { available: true } : { available: false, reason: 'auto-review-takeover' as const },
+      auxiliaryDelegation: { state: auxiliaryDelegationStatus.state, tasks: auxiliaryDelegationStatus.tasks },
     }
   }
   readonly adapters = new ModelSwitchAdapterRegistry()

@@ -70,6 +70,19 @@
     "note20261216": "dsh dist-tags unchanged since 2026-12-15: latest/next 0.3.0-rc.2, alpha 0.3.0-alpha.1. Per-package pass over the 40 official packages this plugin calls: every member's next is 0.3.0-rc.2 and alpha is 0.3.0-alpha.1, while each package's latest is its own older pre-release (dsh-timeline latest 0.2.3-alpha.1, dsh-agent 0.1.0-rc.6, dsh-experimental-auto-review 0.1.6-alpha.1, ...) — the family tag trap is still live. Desktop app now runs 0.3.0-rc.2 (was rc.1) with plugin 0.19.0; dsh-prime-memory 0.32.2, dsh-vision-router 3.6.1, dsh-od-quota 0.1.5. No new DSH line; no code change.",
     "desktopInstalledNote": "Read back on 2026-12-18: app.asar/package.json and app.asar/dsh/package.json both 0.3.0-rc.3, app.asar mtime 2026-12-16T16:00+08, running DeepSeek Harness.exe started 2026-12-17 17:16, updater pending still deepseek-harness-0.3.0-rc.3-win-x64.exe. The rc.4 desktop install remains a user action; rc.4 desktop claims stay open."
   },
+  "delegation": {
+    "checkedAt": "2026-12-24",
+    "pluginVersion": "0.24.2 delegation build",
+    "gate": "presence of the auxiliaryModel service (task declarations are diagnostic only)",
+    "planes": {
+      "rc5": "plugin plane: naming still routed by our own row (probe recorded probe-title)",
+      "alpha": "official plane: our rows withdraw (titleRouting.active=false, zero failures) and the official row names the session"
+    },
+    "patchSplit": "cordis.patch.yml disables the two official rows only when ctx.get('auxiliaryModel') is absent",
+    "migration": "one-time per task, only for an explicit top-level pin; a provider-group or config-group pin is per-group routing the official plane does not model, so it stays behind",
+    "knownGap": "the three settings cards still render on the official plane: the client sheet injects the static RUNTIME_CAPABILITIES and neither the plugin RPC nor settings/describe carries the live flag",
+    "evidence": "docs/evidence/delegation-dual-plane.json"
+  },
   "automode": {
     "package": "@log.li/dsh-automode",
     "distTagWatched": "latest",
