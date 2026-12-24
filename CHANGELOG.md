@@ -1,3 +1,12 @@
+## v0.24.5
+
+- **审查行的让位不再只看 apply 时刻。** 官方审查行（`@deepseek-ai/dsh-experimental-auto-review`）出现时，本插件先前的判定可能早于 `auxiliaryModel` 服务注册，于是占住 Auto 槽位不放，宿主上就会出现我方与官方两个审查方并存。现在在 claim 之后挂 `ctx.inject(['auxiliaryModel'])`：服务出现且判定为官方平面时，卸载 gate fiber、释放 Auto 注册（`releaseForTakeover` 只释放注册、保留 admit 回调，不动用户的 preset 选择），`held` 置 false。
+- **诊断可读。** 状态投影新增 `auxiliaryModel.hookAt`：钩子第一次看到服务的时间戳；为空即表示钩子从未运行。
+- **隔离验证（virtual / 零真实额度消耗）。** alpha lab 装官方审查包并启用其行：`hookAt=2026-12-24T10:04:41.489Z`、`held=false`、`tasks=["auto-review"]`、`state=official` —— 审查只由官方行持有。证据 `docs/evidence/delegation-dual-plane.json` 的 `probes.P5`。
+- **一条方法论教训（写下来免得再踩）。** 上一轮复验之所以报 `held=true`，是因为部署的 tarball 是**已发布的 0.24.4 构建**而不是当次重新构建的产物；先读回部署物版本/标记，再读运行时结果，否则会把部署失误记成实现缺陷。
+- **未变（已知缺口）**：官方平面上三张设置卡仍会渲染，客户端设置面拿不到运行时让位状态（见 v0.24.3 条目）。
+- **门禁。** `pnpm run check` 全绿（tsc + build + 全量测试 + pack 闸门）。
+
 ## v0.24.4
 
 - **修复 v0.24.3 的迁移只搬第一项。** 迁移用的是一个全局一次性标记，三个让位行共用它 → 第一个任务（命名）写成功后，时间线报告与自动审查被直接跳过。改为按官方设置命名空间逐项记录（`auxiliaryDelegationStatus.migrated`），每项各自迁移一次，重复调用幂等。

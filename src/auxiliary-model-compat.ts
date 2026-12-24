@@ -37,6 +37,8 @@ export const auxiliaryDelegationStatus = {
   tasks: [] as string[],
   missing: [] as string[],
   migratedAt: null as string | null,
+  /** Set the first time the delegation hook sees the service, for diagnosis. */
+  hookAt: null as string | null,
   /** Official settings namespaces already written, so each task migrates once. */
   migrated: [] as string[],
   migrationFailed: null as string | null,
@@ -50,6 +52,7 @@ export function resetAuxiliaryDelegationStatus(): void {
   auxiliaryDelegationStatus.tasks = []
   auxiliaryDelegationStatus.missing = []
   auxiliaryDelegationStatus.migratedAt = null
+  auxiliaryDelegationStatus.hookAt = null
   auxiliaryDelegationStatus.migrated = []
   auxiliaryDelegationStatus.migrationFailed = null
 }

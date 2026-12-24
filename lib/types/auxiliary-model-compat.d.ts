@@ -32,6 +32,8 @@ export declare const auxiliaryDelegationStatus: {
     tasks: string[];
     missing: string[];
     migratedAt: string | null;
+    /** Set the first time the delegation hook sees the service, for diagnosis. */
+    hookAt: string | null;
     /** Official settings namespaces already written, so each task migrates once. */
     migrated: string[];
     migrationFailed: string | null;

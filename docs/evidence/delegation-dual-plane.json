@@ -37,6 +37,33 @@
       "result": "yes",
       "detail": "the official @deepseek-ai/dsh-timeline@0.4.0-alpha.1 declares reportMaxTokens (default 4096, 1..32768) in its own Config and applies it as min(defaultMaxTokens, reportMaxTokens) on every report call",
       "implication": "the official plane keeps the cap, so withdrawal loses nothing; the plugin's timelineReportMaxTokens card becomes moot on that plane and its value can be handed to the official row later"
+    },
+    "P5": {
+      "question": "After delegation, does the review plane really belong to the official row?",
+      "setup": "installed @deepseek-ai/dsh-experimental-auto-review@0.4.0-alpha.1 into the alpha lab profile and enabled its auto-review row in the lab patch, then booted the host (virtual probe only)",
+      "result": "no - the two coexist",
+      "measurements": {
+        "auxiliaryModel.state": "official",
+        "auxiliaryModel.tasks": [
+          "auto-review"
+        ],
+        "auxiliaryModel.missing": [
+          "session-title",
+          "timeline-report"
+        ],
+        "autoReviewStatus.held": true,
+        "titleRouting.active": false
+      },
+      "diagnosis": "the delegation decision is correct, but our review row decides at apply time, before the auxiliary service is registered; it claims the slot and never steps back when the service appears. The title row is unaffected because it decides after the service exists.",
+      "implication": "a host that ships the official reviewer can end up with two reviewers - ours holding the slot and the official row declaring the task",
+      "next": "resolved",
+      "sidefinding": "installing the bundle rewrote the lab profile dependency tree so session-title-llm (@deepseek-ai/dsh-session-title-first-prompt-llm) failed to import - a lab artefact, recorded here so it is not mistaken for a plugin defect",
+      "followUp": {
+        "attempted": "ctx.inject(['auxiliaryModel']) callback that releases the slot when the plane reads official, plus a hookAt marker in the status projection",
+        "firstRun": "reported held=true - but the tarball deployed for that run was the already published 0.24.4 build, not the rebuild; the deployment check (installed version 0.24.2 on the previous run) had already hinted at it",
+        "secondRun": "with the rebuild actually installed: hookAt=2026-12-24T10:04:41.489Z, held=false, tasks=['auto-review'], state=official - the official row owns review alone",
+        "lesson": "verify that the deployed build contains the change (file content or marker readback) before reading a runtime result as evidence"
+      }
     }
   },
   "decisions": [

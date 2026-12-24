@@ -41,7 +41,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
-import { delegationOf } from './auxiliary-model-compat.js'
+import { auxiliaryDelegationStatus, delegationOf } from './auxiliary-model-compat.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { resolveCapabilityRoute, sessionProviderOf } from './session-route.js'
 import {
@@ -1025,6 +1025,21 @@ async function mountReviewer(ctx: Context): Promise<void> {
   } else {
     await claim()
   }
+  // The verdict above is taken at apply time, which on hosts that load this row
+  // before the auxiliary service registers resolves to "plugin plane" - the row
+  // then keeps the Auto slot even though the official reviewer declares the very
+  // same task. Watch the service itself and hand the slot back once the official
+  // plane really owns review. `releaseForTakeover` only drops the registration
+  // (the admit callback is kept), so a user's Auto selection is not disturbed.
+  ctx.inject(['auxiliaryModel'], () => {
+    auxiliaryDelegationStatus.hookAt ??= new Date().toISOString()
+    if (delegationOf(ctx, 'auto').state !== 'official') return
+    const gate = lastGateFiber as { dispose?: () => Promise<void> } | undefined
+    if (typeof gate?.dispose === 'function') void gate.dispose()
+    presets.releaseForTakeover()
+    autoReviewStatus.held = false
+  })
+
   if (!presets.registered) {
     autoReviewStatus.held = false
     ctx.logger.error('model-switch: the Auto registration is not held by this row, so Auto review runs without the configurable reviewer route; the reviewer path is shielded instead of failing tool calls. Restart DSH to converge the reviewer row — a hot install cannot always displace the official row in time')

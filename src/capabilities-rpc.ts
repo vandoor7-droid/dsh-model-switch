@@ -285,6 +285,7 @@ export function installCapabilitiesRpc(
           tasks: auxiliaryDelegationStatus.tasks,
           missing: auxiliaryDelegationStatus.missing,
           migratedAt: auxiliaryDelegationStatus.migratedAt,
+    hookAt: auxiliaryDelegationStatus.hookAt,
           migrationFailed: auxiliaryDelegationStatus.migrationFailed,
           probe: auxiliaryDelegationStatus.probe,
         },
