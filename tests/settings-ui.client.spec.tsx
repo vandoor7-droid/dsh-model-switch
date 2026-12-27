@@ -72,6 +72,7 @@ function face(options?: {
   compactionThreshold?: { headroomTokens?: number; maxTokens?: number }
   /** Declare the official auxiliary-model plane, as a Host that ships it does. */
   auxiliaryOfficial?: true
+  compactionWholeWindow?: true
   saveSubagent?: ReturnType<typeof vi.fn>
   saveCapability?: ReturnType<typeof vi.fn>
   saveProviderGroup?: ReturnType<typeof vi.fn>
@@ -103,6 +104,7 @@ function face(options?: {
     t: (key: string) => key,
     capabilities: {
       centralSubagentRouting: { available: true },
+      ...(options?.compactionWholeWindow === true ? { compactionWholeWindow: true } : {}),
       ...(options?.auxiliaryOfficial === true
         ? { auxiliaryDelegation: { state: 'official' as const, tasks: ['session-title' as const] } }
         : {}),
@@ -230,6 +232,14 @@ describe('official auxiliary plane', () => {
     }
   })
 
+  it('uses the RC1 pressure help and default headroom in the settings UI', async () => {
+    const { container } = await mountSettings({ compactionWholeWindow: true })
+    expect(container.innerHTML).toContain('compactionThresholdHelpRC1')
+    await act(async () => { headerOf(container, 'compactionThreshold')?.click() })
+    expect([...container.querySelectorAll('select')].some(select => select.value === '32768')).toBe(true)
+    expect(zh.compactionThresholdHelpRC1).toContain('90%')
+    expect(en.compactionThresholdHelpRC1).toContain('32768')
+  })
   it('also hides delegated controls in the expanded provider group editor', async () => {
     const { container } = await mountSettings({
       auxiliaryOfficial: true,

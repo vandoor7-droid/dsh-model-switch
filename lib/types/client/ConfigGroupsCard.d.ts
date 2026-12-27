@@ -62,6 +62,7 @@ export interface ConfigGroupsCardProps {
      * the engine. Absent prices the official defaults.
      */
     policy?: EnginePressurePolicy;
+    autoHeadroom?: boolean;
 }
 /** Render the global-groups card. */
-export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy, delegated }: ConfigGroupsCardProps): ReactNode;
+export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy, autoHeadroom, delegated }: ConfigGroupsCardProps): ReactNode;

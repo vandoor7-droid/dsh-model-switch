@@ -565,8 +565,8 @@ export function sessionBoundEngine(
             if (typeof override?.headroomTokens === 'number') {
               options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, applied: false, reason: 'policy-override' })
             } else {
-              ratio = typeof override?.thresholdRatio === 'number' ? override.thresholdRatio : typeof state.base.thresholdRatio === 'number' ? state.base.thresholdRatio : 0.8
-              const thresholdRatio = ratio ?? 0.8
+              ratio = typeof override?.thresholdRatio === 'number' ? override.thresholdRatio : typeof state.base.thresholdRatio === 'number' ? state.base.thresholdRatio : options?.wholeWindowPressure === true ? 0.9 : 0.8
+              const thresholdRatio = ratio ?? (options?.wholeWindowPressure === true ? 0.9 : 0.8)
               const plan = autoHeadroomPolicy({ windowTokens, reservedCompletionTokens: reserved, thresholdRatio, ...(options?.wholeWindowPressure === true ? { wholeWindowPressure: true } : {}) })
               if (plan === undefined) {
                 options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio, applied: false, reason: 'invalid-input' })
@@ -1179,9 +1179,10 @@ export interface WindowNarrowing {
   /** Whether the user enabled the feature at all. */
   readonly enabled: boolean
   /** The pinned group's compaction-model capacity for the priced provider, when resolvable. */
-  readonly compactCapacity: (provider: string) => RouteCapacity | undefined
+  readonly compactCapacity: (provider: string, signal?: AbortSignal) => RouteCapacity | undefined | Promise<RouteCapacity | undefined>
   /** The merged engine policy the engine will price this exact route with. */
   readonly policyFor: (provider: string, model: string) => EnginePressurePolicy
+  readonly adaptiveFor?: (provider: string, model: string) => boolean
   /**
    * The exact output reservation the engine will apply to this route: the
    * bounded session's own `header.config.maxTokens`, falling back to the
@@ -1238,20 +1239,23 @@ export function compactionLlm<T extends CompactionLlm>(
           // The engine calls this for the *session's* route when it prices
           // pressure, so `info.context` is the main capacity; the candidate is
           // that provider's group compaction model.
-          const result = narrowContextWindow(
-            info.context === undefined
-              ? undefined
-              : {
-                contextWindow: info.context.contextWindow,
-                // The engine reserves `header.config.maxTokens ?? info.defaultMaxTokens`
-                // for the request it prices; a header the bound session exposes wins.
-                ...(narrowing.reservedFor(provider, model) === undefined && typeof info.defaultMaxTokens !== 'number'
-                  ? {}
-                  : { reservedCompletionTokens: narrowing.reservedFor(provider, model) ?? info.defaultMaxTokens }),
-              },
-            narrowing.compactCapacity(provider),
-            narrowing.policyFor(provider, model),
-          )
+          const reserved = narrowing.reservedFor(provider, model) ?? info.defaultMaxTokens
+          const main = info.context === undefined ? undefined : {
+            contextWindow: info.context.contextWindow,
+            ...(reserved === undefined ? {} : { reservedCompletionTokens: reserved }),
+          }
+          const compact = await narrowing.compactCapacity(provider, signal)
+          let policy = narrowing.policyFor(provider, model)
+          if (main !== undefined && compact !== undefined && narrowing.adaptiveFor?.(provider, model) === true) {
+            const plan = autoHeadroomPolicy({
+              windowTokens: Math.min(main.contextWindow, compact.contextWindow),
+              reservedCompletionTokens: reserved ?? 0,
+              thresholdRatio: policy.thresholdRatio,
+              ...(policy.wholeWindowPressure === true ? { wholeWindowPressure: true } : {}),
+            })
+            if (plan !== undefined) policy = { ...policy, headroomTokens: plan.headroomTokens }
+          }
+          const result = narrowContextWindow(main, compact, policy)
           // A kept decision is a normal outcome (missing capacity, equal windows),
           // not an error worth logging on every call.
           return applyNarrowing(info, result)
@@ -1322,33 +1326,30 @@ function windowNarrowingOf(ctx: Context, real: CompactionLlm, config: PolicyBear
       // that never configured a group compaction model sees no change at all.
       return live?.contextWindowSync !== false
     },
-    compactCapacity(provider: string): RouteCapacity | undefined {
+    async compactCapacity(provider: string, signal?: AbortSignal): Promise<RouteCapacity | undefined> {
       const live = settings()
       if (live === undefined) return undefined
-      // The binding in `sessionBoundEngine` puts the call's session id in reach, so this
-      // resolves the group the session pinned rather than the provider's default group.
-      // A call that bound no session (a Host exposing none) reads undefined and keeps the
-      // default group, which is why an unconfigured deployment stays byte-identical.
       const route = boundCompactionRoute(live, provider)
       if (route === undefined) return undefined
-      // The candidate is the PINNED group's own compaction model for this
-      // provider; the priced model only selects the policy, resolved separately.
-      const owner = route.provider
-      const candidate = route.model
-      const cached = capacityCache.get(`${owner}/${candidate}`)
-      if (cached !== undefined) return cached
-      void real.resolveModelInfo(owner, candidate).then(
-        info => {
-          if (info.context !== undefined) {
-            capacityCache.set(`${owner}/${candidate}`, {
-              contextWindow: info.context.contextWindow,
-              ...(typeof info.defaultMaxTokens === 'number' ? { reservedCompletionTokens: info.defaultMaxTokens } : {}),
-            })
-          }
-        },
-        () => undefined,
-      )
-      return undefined
+      // A switch must price the capacity on its very first check. Resolving
+      // metadata synchronously through the real service avoids the old
+      // fire-and-forget cache miss and stale capacity after adapter updates.
+      try {
+        const info = await real.resolveModelInfo(route.provider, route.model, signal)
+        if (info.context === undefined) return undefined
+        return {
+          contextWindow: info.context.contextWindow,
+          ...(typeof info.defaultMaxTokens === 'number' ? { reservedCompletionTokens: info.defaultMaxTokens } : {}),
+        }
+      } catch (cause) {
+        signal?.throwIfAborted()
+        return undefined
+      }
+    },
+    adaptiveFor(provider: string, model: string): boolean {
+      if (settings()?.compactionAutoHeadroom !== true) return false
+      const policies = Array.isArray(config?.modelPolicies) ? config.modelPolicies : []
+      return typeof policies.find(entry => entry != null && entry.provider === provider && entry.model === model)?.headroomTokens !== 'number'
     },
     // Same merge order as resolveTargetPolicy: exact modelPolicies entry, then
     // row defaults, then the package constants. The engine prices the route it
@@ -1389,16 +1390,7 @@ interface SessionsFace {
   } | undefined
 }
 
-/**
- * Last known compaction-model capacities, keyed by `provider/model`.
- *
- * `resolveModelInfo` is asynchronous while the engine's call sites are not
- * awaiting a cache, so the first consultation returns no capacity (no narrowing,
- * the official behaviour) and the fetched value serves the calls that follow.
- * Entries are refreshed on every miss, so a model switch converges within one
- * request without holding a stale number forever.
- */
-const capacityCache = new Map<string, RouteCapacity>()
+
 
 /**
  * Whether the compaction capability is actually served from this context.

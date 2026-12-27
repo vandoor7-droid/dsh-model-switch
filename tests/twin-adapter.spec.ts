@@ -306,6 +306,22 @@ describe('installGroupProviders', () => {
     expect(info).toMatchObject({ provider: 'ms-small', context: { contextWindow: 128_000 }, defaultMaxTokens: 16_384 })
   })
 
+  it('derives a 16K group in adaptive mode before the legacy fixed headroom can reject it', async () => {
+    const h = harness()
+    const short = { ...DEEP, groupId: 'tiny', label: 'Tiny', contextWindow: 16_384, maxOutputTokens: 4096 }
+    h.setSettings({ ...settings([short]), compactionAutoHeadroom: true })
+    await h.runtime.sync()
+    expect(await h.runtime.capacityOf('tiny')).toMatchObject({
+      kind: 'narrowed', capacity: { contextWindow: 16_384, maxOutput: 4096, thresholdTokens: 11_264 },
+    })
+    const info = await h.registered('ms-tiny')!.resolveModel('ms-tiny', 'gpt-6.1-sol')
+    expect(info).toMatchObject({ context: { contextWindow: 16_384 }, defaultMaxTokens: 4096 })
+
+    const explicit = harness({ policy: { modelPolicies: [{ provider: 'ms-tiny', model: 'gpt-6.1-sol', headroomTokens: 65_536 }] } })
+    explicit.setSettings({ ...settings([short]), compactionAutoHeadroom: true })
+    await explicit.runtime.sync()
+    expect(await explicit.runtime.capacityOf('tiny')).toEqual({ kind: 'kept', reason: 'no-safe-output' })
+  })
   it('prices the route with the policy the engine prices it with', async () => {
     // The engine resolves modelPolicies by the session's route, which is the
     // group route; an override on the source route never reaches it.

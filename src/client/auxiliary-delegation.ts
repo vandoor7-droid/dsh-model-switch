@@ -18,6 +18,7 @@ export interface AuxiliaryDelegationStatus {
   readonly state?: 'official' | 'plugin'
   /** Set when the official plane exists but the migration did not settle. */
   readonly migrationFailed?: boolean
+  readonly compactionWholeWindow?: boolean
 }
 
 /** Endpoint the Host serves the plugin's own RPC on. */
@@ -39,11 +40,13 @@ export function decodeAuxiliaryDelegation(value: unknown): AuxiliaryDelegationSt
   if (plane === undefined) return undefined
   const state = (plane as { state?: unknown }).state
   const migrationFailed = (plane as { migrationFailed?: unknown }).migrationFailed
+  const wholeWindow = (value as { capabilities?: { compactionWholeWindow?: unknown } })?.capabilities?.compactionWholeWindow
   const decoded: AuxiliaryDelegationStatus = {
+    ...(typeof wholeWindow === 'boolean' ? { compactionWholeWindow: wholeWindow } : {}),
     ...(state === 'official' || state === 'plugin' ? { state } : {}),
     ...(migrationFailed === true ? { migrationFailed: true } : {}),
   }
-  return decoded.state === undefined && decoded.migrationFailed === undefined ? undefined : decoded
+  return decoded.state === undefined && decoded.migrationFailed === undefined && decoded.compactionWholeWindow === undefined ? undefined : decoded
 }
 
 /**

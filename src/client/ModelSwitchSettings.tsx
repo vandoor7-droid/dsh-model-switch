@@ -11,7 +11,7 @@ import { probeAuxiliaryDelegation, type AuxiliaryDelegationStatus } from './auxi
 import { capabilityGroupPins, type CapabilityGroupPin } from '../session-route.js'
 import type { RuntimeCapabilities } from '../runtime-capabilities.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
-import { DEFAULT_ENGINE_POLICY, type EnginePressurePolicy } from '../context-window-sync.js'
+import { resolveEnginePolicy, type EnginePressurePolicy } from '../context-window-sync.js'
 import { isAgentRole, matchCatalogModel } from './antigravity-catalog.ts'
 import { deriveRouteChoices, groupProviderChoices as groupProviderOptions, selectRouteModel, useSettingsCatalog, type Choice, type RouteModelSelection, type SettingsCatalogPayload } from './main-row-controller.js'
 import css from './ModelSwitchSettings.module.css'
@@ -428,7 +428,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   }
   // `auxiliaryDelegation` is a shape of its own (state + task ids), never a
   // reason-bearing capability, so it stays out of this lookup.
-  const unavailable = (key: Exclude<keyof RuntimeCapabilities, 'auxiliaryDelegation'>): string => { const reason = props.capabilities[key].reason; return reason === undefined ? props.t('unavailable') : props.t(('reason.' + reason) as ModelSwitchLocaleKey) }
+  const unavailable = (key: Exclude<keyof RuntimeCapabilities, 'auxiliaryDelegation' | 'compactionWholeWindow'>): string => { const reason = props.capabilities[key].reason; return reason === undefined ? props.t('unavailable') : props.t(('reason.' + reason) as ModelSwitchLocaleKey) }
   // Withheld cards: the official auxiliary-model plane owns naming, auto review
   // and timeline reports on this host, so those three cards would only offer a
   // setting nothing reads.
@@ -437,6 +437,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const switchValue = switchSettings.value
   const [delegated, setDelegated] = useState(props.capabilities.auxiliaryDelegation?.state === 'official' || switchValue?.auxiliaryDelegated === true)
   const [migrationFailed, setMigrationFailed] = useState(false)
+  const [wholeWindowPressure, setWholeWindowPressure] = useState(props.capabilities.compactionWholeWindow === true)
   useEffect(() => {
     const controller = new AbortController()
     void (async (): Promise<void> => {
@@ -452,6 +453,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       // default stands until a read finally says which plane is live.
       if (viaFace === undefined && probed?.state !== undefined) setDelegated(probed.state === 'official')
       if (probed?.migrationFailed === true) setMigrationFailed(true)
+      if (probed?.compactionWholeWindow !== undefined) setWholeWindowPressure(probed.compactionWholeWindow)
     })()
     return () => { controller.abort() }
   }, [])
@@ -489,9 +491,10 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
    * cannot read, so a group's preview stays an estimate that now tracks the headroom
    * this plugin actually writes.
    */
+  const defaultPressure = resolveEnginePolicy(undefined, '', '', wholeWindowPressure)
   const thresholdPolicy: EnginePressurePolicy = compactionThreshold.value?.headroomTokens === undefined
-    ? DEFAULT_ENGINE_POLICY
-    : { ...DEFAULT_ENGINE_POLICY, headroomTokens: compactionThreshold.value.headroomTokens }
+    ? defaultPressure
+    : { ...defaultPressure, headroomTokens: compactionThreshold.value.headroomTokens }
   const thresholdSummary = ((): string => {
     const headroom = compactionThresholdDraft?.headroomTokens
     const budget = compactionThresholdDraft?.maxTokens
@@ -500,7 +503,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     const effectiveBudget = budget ?? 65_536
     if (compactionThresholdDraft?.auto === true) return props.t('compactionThresholdSummaryAuto').replace('{budget}', String(effectiveBudget))
     if (headroom === undefined && budget === undefined) return props.t('compactionThresholdOff')
-    const effectiveHeadroom = headroom ?? DEFAULT_ENGINE_POLICY.headroomTokens
+    const effectiveHeadroom = headroom ?? defaultPressure.headroomTokens
     return props.t('compactionThresholdSummary')
       .replace('{headroom}', String(effectiveHeadroom))
       .replace('{budget}', String(budget ?? 65_536))
@@ -898,14 +901,14 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         </div><Actions t={props.t} busy={busy === 'compaction'} disabled={compactionDisabled} {...(message?.route === 'compaction' ? { message: message.text } : {})} onCancel={() => { resetCompaction(); setMessage(undefined) }} onSave={saveCompaction} /></>}
       </RouteCard>
 
-      <RouteCard title={props.t('compactionThreshold')} summary={thresholdSummary} hint={props.t('compactionThresholdHelp')} icon="compaction" open={open === 'compactionThreshold'} onToggle={() => { toggle('compactionThreshold') }}>
+      <RouteCard title={props.t('compactionThreshold')} summary={thresholdSummary} hint={props.t(wholeWindowPressure ? 'compactionThresholdHelpRC1' : 'compactionThresholdHelp')} icon="compaction" open={open === 'compactionThreshold'} onToggle={() => { toggle('compactionThreshold') }}>
         {compactionThresholdDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <>
           <div className={css.rowCard}><div className={css.rowCopy}>
             <span className={css.rowTitle}>{props.t('compactionThresholdAuto')}</span>
             <p className={css.hint}>{props.t('compactionThresholdAutoHelp')}</p>
           </div><InstantSwitch checked={compactionThresholdDraft.auto === true} disabled={busy !== undefined || !compactionThreshold.writable} label={props.t('compactionThresholdAuto')} onChange={value => { setCompactionThresholdDraft({ ...compactionThresholdDraft, auto: value ? true : undefined }) }} /></div>
           <div className={css.formGrid}>
-            <Field label={props.t('compactionThresholdHeadroom')} value={String(compactionThresholdDraft.headroomTokens ?? DEFAULT_ENGINE_POLICY.headroomTokens)} disabled={busy !== undefined || !compactionThreshold.writable || compactionThresholdDraft.auto === true} choices={HEADROOM_CHOICES} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, headroomTokens: Number.isFinite(next) && next > 0 ? next : undefined }) }} />
+            <Field label={props.t('compactionThresholdHeadroom')} value={String(compactionThresholdDraft.headroomTokens ?? defaultPressure.headroomTokens)} disabled={busy !== undefined || !compactionThreshold.writable || compactionThresholdDraft.auto === true} choices={HEADROOM_CHOICES} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, headroomTokens: Number.isFinite(next) && next > 0 ? next : undefined }) }} />
             <Field label={props.t('compactionThresholdBudget')} value={compactionThresholdDraft.maxTokens === undefined ? '' : String(compactionThresholdDraft.maxTokens)} disabled={busy !== undefined || !compactionThreshold.writable} choices={SUMMARY_BUDGET_CHOICES} emptyLabel={props.t('compactionThresholdFollow')} onChange={value => { const next = Number(value); setCompactionThresholdDraft({ ...compactionThresholdDraft, maxTokens: value === '' || !Number.isFinite(next) || next <= 0 ? undefined : next }) }} />
           </div>
           <p className={css.hint}>{props.t('compactionThresholdEffective')}</p>
@@ -1005,6 +1008,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       catalog={groups}
       groups={configGroups}
       policy={thresholdPolicy}
+      autoHeadroom={compactionThreshold.value?.auto === true}
       enabled={switchSettings.value?.configGroupsEnabled !== false}
       disabled={busy !== undefined || switchSettings.status !== 'ready' || !switchSettings.writable}
       busy={configGroupBusy}

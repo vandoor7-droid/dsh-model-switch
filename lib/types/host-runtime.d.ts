@@ -20,6 +20,7 @@ declare module '@deepseek-ai/cordis' {
 export declare class ModelSwitchRuntime extends Service {
     static Config: import("@deepseek-ai/schemastery").default<any, Config, "plain">;
     get capabilities(): {
+        compactionWholeWindow: boolean;
         autoReview: {
             available: boolean;
             reason?: never;

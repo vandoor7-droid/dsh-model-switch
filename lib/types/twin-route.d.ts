@@ -13,7 +13,7 @@
  *
  * @module
  */
-import type { EnginePressurePolicy, RouteCapacity } from './context-window-sync.js';
+import { type EnginePressurePolicy, type RouteCapacity } from './context-window-sync.js';
 /** Prefix every group provider route carries. */
 export declare const TWIN_ROUTE_PREFIX = "ms-";
 /** The provider route one group materializes as. */
@@ -102,3 +102,5 @@ export interface TwinCapacityInput {
  * reject.
  */
 export declare function deriveTwinCapacity(input: TwinCapacityInput): TwinCapacityResult;
+/** Derive the same adaptive capacity for the host and its browser preview. */
+export declare function deriveAdaptiveTwinCapacity(input: TwinCapacityInput, adaptive: boolean): TwinCapacityResult;

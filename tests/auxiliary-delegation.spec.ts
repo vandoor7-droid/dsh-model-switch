@@ -33,6 +33,10 @@ describe('decodeAuxiliaryDelegation', () => {
       .toEqual({ state: 'official' })
   })
 
+  it('carries the host pressure generation without conflating it with delegation', () => {
+    expect(decodeAuxiliaryDelegation({ capabilities: { auxiliaryDelegation: { state: 'official' }, compactionWholeWindow: true } })).toEqual({ state: 'official', compactionWholeWindow: true })
+    expect(decodeAuxiliaryDelegation({ capabilities: { auxiliaryDelegation: { state: 'plugin' }, compactionWholeWindow: false } })).toEqual({ state: 'plugin', compactionWholeWindow: false })
+  })
   it('still reads the older status.auxiliaryModel answer', () => {
     expect(decodeAuxiliaryDelegation({ status: { auxiliaryModel: { state: 'official' } } })).toEqual({ state: 'official' })
   })

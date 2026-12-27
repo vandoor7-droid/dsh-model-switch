@@ -418,7 +418,7 @@ describe('compactionLlm & resolveSessionCompactionRoute', () => {
 })
 
 describe('compactionScope window narrowing policy', () => {
-  /** Warm the module capacity cache: the first pass misses and never narrows. */
+  /** Let older asynchronous fixtures settle (the new first lookup also prices capacity). */
   async function warm() {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
@@ -464,7 +464,7 @@ describe('compactionScope window narrowing policy', () => {
       providerGroups: { reg: { compactProvider: 'reg-c', compactModel: 'reg-small' } },
     })
     const first = await llm.resolveModelInfo('reg', 'reg-main', new AbortController().signal)
-    expect(first.context?.contextWindow).toBe(500_000) // first pass: capacity not cached yet
+    expect(first.context?.contextWindow).toBe(500_000) // kept immediately: the native reservation cannot fit
     await warm()
     const second = await llm.resolveModelInfo('reg', 'reg-main', new AbortController().signal)
     expect(second.context?.contextWindow).toBe(500_000) // kept no-message-budget, not 128k
@@ -479,7 +479,7 @@ describe('compactionScope window narrowing policy', () => {
     }, { headroomTokens: 0 }, {
       providerGroups: { ok: { compactProvider: 'ok-c', compactModel: 'ok-small' } },
     })
-    await llm.resolveModelInfo('ok', 'ok-main')
+    expect((await llm.resolveModelInfo('ok', 'ok-main')).context?.contextWindow).toBe(128_000)
     await warm()
     const second = await llm.resolveModelInfo('ok', 'ok-main')
     // 128 000 candidate - 32 000 main reservation = 96 000 message budget;
@@ -489,6 +489,22 @@ describe('compactionScope window narrowing policy', () => {
     expect(second.defaultMaxTokens).toBe(32_000)
   })
 
+  it('prices live 16K capacity on the first lookup in adaptive mode and refreshes after metadata changes', async () => {
+    const entries = {
+      'tiny/main': { contextWindow: 500_000, defaultMaxTokens: 4096 },
+      'tiny-c/compact': { contextWindow: 16_384, defaultMaxTokens: 4096 },
+    }
+    const settings = {
+      compactionAutoHeadroom: true,
+      providerGroups: { tiny: { compactProvider: 'tiny-c', compactModel: 'compact' } },
+    }
+    const llm = await scopedLlm(entries, {}, settings)
+    expect((await llm.resolveModelInfo('tiny', 'main')).context?.contextWindow).toBe(16_384)
+    entries['tiny-c/compact'].contextWindow = 32_768
+    expect((await llm.resolveModelInfo('tiny', 'main')).context?.contextWindow).toBe(32_768)
+    const explicit = await scopedLlm(entries, { modelPolicies: [{ provider: 'tiny', model: 'main', headroomTokens: 65_536 }] }, settings)
+    expect((await explicit.resolveModelInfo('tiny', 'main')).context?.contextWindow).toBe(500_000)
+  })
   it('prices the row modelPolicies override for the exact route only', async () => {
     const entries = {
       'mp/mp-main': { contextWindow: 500_000, defaultMaxTokens: 32_000 },

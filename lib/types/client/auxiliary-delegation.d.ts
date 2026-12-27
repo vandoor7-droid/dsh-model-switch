@@ -17,6 +17,7 @@ export interface AuxiliaryDelegationStatus {
     readonly state?: 'official' | 'plugin';
     /** Set when the official plane exists but the migration did not settle. */
     readonly migrationFailed?: boolean;
+    readonly compactionWholeWindow?: boolean;
 }
 /** Endpoint the Host serves the plugin's own RPC on. */
 export declare const AUXILIARY_DELEGATION_PATH = "/api/plugin-rpc/model-switch";

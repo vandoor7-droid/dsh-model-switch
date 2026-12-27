@@ -426,9 +426,10 @@ export interface WindowNarrowing {
     /** Whether the user enabled the feature at all. */
     readonly enabled: boolean;
     /** The pinned group's compaction-model capacity for the priced provider, when resolvable. */
-    readonly compactCapacity: (provider: string) => RouteCapacity | undefined;
+    readonly compactCapacity: (provider: string, signal?: AbortSignal) => RouteCapacity | undefined | Promise<RouteCapacity | undefined>;
     /** The merged engine policy the engine will price this exact route with. */
     readonly policyFor: (provider: string, model: string) => EnginePressurePolicy;
+    readonly adaptiveFor?: (provider: string, model: string) => boolean;
     /**
      * The exact output reservation the engine will apply to this route: the
      * bounded session's own `header.config.maxTokens`, falling back to the

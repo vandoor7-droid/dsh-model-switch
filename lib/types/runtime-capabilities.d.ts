@@ -23,6 +23,8 @@ export interface RuntimeCapabilities {
      * rows withdraw, and their settings cards must not be shown.
      */
     readonly auxiliaryDelegation?: AuxiliaryDelegationCapability;
+    /** RC1's pressure threshold prices the whole window, not W minus output. */
+    readonly compactionWholeWindow?: boolean;
     /**
      * Whether this row currently holds the official Auto reviewer route.
      *

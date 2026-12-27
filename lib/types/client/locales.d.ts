@@ -70,6 +70,7 @@ export declare const zh: {
     readonly timelineReportBudgetUnreported: "宿主尚未上报官方行的实际预算；本插件目标为 {tokens} tokens。";
     readonly timelineReportRouteOnly: "只改路由：插件不向报告请求添加任何控制项。";
     readonly compactionThreshold: "压缩阈值";
+    readonly compactionThresholdHelpRC1: "DSH 0.4.0 RC1 默认在 min(窗口×90%, 窗口−压缩预留) 处触发，不再减去普通输出预留。官方默认压缩预留 32768，摘要默认输出上限 65536；摘要模型实际容量可能要求更低上限。建议为较小摘要模型单独指定摘要输出预算（如 16384），并启用自动预留。";
     readonly compactionThresholdHelp: "官方压缩在 min(窗口×80%, 窗口−输出预留−压缩预留) 处触发。压缩预留是固定值 65536：窗口低于约 33 万时它才是真正的触发线，200k 的组因此只有一半满就压缩。改小预留可让阈值回到 80% 附近；摘要输出上限是摘要调用自己的上限——留空时官方直接拿这里的压缩预留当上限，所以只改预留会把摘要一起压小，建议把摘要上限单独填上（如 16384）。两个值都留空即官方行为。";
     readonly compactionThresholdHeadroom: "压缩预留（headroom）";
     readonly compactionThresholdBudget: "摘要输出上限";

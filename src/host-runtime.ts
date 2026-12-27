@@ -10,7 +10,7 @@ import { installCapabilitiesRpc } from './capabilities-rpc.js'
 import { installGroupProviders } from './twin-adapter.js'
 import { installTimelineReportStreamRouting } from './timeline-report-stream.js'
 import { installSessionGroupApply } from './session-group-apply.js'
-import { allowDshRuntime } from './compatibility.js'
+import { allowDshRuntime, compactionUsesWholeWindow } from './compatibility.js'
 import { bridgeAgentPresets } from './preset-sync.js'
 import { watchPlanCalls } from './plan-doc.js'
 
@@ -34,6 +34,7 @@ export class ModelSwitchRuntime extends Service {
   get capabilities() {
     return {
       ...RUNTIME_CAPABILITIES,
+      compactionWholeWindow: compactionUsesWholeWindow(),
       autoReview: autoReviewStatus.held ? { available: true } : { available: false, reason: 'auto-review-takeover' as const },
       auxiliaryDelegation: { state: auxiliaryDelegationStatus.state, tasks: auxiliaryDelegationStatus.tasks },
     }

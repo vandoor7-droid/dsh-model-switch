@@ -188,8 +188,8 @@ export function resolveEnginePolicy(
   } catch {
     override = undefined
   }
-  const headroomTokens = nonNegative(pickNumber(override?.headroomTokens, config?.headroomTokens), DEFAULT_ENGINE_POLICY.headroomTokens)
-  const thresholdRatio = ratio(pickNumber(override?.thresholdRatio, config?.thresholdRatio), DEFAULT_ENGINE_POLICY.thresholdRatio)
+  const headroomTokens = nonNegative(pickNumber(override?.headroomTokens, config?.headroomTokens), (wholeWindowPressure ? 32_768 : DEFAULT_ENGINE_POLICY.headroomTokens))
+  const thresholdRatio = ratio(pickNumber(override?.thresholdRatio, config?.thresholdRatio), wholeWindowPressure ? 0.9 : DEFAULT_ENGINE_POLICY.thresholdRatio)
   // resolveRetention: an explicit retainTokens wins over any ratio form.
   const retainTokens = optionalNonNegative(pickNumber(override?.retainTokens, config?.retainTokens))
   const retainTail = pickBoolean(override?.retainTail, config?.retainTail) ?? (wholeWindowPressure ? false : undefined)

@@ -16,7 +16,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { validateConfigGroupId, type ConfigGroup, type ConfigGroupIdRejection, type ConfigGroupMain } from '../config-group.js'
 import { DEFAULT_ENGINE_POLICY, type EnginePressurePolicy } from '../context-window-sync.js'
-import { deriveTwinCapacity } from '../twin-route.js'
+import { deriveAdaptiveTwinCapacity } from '../twin-route.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
 import { deriveRouteChoices, selectRouteModel, type Choice } from './main-row-controller.js'
 import css from './ModelSwitchSettings.module.css'
@@ -83,6 +83,7 @@ export interface ConfigGroupsCardProps {
    * the engine. Absent prices the official defaults.
    */
   policy?: EnginePressurePolicy
+  autoHeadroom?: boolean
 }
 
 function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
@@ -160,7 +161,7 @@ function parsePositive(text: string): number | undefined {
 }
 
 /** The derived window line for one draft. */
-function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProviderGroup[], draft: ConfigGroup, windowText: string, outputText: string, policy: EnginePressurePolicy): string {
+function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProviderGroup[], draft: ConfigGroup, windowText: string, outputText: string, policy: EnginePressurePolicy, autoHeadroom: boolean): string {
   const mainWindow = draft.main === undefined ? undefined : windowOf(catalog, draft.main.provider, draft.main.model)
   const compactWindow = draft.routes.compactProvider === undefined || draft.routes.compactModel === undefined
     ? undefined
@@ -168,13 +169,13 @@ function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProvi
   const override = parsePositive(windowText)
   const outputOverride = parsePositive(outputText)
   if (mainWindow === undefined && override === undefined) return t('configGroupsPreviewUnknown')
-  const result = deriveTwinCapacity({
+  const result = deriveAdaptiveTwinCapacity({
     main: mainWindow === undefined ? undefined : { contextWindow: mainWindow },
     compact: compactWindow === undefined ? undefined : { contextWindow: compactWindow },
     ...(override === undefined ? {} : { contextWindow: override }),
     ...(outputOverride === undefined ? {} : { maxOutputTokens: outputOverride }),
     policy,
-  })
+  }, autoHeadroom)
   if (result.kind === 'narrowed') {
     return t('configGroupsPreviewNarrowed')
       .replace('{window}', String(result.capacity.contextWindow))
@@ -194,7 +195,7 @@ function rejectionKey(reason: ConfigGroupIdRejection): ModelSwitchLocaleKey {
 }
 
 /** Render the global-groups card. */
-export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy = DEFAULT_ENGINE_POLICY, delegated = false }: ConfigGroupsCardProps): ReactNode {
+export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy = DEFAULT_ENGINE_POLICY, autoHeadroom = false, delegated = false }: ConfigGroupsCardProps): ReactNode {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState<ConfigGroup | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -472,7 +473,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
               <input className={cx(css.input, css.textInput)} inputMode="numeric" value={outputText} disabled={controlsDisabled} placeholder="32K / 64K / 128K"
                 onChange={event => { markEdited(); setOutputText(event.target.value) }} /></label>
           </div>
-          <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText, policy)}</p>
+          <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText, policy, autoHeadroom)}</p>
           <div className={css.cardFooter}>
             {message === undefined ? null : <p className={cx(css.hint, css.message)}>{message}</p>}
             <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={() => { void onSave(draft.groupId, undefined) }}>{t('configGroupsDelete')}</button>

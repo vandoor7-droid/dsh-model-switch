@@ -231,6 +231,10 @@ describe('planEffectiveContext', () => {
 
 
 describe('RC1 full-window pressure formula', () => {
+  it('uses the official RC1 default pressure policy', () => {
+    expect(resolveEnginePolicy(undefined, 'probe', 'model', true)).toMatchObject({ headroomTokens: 32768, thresholdRatio: .9, retainTail: false })
+    expect(resolveEnginePolicy(undefined, 'probe', 'model')).toMatchObject({ headroomTokens: 65536, thresholdRatio: .8 })
+  })
   it('does not subtract normal completion reservation from pressure', () => {
     const input = { windowTokens: 200_000, reservedCompletionTokens: 16_384, thresholdRatio: 0.8 }
     expect(autoHeadroomPolicy(input)?.headroomTokens).toBe(23_616)

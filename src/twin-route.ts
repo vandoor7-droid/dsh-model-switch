@@ -14,7 +14,7 @@
  * @module
  */
 
-import type { EnginePressurePolicy, RouteCapacity } from './context-window-sync.js'
+import { autoHeadroomPolicy, MIN_AUTO_HEADROOM_TOKENS, type EnginePressurePolicy, type RouteCapacity } from './context-window-sync.js'
 
 /** Prefix every group provider route carries. */
 export const TWIN_ROUTE_PREFIX = 'ms-'
@@ -217,4 +217,20 @@ export function deriveTwinCapacity(input: TwinCapacityInput): TwinCapacityResult
   const thresholdTokens = engineThresholdFor(window, maxOutput, input.policy)
   if (thresholdTokens === undefined) return { kind: 'kept', reason: 'no-safe-output' }
   return { kind: 'narrowed', capacity: { contextWindow: window, maxOutput, thresholdTokens } }
+}
+
+/** Derive the same adaptive capacity for the host and its browser preview. */
+export function deriveAdaptiveTwinCapacity(input: TwinCapacityInput, adaptive: boolean): TwinCapacityResult {
+  if (!adaptive) return deriveTwinCapacity(input)
+  // Begin with the feasible floor, not the fixed legacy headroom: the
+  // latter can reject a short window before the automatic planner runs.
+  const first = deriveTwinCapacity({ ...input, policy: { ...input.policy, headroomTokens: MIN_AUTO_HEADROOM_TOKENS } })
+  if (first.kind !== 'narrowed') return first
+  const auto = autoHeadroomPolicy({
+    windowTokens: first.capacity.contextWindow,
+    reservedCompletionTokens: first.capacity.maxOutput,
+    thresholdRatio: input.policy.thresholdRatio,
+    ...(input.policy.wholeWindowPressure === true ? { wholeWindowPressure: true } : {}),
+  })
+  return deriveTwinCapacity({ ...input, policy: auto === undefined ? input.policy : { ...input.policy, headroomTokens: auto.headroomTokens } })
 }

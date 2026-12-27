@@ -115,7 +115,10 @@ export async function summarizeBounded<T extends SummaryResult>(
       if (end <= offset || price([...base(), fragment(end)]) > budget) throw new Error('model-switch: summary target leaves no room for a text fragment')
       // Leave room for the final user fragment and its following tool/assistant
       // messages, rather than leaving an orphaned assistant-only turn.
-      if (end === text.length && group.length > 1) end--
+      if (end === text.length && group.length > 1) {
+        end--
+        if (/[\uD800-\uDBFF]/u.test(text[end - 1]!)) end--
+      }
       if (end <= offset) throw new Error('model-switch: oversized tool exchange cannot be safely split')
       await run([fragment(end)])
       offset = end

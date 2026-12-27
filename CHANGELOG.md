@@ -1,5 +1,7 @@
 ## v0.24.6
 
+- **Short-context policy:** price live summary metadata on the initial lookup; derive automatic headroom before rejecting short group routes, respecting exact model policies. RC1 uses its native 90 percent / 32768 defaults in the browser preview and host calculations.
+
 - **Compaction adapter budget:** account for the stricter pi-ai 3.5-character token estimate and safety margin; when the full replay cannot reserve the configured summary output, summarize bounded chronological batches carrying the previous checkpoint forward. Preserve all text, keep tool exchanges intact, and fail closed if an indivisible turn cannot fit.
 
 - **DSH 0.4.0-rc.1 compatibility:** use the host-specific pressure budget, price the proposed switch header, and route summaries before native input/output fitting; hide delegated provider-group settings as well as global settings.
