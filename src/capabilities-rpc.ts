@@ -290,6 +290,7 @@ export function installCapabilitiesRpc(
           probe: auxiliaryDelegationStatus.probe,
         },
         compaction: {
+          wholeWindowPressure: snapshot().compactionWholeWindow === true,
           mounts: compactionMountTelemetry.mounts,
           ...(compactionMountTelemetry.lastMountAt === 0 ? {} : { lastMountAt: compactionMountTelemetry.lastMountAt }),
         },

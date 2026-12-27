@@ -73,6 +73,7 @@ function face(options?: {
   /** Declare the official auxiliary-model plane, as a Host that ships it does. */
   auxiliaryOfficial?: true
   compactionWholeWindow?: true
+  readCompactionWholeWindow?: () => Promise<boolean | undefined>
   saveSubagent?: ReturnType<typeof vi.fn>
   saveCapability?: ReturnType<typeof vi.fn>
   saveProviderGroup?: ReturnType<typeof vi.fn>
@@ -109,6 +110,7 @@ function face(options?: {
         ? { auxiliaryDelegation: { state: 'official' as const, tasks: ['session-title' as const] } }
         : {}),
     },
+    ...(options?.readCompactionWholeWindow === undefined ? {} : { readCompactionWholeWindow: options.readCompactionWholeWindow }),
     useAutoReviewSettings: () => autoReviewSettings,
     useCompactionSettings: () => compactionSettings,
     useTitleSettings: () => titleSettings,
@@ -239,6 +241,13 @@ describe('official auxiliary plane', () => {
     expect([...container.querySelectorAll('select')].some(select => select.value === '32768')).toBe(true)
     expect(zh.compactionThresholdHelpRC1).toContain('90%')
     expect(en.compactionThresholdHelpRC1).toContain('32768')
+  })
+  it('uses the authenticated host pressure RPC even if static capabilities are legacy', async () => {
+    const read = vi.fn(async () => true)
+    const { container } = await mountSettings({ readCompactionWholeWindow: read })
+    await act(async () => { await Promise.resolve() })
+    expect(read).toHaveBeenCalledOnce()
+    expect(container.innerHTML).toContain('compactionThresholdHelpRC1')
   })
   it('also hides delegated controls in the expanded provider group editor', async () => {
     const { container } = await mountSettings({

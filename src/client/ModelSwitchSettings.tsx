@@ -23,6 +23,8 @@ export interface ModelSwitchSettingsFace {
   capabilities: RuntimeCapabilities
   /** Live plane owner read from the Host; absent when the tools endpoint is unreachable. */
   readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | undefined>
+  /** Pressure formula from the authenticated connection RPC. */
+  readCompactionWholeWindow?: () => Promise<boolean | undefined>
   /**
    * Apply one row's changes as a SINGLE revision-fenced write, so a refused
    * write can never leave a half-written provider/model pair behind.
@@ -444,16 +446,20 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       // The plugin's own RPC is not wired on every mount, and the `tools` endpoint is
       // same-origin anyway: the face read is tried first, and the HTTP probe both
       // covers the unwired case and carries the migration flag the face does not.
-      const viaFace = await props.readAuxiliaryDelegation?.().catch(() => undefined)
+      const [viaFace, pressureViaFace] = await Promise.all([
+        props.readAuxiliaryDelegation?.().catch(() => undefined),
+        props.readCompactionWholeWindow?.().catch(() => undefined),
+      ])
       if (controller.signal.aborted) return
       if (viaFace !== undefined) setDelegated(viaFace === 'official')
+      if (pressureViaFace !== undefined) setWholeWindowPressure(pressureViaFace)
       const probed: AuxiliaryDelegationStatus | undefined = await probeAuxiliaryDelegation({ signal: controller.signal })
       if (controller.signal.aborted) return
       // A Host that is still composing answers nothing for a moment; the baked-in
       // default stands until a read finally says which plane is live.
       if (viaFace === undefined && probed?.state !== undefined) setDelegated(probed.state === 'official')
       if (probed?.migrationFailed === true) setMigrationFailed(true)
-      if (probed?.compactionWholeWindow !== undefined) setWholeWindowPressure(probed.compactionWholeWindow)
+      if (pressureViaFace === undefined && probed?.compactionWholeWindow !== undefined) setWholeWindowPressure(probed.compactionWholeWindow)
     })()
     return () => { controller.abort() }
   }, [])

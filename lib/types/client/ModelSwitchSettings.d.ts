@@ -24,6 +24,8 @@ export interface ModelSwitchSettingsFace {
     capabilities: RuntimeCapabilities;
     /** Live plane owner read from the Host; absent when the tools endpoint is unreachable. */
     readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | undefined>;
+    /** Pressure formula from the authenticated connection RPC. */
+    readCompactionWholeWindow?: () => Promise<boolean | undefined>;
     /**
      * Apply one row's changes as a SINGLE revision-fenced write, so a refused
      * write can never leave a half-written provider/model pair behind.

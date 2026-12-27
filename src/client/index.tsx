@@ -132,6 +132,12 @@ const compactionThreshold = deriveConfigForm(owned, deriveCompactionThresholdSet
         const state = (response.value as { status?: { auxiliaryModel?: { state?: unknown } } }).status?.auxiliaryModel?.state
         return state === 'official' || state === 'plugin' ? state : undefined
       } }),
+      ...(connectionRpc === undefined ? {} : { readCompactionWholeWindow: async (): Promise<boolean | undefined> => {
+        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'tools', {})
+        if (!response.ok || response.value === undefined) return undefined
+        const flag = (response.value as { status?: { compaction?: { wholeWindowPressure?: unknown } } }).status?.compaction?.wholeWindowPressure
+        return typeof flag === 'boolean' ? flag : undefined
+      } }),
       ...(connectionRpc === undefined ? {} : { scanTools: async () => {
         const rpc = connectionRpc
         const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'tools', {})
