@@ -535,6 +535,16 @@ function loaderOf(ctx: Context): Parameters<typeof officialAutoReviewEntry>[0] {
   }
 }
 
+/** The RC.1 loader can declare its official service before the service is live. */
+export function hasOfficialAuxiliaryDeclaration(loader: ReturnType<typeof loaderOf>): boolean {
+  if (loader === undefined || typeof loader.entries !== 'function') return false
+  for (const entry of loader.entries()) {
+    if (entry.options?.name === '@deepseek-ai/dsh-auxiliary-model' &&
+      (entry as { readonly disabled?: boolean }).disabled !== true && entry.options?.disabled !== true) return true
+  }
+  return false
+}
+
 /**
  * Structural view of the official gate's plugin face.
  *
@@ -618,7 +628,7 @@ export async function apply(outer: Context): Promise<void> {
   // The official reviewer owns `auto-review` once the auxiliary-model plane
   // declares it. Mounting our gate as well would mount two reviewers on one
   // context, so this row withdraws before it touches the seam.
-  if (delegationOf(outer, 'auto').state === 'official') {
+  if (delegationOf(outer, 'auto').state === 'official' || hasOfficialAuxiliaryDeclaration(loaderOf(outer))) {
     outer.logger.info('model-switch: the official auxiliary-model plane owns auto review; this row withdraws')
     return
   }
@@ -648,6 +658,8 @@ export async function apply(outer: Context): Promise<void> {
 
 /** Mounts the reviewer override on a context that owns the provider service. */
 async function mountReviewer(ctx: Context): Promise<void> {
+  // Recheck after the optional provider dependency resolves. Never displace a declared official plane.
+  if (delegationOf(ctx, 'auto').state === 'official' || hasOfficialAuxiliaryDeclaration(loaderOf(ctx))) return
   if (!autoReviewBundleActive(ctx)) {
     ctx.logger.info('model-switch: auto-review bundle is not active in this profile; the reviewer route override stays unmounted')
     return

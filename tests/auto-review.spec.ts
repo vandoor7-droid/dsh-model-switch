@@ -413,6 +413,27 @@ describe('defensivePermissionPresets', () => {
 })
 
 describe('apply', () => {
+  it('does not displace official Auto on RC.1 before the declared auxiliary service registers', async () => {
+    const { ctx, registerAuto } = bench({ startedBundles: ['@deepseek-ai/dsh-base', BUNDLE] })
+    const official = { options: { id: 'auto-review', name: '@deepseek-ai/dsh-experimental-auto-review' }, disabled: false, update: vi.fn() }
+    const auxiliary = { options: { id: 'auxiliary-model', name: '@deepseek-ai/dsh-auxiliary-model' }, disabled: false }
+    ctx.provide('loader', { entries: () => [official, auxiliary][Symbol.iterator]() } as never)
+    await apply(ctx)
+    expect(official.update).not.toHaveBeenCalled()
+    expect(registerAuto).not.toHaveBeenCalled()
+  })
+
+  it('keeps the legacy reviewer if only an auxiliary slot or disabled service is declared', async () => {
+    const { ctx, registerAuto } = bench({ startedBundles: ['@deepseek-ai/dsh-base', BUNDLE] })
+    const entries = [
+      { options: { id: 'auxiliary-model', name: '@deepseek-ai/dsh-auxiliary-model', disabled: true }, disabled: true },
+      { options: { id: 'auxiliary-model-auto-review', name: '@deepseek-ai/dsh-auxiliary-model/slot' }, disabled: false },
+    ]
+    ctx.provide('loader', { entries: () => entries[Symbol.iterator]() } as never)
+    await apply(ctx)
+    expect(registerAuto).toHaveBeenCalledOnce()
+  })
+
   it('mounts the official gate when the profile started with the auto-review bundle', async () => {
     const { ctx, registerAuto } = bench({ startedBundles: ['@deepseek-ai/dsh-base', BUNDLE] })
     await apply(ctx)

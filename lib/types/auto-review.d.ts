@@ -36,6 +36,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Context } from '@deepseek-ai/cordis';
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { Session } from '@deepseek-ai/dsh-session';
+import { officialAutoReviewEntry } from './auto-review-takeover.js';
 /** Cordis plugin name used by loader diagnostics. */
 export declare const name = "model-switch-auto-review";
 /**
@@ -240,6 +241,10 @@ export declare function defensivePermissionPresets(resolve: () => PermissionPres
  * service (always: a gate that sees the raw service can fail a tool call).
  */
 export declare function reviewScope(ctx: Context, activeSession?: AsyncLocalStorage<AutoCallContext | undefined>, presets?: ManagedPermissionPresetsFace): Context;
+/** Structural read of the loader service the takeover drives. */
+declare function loaderOf(ctx: Context): Parameters<typeof officialAutoReviewEntry>[0];
+/** The RC.1 loader can declare its official service before the service is live. */
+export declare function hasOfficialAuxiliaryDeclaration(loader: ReturnType<typeof loaderOf>): boolean;
 /**
  * Structural view of the official gate's plugin face.
  *
@@ -287,3 +292,4 @@ export declare function autoReviewGate(gate: OfficialAutoReviewGate, hooks?: {
  * synchronous.
  */
 export declare function apply(outer: Context): Promise<void>;
+export {};

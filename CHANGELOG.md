@@ -1,3 +1,9 @@
+## v0.24.7
+
+- Fix RC.1 Auto-review startup ordering: recognize the declared official auxiliary-model service before it becomes available, so the legacy wrapper never displaces the official review row during cold composition. Preserve the legacy reviewer on hosts without that service. Existing Auto and read-only synthetic PTC sessions resume on RC.1 and rc.5 in both explicit and adaptive configurations.
+- Fix in-place plugin upgrades with hoisted dependencies: avoid self-alias creation and misleading bridge timeouts; wait for preset remounts before checking activation to avoid unnecessary rollback.
+- Verification: 106 test files, 1358 tests, build and package checks; isolated RC.1 and rc.5 cold-boot permission regressions (zero real model calls). Restart DSH after installing if an existing Auto registration is missing.
+
 ## v0.24.6
 
 - **官方 RC.1 兼容登记与验收。** 发布包 `dsh.compatibility.dshReleases` 新增 `0.4.0-rc.1: compatible`，保持既有兼容范围不变。独立云端在官方 RC.1 与 Alpha.1 上分别运行 200K、16K 四组严格虚拟端点验收，各 9/9 通过；200K 的 7 + 6 次实际摘要请求输出上限均为 16384，16K 的 4 + 4 次均为 2048，自动、手动、切换前压缩及后续短模型请求成功。RC.1 Windows 实际界面通过，官方压缩预留显示 32768，委托的三个设置项在供应商分组内仍隐藏。Alpha.1 仅记录上述定向验收，不新增完整兼容声明。底层候选单元测试 106 文件 / 1354 用例通过，包检查通过，真实模型调用为零。
