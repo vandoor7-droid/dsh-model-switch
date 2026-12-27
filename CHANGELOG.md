@@ -1,5 +1,7 @@
 ## v0.24.6
 
+- **Compaction adapter budget:** account for the stricter pi-ai 3.5-character token estimate and safety margin; when the full replay cannot reserve the configured summary output, summarize bounded chronological batches carrying the previous checkpoint forward. Preserve all text, keep tool exchanges intact, and fail closed if an indivisible turn cannot fit.
+
 - **DSH 0.4.0-rc.1 compatibility:** use the host-specific pressure budget, price the proposed switch header, and route summaries before native input/output fitting; hide delegated provider-group settings as well as global settings.
 
 - **计划卡拒绝不再被吞。** `plan-review-retention` 的决定解析重写为官方 `user-questions` 语义：`selected` 恰好一项且等于 `intent.approve` 标签、且没有 `custom` 才算批准；空选择批、多项选择、`selected: []` 带 `custom` 一律判**拒绝**并取 `custom` 作为反馈。此前空选择批被当成“用户撤销”，官方原提问与卡片原样留下，模型把同一次拒绝读成没发生过。诊断只记 `name`/`code`，不记用户反馈正文（该状态经 `capabilities` 暴露）。迟到的清理拒绝不再吞掉已观察到的决定：投递路径带 3 秒看门狗，超时后转 detached 投递并记事件。`post-execute` 用 `Object.hasOwn` 判断 `value` 键，避免 pending 确认与下游返回值撞车。

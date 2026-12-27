@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-compaction'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { compactionUsesWholeWindow } from './compatibility.js'
+import { summarizeBounded, summaryInputBudget, type BoundedSummaryInput } from './bounded-summary.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { resolveCapabilityRoute, sessionProviderOf, groupRoute, type RouteBearingSettings } from './session-route.js'
 import { applyNarrowing, autoHeadroomPolicy, narrowContextWindow, resolveEnginePolicy, type EnginePressurePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
@@ -607,10 +608,32 @@ export function sessionBoundEngine(
         return nativeSummaryCapacity.run(true, () => super.summarize(input, agent, signal))
       }
       const effective = summaryRouteConfig(baseConfig, route, manual?.maxTokens, retryCap, manual !== undefined)
-      const scope = Object.create(actual) as Record<PropertyKey, unknown>
-      Object.defineProperty(scope, 'config', { value: effective, enumerable: true, configurable: true })
-      Object.defineProperty(scope, 'answeredRoute', { value: Reflect.get(actual as object, 'answeredRoute'), enumerable: false, configurable: true })
-      return nativeSummaryCapacity.run(true, () => officialSummarize.call(scope, input, agent, signal))
+      const invoke = (batch: unknown, configuration: AutoEngineConfig): Promise<any> => {
+        const scope = Object.create(actual) as Record<PropertyKey, unknown>
+        Object.defineProperty(scope, 'config', { value: configuration, enumerable: true, configurable: true })
+        Object.defineProperty(scope, 'answeredRoute', { value: Reflect.get(actual as object, 'answeredRoute'), enumerable: false, configurable: true })
+        return officialSummarize.call(scope, batch, agent, signal)
+      }
+      return nativeSummaryCapacity.run(true, async () => {
+        const llm = (this as unknown as Instance).ctx?.llm
+        if (route === undefined || llm === undefined || !Array.isArray(input?.messages) || typeof input.inputTokens !== 'number') return invoke(input, effective)
+        // The official summary fitter and pi-ai use different token density.
+        // Price the actual summary route and bound the replay *before* sending,
+        // preserving a full output reservation and every selected message.
+        const info = await llm.resolveModelInfo(route.provider, route.model, signal)
+        const window = info.context?.contextWindow
+        const header = sessionHeader(agent)?.config
+        const policy = effective.modelPolicies?.find(entry => entry.provider === header?.provider && entry.model === header?.model) as Record<string, unknown> | undefined
+        const requested = typeof policy?.maxTokens === 'number' ? policy.maxTokens : effective.maxTokens
+        if (typeof window !== 'number' || typeof requested !== 'number' || requested <= 0) return invoke(input, effective)
+        let cap = Math.min(requested, info.defaultMaxTokens ?? requested)
+        // A configured cap cannot fill a tiny target window and still leave
+        // input space. Lower only to a feasible bound, never increase it.
+        if (summaryInputBudget(window, cap) <= 1024) cap = Math.min(cap, Math.max(1, Math.floor((window - 6144) / 2)))
+        if (summaryInputBudget(window, cap) <= 0) throw new Error('model-switch: no feasible summary budget for target ' + route.provider + '/' + route.model)
+        const bounded = cap === requested ? effective : summaryRouteConfig(effective, route, cap, retryCap)
+        return summarizeBounded(input as BoundedSummaryInput, window, cap, batch => invoke(batch, bounded), signal)
+      })
     }
     override async compactNow(agent: BoundAgent, signal: AbortSignal, sourceCommandId?: Parameters<EngineClass['prototype']['compactNow']>[2]): Promise<Awaited<ReturnType<EngineClass['prototype']['compactNow']>>> {
       const session = sessionIdOfAgent(agent)
