@@ -208,6 +208,8 @@ DSH `0.2.2-rc.5` deactivates the old plugin before installing the new version. A
 
 ## Compatibility
 
+**v0.24.6: official DSH `0.4.0-rc.1` is verified and registered in the published package’s `dsh.compatibility.dshReleases`.** The isolated Windows host verified the delegated controls, provider-group UI, and default compaction headroom of 32768. Independent cloud tests against a local fake provider verified automatic, manual and pre-switch summaries at 200K (all seven wire requests succeeded at the 16384 output cap), and 16K short-context switching (all four summary requests used the 2048 cap and the next short-model turn succeeded). No real model quota was consumed. See the [compatibility watch](docs/dsh-compat-watch.md).
+
 DSH Host peers and development dependencies accept `>=0.1.7-alpha.2`, including rc.1 and later releases. The development lockfile resolves to rc.2. Cordis accepts `>=4.0.4 <5.0.0`.
 
 Verified releases: `0.1.7-alpha.2`, `0.1.7-rc.1`, `0.1.7-rc.2`, `0.2.0-rc.2`, `0.2.1-rc.2`, `0.2.1-rc.3`, `0.2.2-rc.1`, `0.2.2-rc.2`, `0.2.2-rc.3`, `0.2.2-rc.5`. The 0.2.0 claim covers the Host's renamed question verbs, its unawaited `session.selectModel` default write, and its returned `ModelDirectory.select` refusal, each verified in the lab and on a live desktop session. The 0.2.1 claim covers the replaced session-title seam and the Auto gate's `workingDirectory` read (0.4.28); the 0.2.2 claim covers the flattened `SubagentActivationSpec` of rc.2, carried by the dual-shape compat of 0.4.64 — rc.4 was never published separately, its changes were verified with rc.5 (see CHANGELOG 0.4.63–0.4.66).

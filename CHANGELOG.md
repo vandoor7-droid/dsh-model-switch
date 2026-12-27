@@ -1,5 +1,7 @@
 ## v0.24.6
 
+- **官方 RC.1 兼容登记与验收。** 发布包 `dsh.compatibility.dshReleases` 新增 `0.4.0-rc.1: compatible`，保持既有兼容范围不变。独立云端在官方 RC.1 与 Alpha.1 上分别运行 200K、16K 四组严格虚拟端点验收，各 9/9 通过；200K 的 7 + 6 次实际摘要请求输出上限均为 16384，16K 的 4 + 4 次均为 2048，自动、手动、切换前压缩及后续短模型请求成功。RC.1 Windows 实际界面通过，官方压缩预留显示 32768，委托的三个设置项在供应商分组内仍隐藏。Alpha.1 仅记录上述定向验收，不新增完整兼容声明。底层候选单元测试 106 文件 / 1354 用例通过，包检查通过，真实模型调用为零。
+
 - **Short-context policy:** price live summary metadata on the initial lookup; derive automatic headroom before rejecting short group routes, respecting exact model policies. RC1 uses its native 90 percent / 32768 defaults in the browser preview and host calculations.
 
 - **Compaction adapter budget:** account for the stricter pi-ai 3.5-character token estimate and safety margin; when the full replay cannot reserve the configured summary output, summarize bounded chronological batches carrying the previous checkpoint forward. Preserve all text, keep tool exchanges intact, and fail closed if an indivisible turn cannot fit.

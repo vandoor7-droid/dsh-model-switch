@@ -61,7 +61,7 @@ describe('shipped compatibility table', () => {
   const releases = manifest.dsh?.compatibility?.dshReleases ?? {}
 
   it('keeps every verified line, including the oldest supported one', () => {
-    for (const release of ['0.1.7-alpha.2', '0.1.7-rc.2', '0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3']) {
+    for (const release of ['0.1.7-alpha.2', '0.1.7-rc.2', '0.2.0-rc.2', '0.2.1-rc.2', '0.2.1-rc.3', '0.4.0-rc.1']) {
       expect(releases[release], release).toBe('compatible')
     }
   })
