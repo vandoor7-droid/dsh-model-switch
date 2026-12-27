@@ -1065,6 +1065,24 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
  * row's fiber, so unloading the profile unregisters the provider.
  * @param ctx - this row's context.
  */
+/**
+ * Whether this row's own fiber is still live.
+ *
+ * `assertActive()` is the published Cordis guard: it throws once the fiber is
+ * disposed, which is the only reliable signal here (the context object itself
+ * stays usable). An `await` in front of a registration has to re-check it.
+ * @param ctx - this row's context.
+ * @returns true while registration still has an owner.
+ */
+function rowStillActive(ctx: Context): boolean {
+  try {
+    (ctx as unknown as { fiber?: { assertActive?: () => void } }).fiber?.assertActive?.()
+    return true
+  } catch {
+    return false
+  }
+}
+
 export async function apply(ctx: Context): Promise<void> {
   // The official auxiliary-model plane owns this task once it declares it.
   // Registering a second provider would double-own `session-title` and break
@@ -1102,10 +1120,22 @@ export async function apply(ctx: Context): Promise<void> {
   } catch (cause) {
     ctx.logger.error(`model-switch: ${TITLE_LLM_PACKAGE} is unavailable; model-backed session naming cannot run at all`)
     ctx.logger.error(cause)
+    titleRoutingStatus.active = false
+    return
+  }
+  // The import awaits: the profile may have been rewritten (dropping this row)
+  // while it ran, and registering onto a disposed context throws through the
+  // composition instead of just leaving naming unconfigured.
+  if (!rowStillActive(ctx)) {
+    titleRoutingStatus.active = false
+    ctx.logger.info('model-switch: this session-title row was unloaded while its naming package loaded; not registering')
     return
   }
   const plan = planFor(ctx, module, entry)
-  if (plan === undefined) return
+  if (plan === undefined) {
+    titleRoutingStatus.active = false
+    return
+  }
   const seam = new NamingSeam(ctx, module, settingsReader, plan)
   // Claim only when no enabled official naming row is live. A composition
   // rewrite (a provider save re-writes the bundle layer, so the inserted row is

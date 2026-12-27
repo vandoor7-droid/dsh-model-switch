@@ -262,6 +262,10 @@ export interface SessionBoundEngineOptions {
     readonly autoHeadroom?: (() => boolean) | undefined;
     /** Diagnostic sink for one auto-headroom decision. */
     readonly onAutoHeadroom?: ((event: AutoHeadroomEvent) => void) | undefined;
+    /** Live per-session summary route, resolved before official capacity fitting on every trigger. */
+    readonly summaryRoute?: ((agent: unknown) => CompactionRoute | undefined) | undefined;
+    /** Whether this engine prices pressure against the entire context window (RC1+). */
+    readonly wholeWindowPressure?: boolean | undefined;
     /** Explicit summary route for one manual `/compact` call. */
     readonly manualRoute?: ((agent: unknown) => CompactionRoute | undefined) | undefined;
     /** Explicit summary output cap for a manual compaction. */
@@ -313,6 +317,44 @@ export declare const OFFICIAL_HEADROOM_TOKENS = 65536;
 export declare const MIN_HEADROOM_TOKENS = 1024;
 /** Smallest summarization budget this plugin will write. */
 export declare const MIN_SUMMARY_TOKENS = 256;
+/**
+ * Floor this plugin puts under an alpha checkpoint's summary budget.
+ *
+ * The alpha engine defaults `minSummaryTokens` to `min(16384, maxTokens)`, which on
+ * a narrowed window asks for a summary nearly as large as the span it replaces
+ * (that is what its own shrink rule refuses next). 2048 is the floor this plugin
+ * pins it to instead.
+ */
+export declare const SUMMARY_FLOOR_TOKENS = 2048;
+/** Which engine line is loaded: the release line (0.3.x) or the alpha line (0.4.x). */
+export type EngineGeneration = 'release' | 'alpha';
+/**
+ * Strip keys the loaded engine would reject, and report what was dropped.
+ *
+ * A stored row is written for whichever release the deployment ran at the time:
+ * forwarding it verbatim to a different line fails the whole mount with
+ * `unknown key "x"`, so compaction silently stops working after an upgrade. The
+ * filter keeps the document loadable on the engine that is actually running.
+ * @param config - the official row's stored config.
+ * @param generation - the detected engine line.
+ * @returns the filtered document and the top-level keys that were dropped.
+ */
+export declare function filterEngineConfig(config: BasicCompactionConfig, generation: EngineGeneration): {
+    config: BasicCompactionConfig;
+    dropped: readonly string[];
+};
+/**
+ * Keep an alpha checkpoint's summary budget loadable, and small enough to be useful.
+ *
+ * The alpha engine refuses `minSummaryTokens > maxTokens` at load time, and defaults
+ * the floor to `min(16384, maxTokens)` when the row sets none. On a narrowed window
+ * that asks for a summary close to the span it replaces, which its own shrink rule
+ * then refuses. Release-line configs carry neither key and pass through untouched.
+ * @param config - the composed document.
+ * @param generation - the detected engine line.
+ * @returns the document, with the invariant satisfied on the alpha line.
+ */
+export declare function clampSummaryBudget(config: BasicCompactionConfig, generation: EngineGeneration): BasicCompactionConfig;
 /**
  * The official row's config with this plugin's threshold overrides applied.
  *

@@ -65,6 +65,13 @@ export declare function newestPlanCall(events: unknown): PlanCall | undefined;
  */
 export declare function newestPlanCallSeq(events: unknown): number | undefined;
 /**
+ * Bound on both per-process plan caches.
+ *
+ * They live as long as the Host process and are keyed per session, so without
+ * a bound every session this Host ever opens would stay resident forever.
+ */
+export declare const PLAN_MEMORY_LIMIT = 256;
+/**
  * Record every plan call this process sees.
  *
  * The tap is the cheap path: a plan reviewed in a live session is answered from

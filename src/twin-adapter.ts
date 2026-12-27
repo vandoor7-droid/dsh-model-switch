@@ -24,6 +24,7 @@
  * @module
  */
 
+import { compactionUsesWholeWindow } from './compatibility.js'
 import type { Context } from '@deepseek-ai/cordis'
 // Type-only: declares `llm/adapters-updated` on the Context events map.
 import type {} from '@deepseek-ai/dsh-llm'
@@ -341,7 +342,7 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
       const compactModel = group.routes.compactModel ?? ''
       const compact = compactOwner === '' || compactModel === '' ? undefined : await capacityOfRoute(llm, compactOwner, compactModel)
       // The engine resolves modelPolicies by the session's route, which is the group route.
-      const basePolicy = resolveEnginePolicy(officialConfig(ctx), twinRouteOf(group.groupId), group.main.model)
+      const basePolicy = resolveEnginePolicy(officialConfig(ctx), twinRouteOf(group.groupId), group.main.model, compactionUsesWholeWindow())
       let policy = basePolicy
       const input = {
         main,
@@ -355,6 +356,7 @@ export function installGroupProviders(ctx: Context, readSettings: () => ModelSwi
           windowTokens: first.capacity.contextWindow,
           reservedCompletionTokens: first.capacity.maxOutput,
           thresholdRatio: basePolicy.thresholdRatio,
+          ...(basePolicy.wholeWindowPressure === true ? { wholeWindowPressure: true } : {}),
         })
         if (auto !== undefined) policy = { ...basePolicy, headroomTokens: auto.headroomTokens }
       }

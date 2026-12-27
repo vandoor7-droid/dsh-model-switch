@@ -312,15 +312,5 @@ export declare function isOfficialTitleRow(entry: Entry | undefined): boolean;
  * composition warning). Names the two durable profile-side fixes.
  */
 export declare const NAMING_CONFLICT_GUIDANCE = "an official naming row is enabled in the composed tree (the session-titles bundle composes after dsh-model-switch, so this plugin id-disable cannot reach it). The takeover displaces it at runtime; to also keep the composition clean, either move the session-titles bundle before dsh-model-switch in the profile bundles list, or add a profile-patch row with id optional-session-title-all-prompts and disabled: true";
-/**
- * Mount the Model Switch session-naming row for this profile.
- *
- * A profile with no official naming row, an unrecognized row package, a missing
- * auxiliary-LLM package, or an invalid stored policy keeps the session-title
- * service's deterministic fallback titles and reports the lost capability
- * explicitly instead of guessing a route. The registration is an effect of this
- * row's fiber, so unloading the profile unregisters the provider.
- * @param ctx - this row's context.
- */
 export declare function apply(ctx: Context): Promise<void>;
 export {};

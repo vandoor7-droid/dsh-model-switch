@@ -57,6 +57,12 @@ export async function saveSessionGroupStateFenced(
 ): Promise<void> {
   for (let attempt = 0; attempt < SESSION_GROUP_STATE_ATTEMPTS; attempt += 1) {
     const snapshot = form.getSnapshot()
+    // No ANSWERED document means no base for a whole-table write: writing here
+    // would drop every other session's stored group.
+    if (snapshot.value === undefined || snapshot.revision === undefined) {
+      if (await recoverSessionGroupState(form)) continue
+      throw new Error('settings-rejected')
+    }
     const current = snapshot.value?.sessionGroupState
     const next = write?.drop === true ? dropSessionGroupState(current, session) : withSessionGroupState(current, session, groupId, home)
     if (next.length === 0) {
@@ -67,4 +73,19 @@ export async function saveSessionGroupStateFenced(
     if (await mutateFenced(form, [{ op: 'set', path: ['sessionGroupState'], value: next as unknown as SettingsPathOpValue }], snapshot.revision)) return
   }
   throw new Error('settings-rejected')
+}
+
+/**
+ * Ask the form to re-read the document, then let the caller retry.
+ * @param form - the settings form the session states live in.
+ * @returns whether a later attempt can read a stored table.
+ */
+async function recoverSessionGroupState(form: SessionGroupStateForm): Promise<boolean> {
+  try {
+    await mutateFenced(form, [], undefined)
+  } catch {
+    return false
+  }
+  const snapshot = form.getSnapshot()
+  return snapshot.value !== undefined && snapshot.revision !== undefined
 }

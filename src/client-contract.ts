@@ -355,7 +355,7 @@ export function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefin
       label: row['label'],
       active: row['active'],
       ...(typeof windowTokens === 'number' && Number.isFinite(windowTokens) ? { windowTokens } : {}),
-      ...(blocked === 'already-active' || blocked === 'over-threshold' || blocked === 'unavailable' ? { blocked } : {}),
+      ...(blocked === 'already-active' || blocked === 'over-threshold' || blocked === 'unavailable' || blocked === 'no-window' ? { blocked } : {}),
       ...(typeof detail === 'string' && detail !== '' ? { detail } : {}),
       ...(typeof mainProvider === 'string' && mainProvider !== '' ? { mainProvider } : {}),
       ...(typeof mainModel === 'string' && mainModel !== '' ? { mainModel } : {}),

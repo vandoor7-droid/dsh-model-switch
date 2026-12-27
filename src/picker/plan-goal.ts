@@ -47,8 +47,8 @@ export interface GoalRemote {
 
 /** Outcome of setting a plan as the session's goal. */
 export type GoalHandoff =
-  | { readonly kind: 'created' }
-  | { readonly kind: 'replaced' }
+  | { readonly kind: 'created'; readonly ref?: GoalRef }
+  | { readonly kind: 'replaced'; readonly ref?: GoalRef }
   /** The deployment mounts no goal service; the caller must not proceed. */
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'failed'; readonly code?: string; readonly message: string }
@@ -324,23 +324,58 @@ export async function setPlanAsGoal(
   const objective = goalObjectiveFor(sessionId, ref, plan, pointer)
 
   const created = await guarded(() => remote.create(sessionId, { objective }), 'the goal could not be created')
-  if (created.ok) return { kind: 'created' }
+  if (created.ok) return { kind: 'created', ...(created.value?.ref === undefined ? {} : { ref: created.value.ref }) }
   if (!isAlreadyExistsError(created.error)) return { kind: 'failed', ...failure(created, 'the goal could not be created') }
 
   // A goal already tracks this session: replace it with a fresh one. This runs
   // for every phase a create refuses (active, paused, blocked), which is the
   // behaviour the card's "set this plan as the goal" button promises.
   const current = await guarded(() => remote.get(sessionId), 'the current goal could not be read for replacement')
-  if (!current.ok || current.value === undefined || current.value === null) {
+  if (!current.ok) {
     return { kind: 'failed', ...failure(current, 'the current goal could not be read for replacement') }
   }
+  const live = current.value
+  if (live === undefined || live === null) {
+    // The goal vanished between the refusal and this read (another window
+    // cleared it). Creating again is the only correct step: reporting "the
+    // current goal could not be read" would refuse work nobody refused.
+    const again = await guarded(() => remote.create(sessionId, { objective }), 'the goal could not be created')
+    if (again.ok) return { kind: 'created', ...(again.value?.ref === undefined ? {} : { ref: again.value.ref }) }
+    return { kind: 'failed', ...failure(again, 'the goal could not be created') }
+  }
   const cleared = await guarded(
-    () => remote.clear(sessionId, { id: current.value!.id, revision: current.value!.revision }),
+    () => remote.clear(sessionId, { id: live.id, revision: live.revision }),
     'the current goal could not be cleared',
   )
   if (!cleared.ok) return { kind: 'failed', ...failure(cleared, 'the current goal could not be cleared') }
 
   const retry = await guarded(() => remote.create(sessionId, { objective }), 'the goal could not be created')
-  if (retry.ok) return { kind: 'replaced' }
+  if (retry.ok) return { kind: 'replaced', ...(retry.value?.ref === undefined ? {} : { ref: retry.value.ref }) }
   return { kind: 'failed', ...failure(retry, 'the goal could not be created') }
+}
+
+/**
+ * Drop a goal this card armed, when the answer it was armed for never landed.
+ *
+ * The order (arm, then answer) is what keeps a refused approval from leaving
+ * unapproved work tracked. The reverse case exists too: the goal was armed and
+ * the answer was refused terminally (another client already settled the review),
+ * and the armed goal would keep driving a plan nobody approved. Best effort —
+ * the refusal itself is what the human needs to see.
+ * @param remote - the released goal remote, absent when no goal package is mounted.
+ * @param sessionId - the session that owns the goal.
+ * @param ref - the goal identity returned by {@link setPlanAsGoal}.
+ * @returns whether the goal was dropped.
+ */
+export async function clearArmedGoal(
+  remote: GoalRemote | undefined,
+  sessionId: string,
+  ref: GoalRef | undefined,
+): Promise<boolean> {
+  if (remote === undefined || ref === undefined) return false
+  const cleared = await guarded(
+    () => remote.clear(sessionId, { id: ref.id, revision: ref.revision }),
+    'the goal could not be cleared',
+  )
+  return cleared.ok
 }

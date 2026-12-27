@@ -1,0 +1,30 @@
+{
+  "checkedAt": "2026-12-24T18:12:03.519Z",
+  "plane": "alpha 0.4.0-alpha.1",
+  "virtual": true,
+  "checks": {
+    "launched": true,
+    "entry": "模型切换",
+    "hasDelegatedNote": true,
+    "hasTitleCard": true,
+    "hasTimelineCard": true,
+    "hasAutoReviewCard": true,
+    "noteExcludedFromCardScan": true,
+    "headings": [
+      "模型切换",
+      "对话路由",
+      "能力路由",
+      "审查豁免",
+      "全局配置组",
+      "供应商配置组",
+      "预览版说明"
+    ],
+    "hasTitleHeading": false,
+    "hasTimelineHeading": false,
+    "hasAutoReviewHeading": false,
+    "hasGroupCard": true,
+    "noteLine": "已同步\n\n本机已启用官方辅助模型平面：命名、自动审查与时间线报告由官方接管，因此这三张卡片与组内的对应行已隐藏。\n\n对话路由\n子代理默认路由\n未指定时使用官方继承\n组覆盖：probe → probe ",
+    "screenshot": "D:\\dsh-artifacts\\ms-alpha4-lab\\evidence\\gate-alpha-0246.png",
+    "pass": false
+  }
+}

@@ -1,3 +1,29 @@
+## v0.24.6
+
+- **DSH 0.4.0-rc.1 compatibility:** use the host-specific pressure budget, price the proposed switch header, and route summaries before native input/output fitting; hide delegated provider-group settings as well as global settings.
+
+- **计划卡拒绝不再被吞。** `plan-review-retention` 的决定解析重写为官方 `user-questions` 语义：`selected` 恰好一项且等于 `intent.approve` 标签、且没有 `custom` 才算批准；空选择批、多项选择、`selected: []` 带 `custom` 一律判**拒绝**并取 `custom` 作为反馈。此前空选择批被当成“用户撤销”，官方原提问与卡片原样留下，模型把同一次拒绝读成没发生过。诊断只记 `name`/`code`，不记用户反馈正文（该状态经 `capabilities` 暴露）。迟到的清理拒绝不再吞掉已观察到的决定：投递路径带 3 秒看门狗，超时后转 detached 投递并记事件。`post-execute` 用 `Object.hasOwn` 判断 `value` 键，避免 pending 确认与下游返回值撞车。
+- **同簇加固。** 计划卡 `Discuss` 在拿不到拒绝标签时传 `undefined`，绝不回退到批准标签；`onRunAsGoal` 捕获拒绝后清理刚武装的 goal（`clearArmedGoal`）。`GoalHandoff` 带回 `ref`，读回 null 时重试一次 create 而不再误报“读不到”。选择反馈的失败回调消除未捕获拒绝。`uniquePlanName` 在 `-2..-9` 全被占用后返回带时间戳的唯一名（此前会覆盖写）。计划内存与预览 opened 集合改为有界 LRU（256）。
+- **设置页写入不再以“未应答文档”为底。** 供应商组与会话组状态是整表写：表单还没应答（广播读在飞、首次读没落地）时，旧代码把 `value: undefined` 当成空表，写出去就抹掉其他供应商/其他会话的组。现在先要求 `value` 与 `revision` 都在，缺失则先触发一次恢复读再重试，仍无底才报 `settings-rejected`。
+- **切组失败回滚。** `switchTo` 先落库再让 Host 应用；Host 拒绝（`blocked`/`unavailable`/`unknown-group`）时旧实现把库里的条目留在被拒的组上，下一次 reconcile 就把它套回会话——正是 `over-threshold` 闸门要拦的动作。现在拒绝即回滚到调用前的条目（原来没有条目就删掉），并保留最初的原因上报。`switching` 改为按会话记代际，短窗口的定时器不再清掉更长的一次。
+- **设置卡细节。** `Field` 在存储值不在固定候选表里时把它作为独立选项显示（此前 `<select>` 渲染占位符而草稿保留真值，保存写出一个从未显示的值）。组编辑器的草稿采纳改看“已存组自身的序列化签名”，无关广播不再抹掉正在输入的内容。已存组在别处被删除时编辑器关闭并上报，不再允许下一次保存把该组追加回来。`catalogReady` 改为“存在有模型的组”，避免从加载失败的供应商取空模型做种子后开关立刻弹回。
+- **官方宿主拒绝的 `no-window` 不再丢失。** `group-rpc` 产出的 `blocked: 'no-window'` 被客户端契约白名单挡掉，媒体分组那条只剩静默不可点；白名单与中英文案（`menu.noWindow`）补齐。
+- **压缩配置按引擎代数转发。** alpha 线删掉了 `compactionRetries` 并新增 `retainTail`/`quote*`/`minSummaryTokens` 一族；release 线没有后者。原先把官方的 `config` 原样转发，跨线挂载就整体报 `unknown key "x"`、压缩静默失效。现在按检测到的代数过滤（检测点是 alpha 线私有的 `compactRange` 步骤），只丢该线不认识的行内键并在首次丢弃时告警一次。
+- **alpha 线的自动压缩重试补上。** 压力、切组与溢出在 alpha 线直接调私有 `compactRange`，只包 `compactRegion` 会漏掉全部自动触发；两个入口现在都包，且每次调用最多花一次重试预算。摘要预算收敛到 `minSummaryTokens <= maxTokens`（下限 2048，取代引擎 `min(16384, maxTokens)` 的默认），避免在窄窗口上要求一份和原跨度几乎等大的摘要。
+- **窗口收窄不再拒绝合法窗口。** alpha 线 `retainTail` 默认 false：不留逐字尾就没有 retention 可计价，`retainTokens < thresholdTokens` 不是该线的不变量；此前按 release 规则拒绝，等于在 alpha 上把自动压缩关掉。策略合并同时改为“只认实际数值”，畸形覆盖值（如字符串 `'0.3'`）不再顶掉合法的行级值。
+- **记忆蒸馏静态 pin 加固。** `provider`/`model` 先按安全字符集校验（含引号/冒号/# 的值会让 loader 解析失败甚至改掉整行），不合格返回 `invalid` 而不是照写；`llm:` 块改为按缩进逐行定位，容忍文件无结尾换行；文档用临时文件 + rename 原子替换；只删除与本适配器写入值完全一致的块——手写在同行的 `llm:` pin 不再被让位流程顺手删掉。两个 loopback RPC 加 4 秒超时，避免一次挂起的请求卡住整个重试泵。
+- **三个适配器的 reconcile 不再产生未捕获拒绝。** 记忆蒸馏、vision 路由与 Timeline 报告预算的 `run` 都从泵和 loader 监听里以 `void` 调用，配置读取抛错时旧实现留下一枚宿主级未捕获拒绝；现在统一记录 `reconcile-failed` 并告警。
+- **审查安全网收窄。** “审查器自身接缝坏了”的 fail-open 签名去掉泛化的 `TRANSPORT`：它同时会吞掉这条 waterfall 上任何监听器的报错，包括以抛出形式到达的拒绝。审查器到不了自己的路由属于传输失败，按文档必须 fail-closed。审查 gate 处于 `waiting` 时不再算作 held——它还没 apply，路由没绑定，`flushAutoSnapshot` 却已经启动过。
+- **会话组状态写前重读。** 释放/丢弃两条写路径都以调用方的快照算出整表；其他会话在这之间切组会被旧表覆盖。改为写前从 `modelSwitch` 服务重读最新设置。
+- **命名行卸载后不再登记。** `session-title` 在 `await import` 之后重新确认自己的 fiber 仍存活；两个早退分支把 `titleRoutingStatus.active` 复位。
+- **让位卡片真的隐藏了（关闭 v0.24.3 / v0.24.4 的已知缺口）。** 客户端原先只能注入静态能力值，插件 RPC 在该面拿不到连接，投影也不含让位字段。新增 `auxiliary-delegation.ts`：向同源 `/api/plugin-rpc/model-switch` 的 `capabilities` 端点读 `auxiliaryDelegation`（旧 `tools.status.auxiliaryModel` 形状保留兼容），挂载即查、Host 仍在组合时重试、组件卸载即中止。alpha 平面的闸门证明这条通道**只能**读 `capabilities`：0.4.0-alpha.1 的 `tools` 只回工具清单，不带让位状态，照原样读会让三张卡继续渲染。官方平面上三张卡（自动审查、会话命名、时间线报告）不再渲染，改为一行说明；组编辑器里对应的三行同样消失；迁移未完成时给一条黄色提示。设置投影只在新值发生变化时才覆盖实时读回——旧的单向置真会让一条过期的 `false` 把卡片重新露出来。
+- **两个小的静默失效。** 兼容性探测按 `package.json` 的 `name` 校验，逐级上溯时不再把工作区或上层无关包当成目标包版本；自更新桥的别名注册表上限（16）与参数上限（32）对齐。
+- **门禁。** `pnpm run check` 全绿（tsc + tsdown 构建 + **105 测试文件 / 1339 测试** + pack 闸门）。
+- **无头 lab 验收（virtual / 零真实额度消耗）。** 同一份 736028B 构建（sha256 `8b3e9660…`）分别装进两个隔离 lab，用无头 Edge/CDP 各跑一次，判据统一为「叶子元素 textContent 精确匹配卡片标题」：
+  - alpha 平面（`@deepseek-ai/dsh@0.4.0-alpha.1`）：让位说明条在、三张卡（自动审查 / 会话命名 / 时间线报告）不在 —— `docs/evidence/v0.24.6-alpha-delegation-gate.json`、`docs/screenshots/v0.24.6-alpha-delegated-hide.png`。
+  - rc.5 平面（`@deepseek-ai/dsh@0.3.0-rc.5`）：没有说明条，三张卡照常出现 —— `docs/evidence/v0.24.6-rc5-cards-visible.json`、`docs/screenshots/v0.24.6-rc5-cards-visible.png`。
+  - 判据说明：heading 判据在 rc.5 漏判（卡片标题不是 heading 元素），全文子串判据在 alpha 假阳性（说明条文本含三个任务名），两种都不用了。宿主启动必须用 `node bin.js lab --port … --no-open`：`dsh web` 等价于 `--profile web`，用错 profile 读不到本插件（本轮前半段的 404 全是这个原因）。
+- **仍未验（故未打 tag、未发 npm）。** alpha 平面：计划卡拒绝端到端、短窗口压缩无 `unknown key`；rc.5 平面：三卡照常渲染 + 批准路径回归。状态见 `docs/evidence/v0.24.6-lab-gate-status.json`。
 ## v0.24.5
 
 - **审查行的让位不再只看 apply 时刻。** 官方审查行（`@deepseek-ai/dsh-experimental-auto-review`）出现时，本插件先前的判定可能早于 `auxiliaryModel` 服务注册，于是占住 Auto 槽位不放，宿主上就会出现我方与官方两个审查方并存。现在在 claim 之后挂 `ctx.inject(['auxiliaryModel'])`：服务出现且判定为官方平面时，卸载 gate fiber、释放 Auto 注册（`releaseForTakeover` 只释放注册、保留 admit 回调，不动用户的 preset 选择），`held` 置 false。

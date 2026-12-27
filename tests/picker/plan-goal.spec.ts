@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  clearArmedGoal,
   setPlanAsGoal,
   goalObjectiveFor,
   planDocumentAddress,
@@ -73,7 +74,7 @@ describe('setPlanAsGoal', () => {
   it('creates the goal with a bounded objective that points at the logged call', async () => {
     const { remote, create, get, clear } = bench()
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'created' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'created', ref: REF })
 
     expect(create).toHaveBeenCalledExactlyOnceWith(SESSION, { objective: OBJECTIVE })
     const objective = (create.mock.calls[0]![1] as { objective: string }).objective
@@ -93,7 +94,7 @@ describe('setPlanAsGoal', () => {
   it('omits the resource address even when the review carries a logged call id', async () => {
     const { remote, create } = bench()
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, { callId: 'call/ 1', requestKey: 'plan-1' }, POINTER)).resolves.toEqual({ kind: 'created' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, { callId: 'call/ 1', requestKey: 'plan-1' }, POINTER)).resolves.toEqual({ kind: 'created', ref: REF })
 
     expect(create).toHaveBeenCalledExactlyOnceWith(SESSION, { objective: objectiveFor(POINTER.seq!) })
     const objective = (create.mock.calls[0]![1] as { objective: string }).objective
@@ -105,7 +106,7 @@ describe('setPlanAsGoal', () => {
       create: [refuse('GOAL_ALREADY_EXISTS'), ok({ ref: { id: 'goal-2', revision: 1 } })],
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced', ref: { id: 'goal-2', revision: 1 } })
 
     expect(get).toHaveBeenCalledExactlyOnceWith(SESSION)
     expect(clear).toHaveBeenCalledExactlyOnceWith(SESSION, { id: 'goal-1', revision: 3 })
@@ -122,7 +123,7 @@ describe('setPlanAsGoal', () => {
       get: ok({ id: 'goal-9', revision: 42, phase: 'paused', activation: 'disarmed' }),
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced', ref: REF })
 
     expect(clear).toHaveBeenCalledWith(SESSION, { id: 'goal-9', revision: 42 })
   })
@@ -201,7 +202,7 @@ describe('setPlanAsGoal', () => {
       get: ok({ id: 'goal-1', revision: 7, phase: 'paused', activation: 'disarmed' }),
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toMatchObject({ kind: 'replaced' })
 
     expect(clear).toHaveBeenCalledExactlyOnceWith(SESSION, { id: 'goal-1', revision: 7 })
     expect(create).toHaveBeenCalledTimes(2)
@@ -213,7 +214,7 @@ describe('setPlanAsGoal', () => {
       get: ok({ id: 'goal-1', revision: 4, phase: 'blocked', activation: 'disarmed' }),
     })
 
-    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'replaced' })
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toMatchObject({ kind: 'replaced' })
 
     expect(clear).toHaveBeenCalledWith(SESSION, { id: 'goal-1', revision: 4 })
   })
@@ -421,5 +422,42 @@ describe('planTitleOf', () => {
 
   it('clips a very long first line', () => {
     expect(planTitleOf('y'.repeat(PLAN_TITLE_LIMIT + 40))).toHaveLength(PLAN_TITLE_LIMIT)
+  })
+})
+
+describe('setPlanAsGoal when the current goal vanishes before the read', () => {
+  it('creates again instead of reporting a read it never needed', async () => {
+    const { remote, create, clear } = bench({
+      create: [refuse('GOAL_ALREADY_EXISTS'), ok({ ref: REF })],
+      get: ok(null),
+    })
+
+    await expect(setPlanAsGoal(remote, SESSION, PLAN, DOC_REF, POINTER)).resolves.toEqual({ kind: 'created', ref: REF })
+
+    expect(clear).not.toHaveBeenCalled()
+    expect(create).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('clearArmedGoal', () => {
+  it('drops the goal this card armed', async () => {
+    const { remote, clear } = bench()
+
+    await expect(clearArmedGoal(remote, SESSION, REF)).resolves.toBe(true)
+
+    expect(clear).toHaveBeenCalledExactlyOnceWith(SESSION, { id: REF.id, revision: REF.revision })
+  })
+  it('does nothing when there is no goal remote or no ref to drop', async () => {
+    const { remote, clear } = bench()
+
+    await expect(clearArmedGoal(undefined, SESSION, REF)).resolves.toBe(false)
+    await expect(clearArmedGoal(remote, SESSION, undefined)).resolves.toBe(false)
+
+    expect(clear).not.toHaveBeenCalled()
+  })
+  it('reports a refused clear without throwing', async () => {
+    const { remote } = bench({ clear: refuse('GOAL_STALE_REVISION', 'someone else edited') })
+
+    await expect(clearArmedGoal(remote, SESSION, REF)).resolves.toBe(false)
   })
 })

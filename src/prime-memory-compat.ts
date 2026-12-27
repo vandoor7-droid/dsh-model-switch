@@ -43,7 +43,7 @@ const MEMORY_ENTRY_ID = 'dsh-memory'
  * `no-route` means the route itself is unset; `live-unavailable` means the
  * memory plugin's live seam was unreachable (slow boot, retries exhausted).
  */
-export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'live-unauthorized' | 'live-absent' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected'
+export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'live-unauthorized' | 'live-absent' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected' | 'reconcile-failed'
 
 /** Live adapter state, surfaced next to the settings card. */
 export interface PrimeMemoryCompatStatus {
@@ -94,8 +94,136 @@ interface SettingsForms {
  * @param documentPath - the profile patch document that holds the memory row.
  * @returns what happened, so the caller can log it without guessing.
  */
-export async function clearStaticPin(documentPath: string): Promise<'cleared' | 'absent' | 'missing'> {
-  const { readFile, writeFile } = await import('node:fs/promises')
+/** One `llm.provider`/`llm.model` pair a static pin carries. */
+export interface StaticPin {
+  readonly provider: string
+  readonly model: string
+}
+
+/**
+ * Characters a pin value may contain.
+ *
+ * The pin is written as a plain YAML scalar, so a colon (a mapping), a `#` (a
+ * comment) or a quote (an unbalanced document) would rewrite the row instead of
+ * naming a route — and a row the loader cannot parse fails the whole profile's
+ * composition. Values outside this set are refused rather than quoted: an id that
+ * needs quoting is not one this adapter should be pinning.
+ */
+const PIN_VALUE_PATTERN = /^[A-Za-z0-9._/-]+$/
+
+/**
+ * One value safe to write into the pin.
+ * @param value - the untrusted id.
+ * @returns the trimmed id, or undefined when it cannot be written safely.
+ */
+function pinValue(value: string): string | undefined {
+  const trimmed = value.trim()
+  return trimmed !== '' && PIN_VALUE_PATTERN.test(trimmed) ? trimmed : undefined
+}
+
+/** The document's own line ending, so a pin never mixes styles into the file. */
+function documentEol(text: string): string {
+  return text.includes('\r\n') ? '\r\n' : '\n'
+}
+
+/** One row split into lines that keep their own terminators. */
+interface RowLine { text: string; sep: string }
+
+/**
+ * Split one loader row into lines, terminators included.
+ * @param row - one `- id:` separated row.
+ * @returns the lines, each with the terminator that followed it.
+ */
+function splitRow(row: string): RowLine[] {
+  const parts = row.split(/(\r?\n)/)
+  const lines: RowLine[] = []
+  for (let index = 0; index < parts.length; index += 2) lines.push({ text: parts[index] ?? '', sep: parts[index + 1] ?? '' })
+  return lines
+}
+
+/**
+ * Re-join a row exactly as {@link splitRow} split it.
+ * @param lines - the lines to join.
+ * @returns the row text.
+ */
+function joinRow(lines: readonly RowLine[]): string {
+  return lines.map(line => line.text + line.sep).join('')
+}
+
+/**
+ * Locate one row's `llm:` pin block.
+ *
+ * A regular expression over the row cannot see the end of a file with no trailing
+ * newline, and a greedy tail would swallow the next four-space key. Indentation
+ * defines the block instead: `llm:` at four spaces, its values at six, and every
+ * other line ends it.
+ * @param lines - the row's lines.
+ * @returns the block bounds and the pin it names, or undefined without a block.
+ */
+function pinBlockBounds(lines: readonly RowLine[]): { start: number; end: number; pin?: StaticPin } | undefined {
+  const start = lines.findIndex(line => /^ {4}llm:\s*$/.test(line.text))
+  if (start < 0) return undefined
+  let end = start + 1
+  while (end < lines.length && /^ {6}\S/.test(lines[end]!.text)) end += 1
+  const field = (name: 'provider' | 'model'): string => {
+    const prefix = new RegExp('^ {6}' + name + ': ')
+    const line = lines.slice(start + 1, end).find(candidate => prefix.test(candidate.text))
+    return line === undefined ? '' : line.text.replace(prefix, '').trim()
+  }
+  const provider = field('provider')
+  const model = field('model')
+  const pin: StaticPin | undefined = provider === '' || model === '' ? undefined : { provider, model }
+  return pin === undefined ? { start, end } : { start, end, pin }
+}
+
+/**
+ * Write the whole document atomically.
+ *
+ * The profile patch is a live composition input: a truncated write (a crash, a
+ * concurrent editor) leaves the loader unable to parse the profile at all. The
+ * rename is what makes the swap atomic.
+ * @param documentPath - the profile patch document.
+ * @param text - the complete new content.
+ * @returns whether the swap landed.
+ */
+async function replaceDocument(documentPath: string, text: string): Promise<boolean> {
+  const { rename, rm, writeFile } = await import('node:fs/promises')
+  const temporary = `${documentPath}.tmp-${process.pid}-${String(Date.now())}`
+  try {
+    await writeFile(temporary, text, 'utf8')
+    await rename(temporary, documentPath)
+    return true
+  } catch {
+    try { await rm(temporary, { force: true }) } catch { /* best effort */ }
+    return false
+  }
+}
+
+/**
+ * Drop one row's `llm:` block.
+ * @param row - the row to edit.
+ * @returns the row without the block, and the pin it carried.
+ */
+function takePinBlock(row: string): { row: string; pin?: StaticPin } {
+  const lines = splitRow(row)
+  const bounds = pinBlockBounds(lines)
+  if (bounds === undefined) return { row }
+  const kept = lines.filter((_, index) => index < bounds.start || index >= bounds.end)
+  return bounds.pin === undefined ? { row: joinRow(kept) } : { row: joinRow(kept), pin: bounds.pin }
+}
+
+/**
+ * Remove the static pin from the memory row.
+ *
+ * The adapter used to delete any `llm:` block on that row, so a pin the human wrote
+ * by hand disappeared on the next confirmed live write. `expected` is what makes
+ * this safe: only a block naming exactly that route is removed.
+ * @param documentPath - the profile patch document that holds the memory row.
+ * @param expected - the route this adapter wrote; omit to remove whatever is there.
+ * @returns what happened, so the caller can log it without guessing.
+ */
+export async function clearStaticPin(documentPath: string, expected?: StaticPin): Promise<'cleared' | 'absent' | 'missing' | 'foreign'> {
+  const { readFile } = await import('node:fs/promises')
   let text: string
   try {
     text = await readFile(documentPath, 'utf8')
@@ -106,23 +234,36 @@ export async function clearStaticPin(documentPath: string): Promise<'cleared' | 
   const index = rows.findIndex(row => /^- id: dsh-memory\r?\n/.test(row))
   if (index < 0) return 'missing'
   const row = rows[index] as string
-  const trimmed = row.replace(/^ {4}llm:\r?\n(?: {6}.*\r?\n)*/m, '')
-  if (trimmed === row) return 'absent'
-  rows[index] = trimmed
-  try {
-    await writeFile(documentPath, rows.join(''), 'utf8')
-  } catch {
-    return 'missing'
-  }
+  const taken = takePinBlock(row)
+  if (taken.row === row) return 'absent'
+  // A block that names no route is still a block this adapter never wrote.
+  if (taken.pin === undefined) return 'foreign'
+  if (expected !== undefined && (taken.pin.provider !== expected.provider || taken.pin.model !== expected.model)) return 'foreign'
+  rows[index] = taken.row
+  if (!await replaceDocument(documentPath, rows.join(''))) return 'missing'
   return 'cleared'
 }
 
+/**
+ * Write the static pin into the memory row.
+ *
+ * This is the fallback for a host whose live RPC never confirms: the pin is read
+ * only at plugin start, so it must be written in a form the loader can parse, and
+ * it must never be a value this adapter would not itself accept back.
+ * @param documentPath - the profile patch document that holds the memory row.
+ * @param provider - the provider id to pin.
+ * @param model - the model id to pin.
+ * @returns what happened, so the caller can log it without guessing.
+ */
 export async function writeStaticPin(
   documentPath: string,
   provider: string,
   model: string,
-): Promise<'written' | 'unchanged' | 'missing'> {
-  const { readFile, writeFile } = await import('node:fs/promises')
+): Promise<'written' | 'unchanged' | 'missing' | 'invalid'> {
+  const pinProvider = pinValue(provider)
+  const pinModel = pinValue(model)
+  if (pinProvider === undefined || pinModel === undefined) return 'invalid'
+  const { readFile } = await import('node:fs/promises')
   let text: string
   try {
     text = await readFile(documentPath, 'utf8')
@@ -133,22 +274,40 @@ export async function writeStaticPin(
   const index = rows.findIndex(row => /^- id: dsh-memory\r?\n/.test(row))
   if (index < 0) return 'missing'
   const row = rows[index] as string
-  const desired = `    llm:\n      provider: ${provider}\n      model: ${model}\n`
+  const eol = documentEol(text)
+  const block = [`    llm:`, `      provider: ${pinProvider}`, `      model: ${pinModel}`]
+  const lines = splitRow(row)
+  const bounds = pinBlockBounds(lines)
   let next: string
-  if (/^ {4}llm:\r?\n(?: {6}.*\r?\n)*/m.test(row)) {
-    next = row.replace(/^ {4}llm:\r?\n(?: {6}.*\r?\n)*/m, desired)
-  } else if (/^ {2}config:\r?\n/m.test(row)) {
-    next = row.replace(/^ {2}config:\r?\n/m, `  config:\n${desired}`)
+  if (bounds !== undefined) {
+    const last = lines[bounds.end - 1]
+    const terminator = last === undefined ? eol : last.sep === '' ? eol : last.sep
+    const inserted = block.map((line, position) => ({ text: line, sep: position === block.length - 1 ? terminator : eol }))
+    const composed = [...lines.slice(0, bounds.start), ...inserted, ...lines.slice(bounds.end)]
+    next = joinRow(composed)
+  } else if (/^ {2}config:\s*$/m.test(row)) {
+    const at = lines.findIndex(line => /^ {2}config:\s*$/.test(line.text))
+    const header = lines[at] as RowLine
+    const sep = header.sep === '' ? eol : header.sep
+    const inserted = [{ text: header.text, sep }, ...block.map((line, position) => ({ text: line, sep: position === block.length - 1 ? (lines[at + 1] === undefined ? '' : eol) : eol }))]
+    const composed = [...lines.slice(0, at), ...inserted, ...lines.slice(at + 1)]
+    next = joinRow(composed)
   } else {
-    next = row.replace(/^- id: dsh-memory\r?\n/m, `- id: dsh-memory\n  config:\n${desired}`)
+    const at = lines.findIndex(line => /^- id: dsh-memory\s*$/.test(line.text))
+    if (at < 0) return 'missing'
+    const header = lines[at] as RowLine
+    const sep = header.sep === '' ? eol : header.sep
+    const inserted = [
+      { text: header.text, sep },
+      { text: '  config:', sep: eol },
+      ...block.map((line, position) => ({ text: line, sep: position === block.length - 1 ? (lines[at + 1] === undefined ? '' : eol) : eol })),
+    ]
+    const composed = [...lines.slice(0, at), ...inserted, ...lines.slice(at + 1)]
+    next = joinRow(composed)
   }
   if (next === row) return 'unchanged'
   rows[index] = next
-  try {
-    await writeFile(documentPath, rows.join(''), 'utf8')
-  } catch {
-    return 'missing'
-  }
+  if (!await replaceDocument(documentPath, rows.join(''))) return 'missing'
   return 'written'
 }
 
@@ -327,6 +486,15 @@ export function memoryLiveMatchesRoute(value: unknown, provider: string, model: 
  * authentication refusal from an absent endpoint; the caller then falls back to
  * the host settings form instead of treating both as "plugin not installed".
  */
+/**
+ * Deadline for one loopback RPC.
+ *
+ * The whole retry budget is built on "a failed call returns": a loopback
+ * handler that accepts the socket and never answers would otherwise hang the
+ * pump forever, and with it every later replay and the static-pin fallback.
+ */
+export const MEMORY_RPC_TIMEOUT_MS = 4_000
+
 export async function pushMemoryRoute(
   ctx: Context,
   route: { provider: string; model: string; reasoningEffort?: string },
@@ -339,6 +507,7 @@ export async function pushMemoryRoute(
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(memoryRouteLivePatch(route)),
+      signal: AbortSignal.timeout(MEMORY_RPC_TIMEOUT_MS),
     })
     if (response.status === 401 || response.status === 403) return 'unauthorized'
     if (response.status === 404 || response.status === 405) return 'absent'
@@ -377,6 +546,7 @@ export async function readMemoryLive(ctx: Context): Promise<MemoryLiveProbe> {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ method: 'settings-get' }),
+      signal: AbortSignal.timeout(MEMORY_RPC_TIMEOUT_MS),
     })
     if (response.status === 401 || response.status === 403) return { ok: false, failure: 'unauthorized' }
     if (response.status === 404 || response.status === 405) return { ok: false, failure: 'absent' }
@@ -520,14 +690,22 @@ export function installPrimeMemoryCompat(
    * A static `llm.provider/model` pin sets `pinned`, which makes the plugin's
    * `effectiveCfg` ignore the chain *and* the live pair, so the live route decides
    * nothing on that host until the pin is gone.
+   *
+   * Only the pin naming this adapter's own route is removed: a `llm:` block the
+   * human wrote on the same row must survive a release that never owned it.
    * @param forms - the settings seam, when this host exposes it.
+   * @param provider - the confirmed provider.
+   * @param model - the confirmed model.
    */
-  const clearStalePin = async (forms: SettingsForms | undefined): Promise<void> => {
+  const clearStalePin = async (forms: SettingsForms | undefined, provider: string, model: string): Promise<void> => {
     const pinnedDocument = forms?.documentPath
     if (typeof pinnedDocument !== 'string' || pinnedDocument === '') return
     try {
-      if ((await clearStaticPin(pinnedDocument)) === 'cleared')
+      const outcome = await clearStaticPin(pinnedDocument, { provider, model })
+      if (outcome === 'cleared')
         ctx.logger.info('model-switch: removed the stale dsh-prime-memory static pin; the live route decides now')
+      else if (outcome === 'foreign')
+        ctx.logger.info('model-switch: the dsh-prime-memory row carries an `llm:` pin this adapter did not write; leaving it in place')
     } catch (cause: unknown) {
       ctx.logger.warn(`model-switch: could not clear the dsh-prime-memory static pin (${String(cause)})`)
     }
@@ -536,15 +714,17 @@ export function installPrimeMemoryCompat(
   /**
    * Accept one confirmed route write and drop any leftover static pin.
    * @param forms - the settings service, when present (it knows the profile document path).
-   * @param wanted - the confirmed `provider/model`.
+   * @param provider - the confirmed provider.
+   * @param model - the confirmed model.
    */
-  const markInstalled = async (forms: SettingsForms | undefined, wanted: string): Promise<void> => {
+  const markInstalled = async (forms: SettingsForms | undefined, provider: string, model: string): Promise<void> => {
+    const wanted = `${provider}/${model}`
     adoptedRoute = wanted
     attempt = 0
     primeMemoryCompatStatus.installed = true
     primeMemoryCompatStatus.route = wanted
     delete primeMemoryCompatStatus.routeSkipped
-    await clearStalePin(forms)
+    await clearStalePin(forms, provider, model)
   }
 
   /**
@@ -597,7 +777,7 @@ export function installPrimeMemoryCompat(
     if (probe.ok) {
       const live = probe.settings
       if (memoryLiveMatchesRoute(live, provider, model, effort)) {
-        await markInstalled(forms, wanted)
+        await markInstalled(forms, provider, model)
         return
       }
       // A chain the user set themselves stays; a chain this adapter wrote on an
@@ -612,7 +792,7 @@ export function installPrimeMemoryCompat(
         // A 200 is not proof of a write: read back through the same seam.
         const after = await readMemoryLive(ctx)
         if (after.ok && memoryLiveMatchesRoute(after.settings, provider, model, effort)) {
-          await markInstalled(forms, wanted)
+          await markInstalled(forms, provider, model)
           return
         }
         failure = !after.ok && after.failure === 'unauthorized'
@@ -655,7 +835,7 @@ export function installPrimeMemoryCompat(
         return
       }
       if (memoryLiveMatchesRoute(section.value, provider, model, effort)) {
-        await markInstalled(forms, wanted)
+        await markInstalled(forms, provider, model)
         return
       }
     }
@@ -664,7 +844,7 @@ export function installPrimeMemoryCompat(
         const applied = sectionOf(forms)
         if (applied !== undefined && memoryLiveMatchesRoute(applied.value, provider, model, effort)) {
           ctx.logger.info(`model-switch: wrote the dsh-prime-memory distillation route to ${wanted} through the settings form (live RPC: ${failure ?? 'unused'})`)
-          await markInstalled(forms, wanted)
+          await markInstalled(forms, provider, model)
           return
         }
         primeMemoryCompatStatus.routeSkipped = 'live-rejected'
@@ -696,13 +876,22 @@ export function installPrimeMemoryCompat(
   const run = (): Promise<void> => {
     if (disposed) return Promise.resolve()
     if (running !== undefined) { rerunRequested = true; return running }
-    const current = reconcile().finally(() => {
-      if (running !== current) return
-      running = undefined
-      if (!disposed && rerunRequested) { rerunRequested = false; void run() }
-    })
-    running = current
-    return current
+    // `reconcile` reaches the loader and the settings service, and either can throw.
+    // The pump below is its only caller, so an unhandled rejection here would surface
+    // at host level instead of leaving a recorded skip for this adapter.
+    const handle: { current?: Promise<void> } = {}
+    handle.current = reconcile()
+      .catch((cause: unknown) => {
+        primeMemoryCompatStatus.routeSkipped = primeMemoryCompatStatus.routeSkipped ?? 'reconcile-failed'
+        ctx.logger.warn(`model-switch: could not reconcile the dsh-prime-memory route (${String(cause)})`)
+      })
+      .finally(() => {
+        if (running !== handle.current) return
+        running = undefined
+        if (!disposed && rerunRequested) { rerunRequested = false; void run() }
+      })
+    running = handle.current
+    return handle.current
   }
 
   const replay = (): boolean => {

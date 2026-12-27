@@ -47,6 +47,8 @@ export interface RouteCapacity {
  * merged for one exact route (defaults plus any modelPolicies override).
  */
 export interface EnginePressurePolicy {
+    /** RC1+ prices pressure against the full window, not the output-reserved message budget. */
+    readonly wholeWindowPressure?: boolean | undefined;
     /** Tokens the engine subtracts from the message budget. */
     readonly headroomTokens: number;
     /** Window fraction cap of the threshold. */
@@ -55,6 +57,14 @@ export interface EnginePressurePolicy {
     readonly retainRatio?: number;
     /** Absolute retention; mutually exclusive with `retainRatio`, and it wins when present. */
     readonly retainTokens?: number;
+    /**
+     * Whether the engine keeps a verbatim tail at all.
+     *
+     * The alpha line defaults this to FALSE: a checkpoint keeps quoted recent dialogue
+     * instead of a raw tail, so no retention is priced and the retention rule below
+     * cannot apply. `undefined` means the line has no such switch (the release line).
+     */
+    readonly retainTail?: boolean;
 }
 /** compaction-basic's own defaults (config.ts:20,23,75). */
 export declare const DEFAULT_ENGINE_POLICY: EnginePressurePolicy;
@@ -85,6 +95,7 @@ interface PolicyOverride {
     readonly model?: unknown;
     readonly thresholdRatio?: unknown;
     readonly headroomTokens?: unknown;
+    readonly retainTail?: unknown;
     readonly retainRatio?: unknown;
     readonly retainTokens?: unknown;
 }
@@ -92,6 +103,7 @@ interface PolicyOverride {
 export interface PolicyBearingConfig {
     readonly thresholdRatio?: unknown;
     readonly headroomTokens?: unknown;
+    readonly retainTail?: unknown;
     readonly retainRatio?: unknown;
     readonly retainTokens?: unknown;
     readonly modelPolicies?: readonly PolicyOverride[];
@@ -108,7 +120,7 @@ export interface PolicyBearingConfig {
  * @param model - the route being priced.
  * @returns the merged policy, defaulting every absent field.
  */
-export declare function resolveEnginePolicy(config: PolicyBearingConfig | undefined, provider: string, model: string): EnginePressurePolicy;
+export declare function resolveEnginePolicy(config: PolicyBearingConfig | undefined, provider: string, model: string, wholeWindowPressure?: boolean): EnginePressurePolicy;
 /**
  * Apply one narrowing decision to an already-resolved model info object.
  *
@@ -130,6 +142,7 @@ export declare const MIN_AUTO_HEADROOM_TOKENS = 1024;
 export type HeadroomSource = 'official' | 'manual' | 'auto';
 /** Input of the automatic headroom arithmetic. */
 export interface AutoHeadroomInput {
+    readonly wholeWindowPressure?: boolean | undefined;
     /** Effective context window after the main / compaction capacity narrowing. */
     readonly windowTokens: number;
     /** The main route's output reservation for the request being priced. */

@@ -22,7 +22,7 @@ import { deriveRouteChoices, selectRouteModel, type Choice } from './main-row-co
 import css from './ModelSwitchSettings.module.css'
 
 /** One editable capability route pair. */
-interface RouteSpec { readonly provider: string; readonly model: string; readonly label: ModelSwitchLocaleKey; readonly effort?: string }
+export interface RouteSpec { readonly provider: string; readonly model: string; readonly label: ModelSwitchLocaleKey; readonly effort?: string }
 
 /** One editable capability route pair. */
 const ROUTES: readonly RouteSpec[] = [
@@ -37,6 +37,21 @@ const ROUTES: readonly RouteSpec[] = [
   // the reasoning effort and the output budget.
   { provider: 'timelineReportProvider', model: 'timelineReportModel', label: 'timelineReport' },
 ]
+
+/** Route labels the official auxiliary-model plane owns. */
+export const DELEGATED_ROUTE_LABELS: readonly ModelSwitchLocaleKey[] = ['autoReview', 'sessionTitle', 'timelineReport']
+
+/**
+ * The capability rows one group editor shows.
+ *
+ * A delegated host owns naming, auto review and timeline reports outright, so a
+ * group route for them would look like a setting that took effect and would not.
+ * @param delegated - whether the official auxiliary-model plane owns those three.
+ * @returns the rows to render.
+ */
+export function configGroupRoutes(delegated: boolean): readonly RouteSpec[] {
+  return delegated ? ROUTES.filter(route => !DELEGATED_ROUTE_LABELS.includes(route.label)) : ROUTES
+}
 
 type RouteField = string
 
@@ -55,6 +70,14 @@ export interface ConfigGroupsCardProps {
   onToggleEnabled: (enabled: boolean) => Promise<void>
   /** The open group vanished from storage, so the editor closed. */
   onDraftDropped?: (groupId: string) => void
+  /**
+   * The official auxiliary-model plane owns naming, auto review and timeline
+   * reports on this Host.
+   *
+   * Their rows disappear here too: a group route nothing reads is worse than an
+   * absent row, because it looks like a setting that took effect.
+   */
+  delegated?: boolean
   /**
    * The engine policy this deployment prices with, so a preview's threshold matches
    * the engine. Absent prices the official defaults.
@@ -171,7 +194,7 @@ function rejectionKey(reason: ConfigGroupIdRejection): ModelSwitchLocaleKey {
 }
 
 /** Render the global-groups card. */
-export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy = DEFAULT_ENGINE_POLICY }: ConfigGroupsCardProps): ReactNode {
+export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy = DEFAULT_ENGINE_POLICY, delegated = false }: ConfigGroupsCardProps): ReactNode {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState<ConfigGroup | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -199,7 +222,11 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
     if (selectedId === undefined) return
     const stored = groups.find(group => group.groupId === selectedId)
     if (stored === undefined) {
-      if (stagedRef.current) return
+      // Only a group being CREATED has no stored counterpart to miss. An editor
+      // opened on a stored group that another window deleted must close and say
+      // so: keeping it open let its next save append the group back, silently
+      // undoing the deletion.
+      if (stagedRef.current && adoptedRef.current === undefined) return
       setSelectedId(undefined)
       setDraft(undefined)
       adoptedRef.current = undefined
@@ -300,12 +327,16 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
     setDraft(current => current === undefined ? current : { ...current, main })
   }
 
-  const head = catalog[0]?.models[0]
+  // A provider whose catalog failed to load still appears, with no models. Seeding
+  // from `catalog[0]` would then switch the route on with an empty model, which the
+  // card reads as off: the report was a control that flipped straight back.
+  const seedGroup = catalog.find(group => group.models.length > 0)
+  const head = seedGroup?.models[0]
   const controlsDisabled = disabled || busy
-  // With no catalog there is nothing to seed a route from: the checkbox would
-  // flip on and straight back off, which reads as a broken control. Disable the
-  // seed-bearing controls and say why instead.
-  const catalogReady = catalog.length > 0
+  // With no usable catalog there is nothing to seed a route from: the checkbox
+  // would flip on and straight back off, which reads as a broken control. Disable
+  // the seed-bearing controls and say why instead.
+  const catalogReady = seedGroup !== undefined
   const routeDisabled = controlsDisabled || !catalogReady
 
   return <section className={css.group}>
@@ -401,7 +432,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
           </div>
           <p className={css.hint}>{t('configGroupsRoutes')}</p>
           {catalogReady ? null : <p className={cx(css.hint, css.message)}>{t('catalogUnavailableHint')}</p>}
-          {ROUTES.map(route => {
+          {configGroupRoutes(delegated).map(route => {
             const provider = (draft.routes as Record<string, string | undefined>)[route.provider] ?? ''
             const model = (draft.routes as Record<string, string | undefined>)[route.model] ?? ''
             const effort = route.effort === undefined ? '' : ((draft.routes as Record<string, string | undefined>)[route.effort] ?? '')
@@ -415,7 +446,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
                 </div>
                 <InstantSwitch checked={on} disabled={routeDisabled} label={t(route.label)} onChange={value => {
                   if (!value) { setRoute(route.provider, ''); setRoute(route.model, ''); return }
-                  setRoute(route.provider, catalog[0]?.id ?? '')
+                  setRoute(route.provider, seedGroup?.id ?? '')
                   setRoute(route.model, head?.id ?? '')
                 }} />
               </div>

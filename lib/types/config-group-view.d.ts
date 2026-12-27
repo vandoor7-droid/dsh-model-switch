@@ -19,7 +19,7 @@ import type { GroupProviderRuntime } from './twin-adapter.js';
 import type { ModelSwitchSettings } from './host-settings.js';
 import type { EffectiveContextPlan } from './context-window-sync.js';
 /** Why one row cannot be chosen right now. */
-export type GroupSwitchBlock = 'already-active' | 'over-threshold' | 'unavailable';
+export type GroupSwitchBlock = 'already-active' | 'over-threshold' | 'unavailable' | 'no-window';
 /** One switchable row. */
 export interface GroupOption {
     /** Blank for the session's default; otherwise the global group id. */

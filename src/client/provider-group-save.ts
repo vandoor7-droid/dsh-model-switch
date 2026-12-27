@@ -44,6 +44,13 @@ export async function saveProviderGroupFenced(
 ): Promise<void> {
   for (let attempt = 0; attempt < PROVIDER_GROUP_SAVE_ATTEMPTS; attempt += 1) {
     const snapshot = form.getSnapshot()
+    // No ANSWERED document means no base for a whole-list write: the form has not
+    // answered yet (a broadcast read is in flight, or the first read never landed),
+    // and writing here would replace every other provider's group with this one.
+    if (snapshot.value === undefined || snapshot.revision === undefined) {
+      if (await recover(form)) continue
+      throw new Error('settings-rejected')
+    }
     const current = snapshot.value?.providerGroups
     const next = groupId.trim() === ''
       ? withProviderGroup(current, provider, group)
@@ -56,4 +63,23 @@ export async function saveProviderGroupFenced(
     if (await form.mutate([{ op: 'set', path: ['providerGroups'], value: next as unknown as SettingsPathOpValue }], snapshot.revision)) return
   }
   throw new Error('settings-rejected')
+}
+
+/**
+ * Ask the form to re-read the document, then let the caller retry.
+ *
+ * The official form recovers on a refused write, which is exactly the read that is
+ * missing when the snapshot is still empty; an empty no-op mutation triggers it
+ * without touching a field.
+ * @param form - the settings form the provider groups live in.
+ * @returns whether a later attempt can read a stored list.
+ */
+async function recover(form: ProviderGroupForm): Promise<boolean> {
+  try {
+    await form.mutate([], undefined)
+  } catch {
+    return false
+  }
+  const snapshot = form.getSnapshot()
+  return snapshot.value !== undefined && snapshot.revision !== undefined
 }

@@ -656,5 +656,10 @@ describe('reviewer-path safety net', () => {
     expect(isReviewerInfrastructureFailure(new Error('cannot get property "workingDirectory" without inject'))).toBe(true)
     expect(isReviewerInfrastructureFailure(new Error('permission: "auto" is already registered'))).toBe(false)
     expect(isReviewerInfrastructureFailure({ kind: 'deny', reason: 'high risk' })).toBe(false)
+    // A reviewer that cannot reach its route is a transport failure, and the safety
+    // net has to FAIL CLOSED on it. A generic `TRANSPORT` substring also matched every
+    // unrelated listener error on this waterfall, including one that refused.
+    expect(isReviewerInfrastructureFailure(new Error('TRANSPORT: reviewer stream failed'))).toBe(false)
+    expect(isReviewerInfrastructureFailure(new Error('upstream TRANSPORT timeout'))).toBe(false)
   })
 })

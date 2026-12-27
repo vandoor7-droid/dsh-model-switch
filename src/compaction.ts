@@ -5,6 +5,7 @@ import type { BasicCompactionConfig } from '@deepseek-ai/dsh-compaction-basic'
 import type {} from '@deepseek-ai/dsh-compaction'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
+import { compactionUsesWholeWindow } from './compatibility.js'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { resolveCapabilityRoute, sessionProviderOf, groupRoute, type RouteBearingSettings } from './session-route.js'
 import { applyNarrowing, autoHeadroomPolicy, narrowContextWindow, resolveEnginePolicy, type EnginePressurePolicy, type PolicyBearingConfig, type RouteCapacity } from './context-window-sync.js'
@@ -170,6 +171,8 @@ interface CompactionRowState {
   lastMountAt: number
   /** Reconciles postponed by the mount cooldown, for the row's own log line. */
   deferredRemounts: number
+  /** Keys last reported as dropped for this engine line, so one warning covers one document. */
+  droppedKeys: string
 }
 
 /**
@@ -235,7 +238,9 @@ const compactionRetryBudget = new AsyncLocalStorage<{ used: boolean }>()
  * Per-call resolved engine config carrying an automatic headroom. Absent outside
  * `compactIfNeeded`, where the instance's frozen base config remains in charge.
  */
-const autoHeadroomConfig = new AsyncLocalStorage<{ readonly config: unknown }>()
+const autoHeadroomConfig = new AsyncLocalStorage<{ readonly owner: object; readonly config: unknown }>()
+/** Summary input fitting must resolve the native summary model, never the narrowed main route. */
+const nativeSummaryCapacity = new AsyncLocalStorage<boolean>()
 
 /** One manual `/compact` call's explicit summary route and output cap. */
 interface ManualCompactionOverride {
@@ -445,6 +450,10 @@ export interface SessionBoundEngineOptions {
   readonly autoHeadroom?: (() => boolean) | undefined
   /** Diagnostic sink for one auto-headroom decision. */
   readonly onAutoHeadroom?: ((event: AutoHeadroomEvent) => void) | undefined
+  /** Live per-session summary route, resolved before official capacity fitting on every trigger. */
+  readonly summaryRoute?: ((agent: unknown) => CompactionRoute | undefined) | undefined
+  /** Whether this engine prices pressure against the entire context window (RC1+). */
+  readonly wholeWindowPressure?: boolean | undefined
   /** Explicit summary route for one manual `/compact` call. */
   readonly manualRoute?: ((agent: unknown) => CompactionRoute | undefined) | undefined
   /** Explicit summary output cap for a manual compaction. */
@@ -486,6 +495,95 @@ export function sessionBoundEngine(
     readonly config: AutoEngineConfig
     __modelSwitchAuto?: { readonly base: AutoEngineConfig } | null | undefined
   }
+  type PressureHeader = { readonly config?: { readonly provider?: unknown; readonly model?: unknown; maxTokens?: unknown } | undefined } | undefined
+  const hasPressureHook = typeof proto['compactPressure'] === 'function'
+  const sessionHeader = (agent: unknown): PressureHeader => (agent as { readonly session?: { requestHeader?(): PressureHeader } } | undefined)?.session?.requestHeader?.()
+  const resolveSummary = (agent: unknown): CompactionRoute | undefined => {
+    try { return options?.summaryRoute?.(agent) } catch { return undefined }
+  }
+  const scoped = <T>(agent: unknown, run: () => Promise<T>): Promise<T> => {
+    const session = sessionIdOfAgent(agent)
+    const bind = (): Promise<T> => session === undefined ? run() : compactionSession.run(session, run)
+    return compactionRetryBudget.getStore() === undefined
+      ? compactionRetryBudget.run({ used: false }, bind)
+      : bind()
+  }
+  // A model switch calls compactPressure directly with a proposed header, bypassing
+  // compactIfNeeded on RC5, alpha and RC1. Price THAT header, not the last request.
+  async function withPressureConfig<T>(self: Instance, agent: unknown, header: PressureHeader, ordinary: () => Promise<T>): Promise<T> {
+    const session = sessionIdOfAgent(agent)
+    const config = header?.config
+    const route = resolveSummary(agent)
+    const adaptive = options?.autoHeadroom?.() === true
+    if (!adaptive && route === undefined) return ordinary()
+    let state = self.__modelSwitchAuto
+    if (state === undefined) {
+      const desc = Object.getOwnPropertyDescriptor(self as object, 'config')
+      if (desc === undefined || desc.writable !== true || !('value' in desc)) {
+        self.__modelSwitchAuto = null
+        if (adaptive) options?.onAutoHeadroom?.({ sessionId: session, applied: false, reason: 'config-not-redefinable' })
+        return ordinary()
+      }
+      const baseConfig = desc.value as AutoEngineConfig
+      Object.defineProperty(self as object, 'config', {
+        configurable: true,
+        enumerable: desc.enumerable ?? true,
+        get: () => {
+          const active = autoHeadroomConfig.getStore()
+          return (active?.owner === self ? active.config : baseConfig) as AutoEngineConfig
+        },
+      })
+      state = { base: baseConfig }
+      self.__modelSwitchAuto = state
+    }
+    if (state === null) return ordinary()
+    // RC1 validates the pressure threshold against same-route summary capacity if
+    // no summary provider is declared. Carry the actual group route into that
+    // policy too, without losing any per-model overrides or stored settings.
+    let adjusted: AutoEngineConfig = route === undefined ? state.base : summaryRouteConfig(state.base, route)
+    let provider = ''
+    let model = ''
+    let windowTokens: number | undefined
+    let reserved: number | undefined
+    let ratio: number | undefined
+    if (adaptive) {
+      try {
+        provider = typeof config?.provider === 'string' ? config.provider : ''
+        model = typeof config?.model === 'string' ? config.model : ''
+        if (provider === '' || model === '' || self.ctx?.llm === undefined) {
+          options?.onAutoHeadroom?.({ sessionId: session, applied: false, reason: 'no-route' })
+        } else {
+          const info = await self.ctx.llm.resolveModelInfo(provider, model)
+          windowTokens = info.context?.contextWindow
+          reserved = typeof config?.maxTokens === 'number' && Number.isSafeInteger(config.maxTokens) && config.maxTokens >= 0 ? config.maxTokens : info.defaultMaxTokens
+          if (windowTokens === undefined || reserved === undefined) {
+            options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, applied: false, reason: 'missing-capacity' })
+          } else {
+            const policies = Array.isArray(state.base.modelPolicies) ? state.base.modelPolicies : []
+            const override = policies.find(entry => entry.provider === provider && entry.model === model)
+            if (typeof override?.headroomTokens === 'number') {
+              options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, applied: false, reason: 'policy-override' })
+            } else {
+              ratio = typeof override?.thresholdRatio === 'number' ? override.thresholdRatio : typeof state.base.thresholdRatio === 'number' ? state.base.thresholdRatio : 0.8
+              const thresholdRatio = ratio ?? 0.8
+              const plan = autoHeadroomPolicy({ windowTokens, reservedCompletionTokens: reserved, thresholdRatio, ...(options?.wholeWindowPressure === true ? { wholeWindowPressure: true } : {}) })
+              if (plan === undefined) {
+                options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio, applied: false, reason: 'invalid-input' })
+              } else {
+                adjusted = { ...adjusted, headroomTokens: plan.headroomTokens }
+                options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio, headroomTokens: plan.headroomTokens, thresholdTokens: plan.thresholdTokens, applied: true })
+              }
+            }
+          }
+        }
+      } catch (cause) {
+        options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio: ratio, applied: false, reason: cause instanceof Error ? cause.message : String(cause) })
+      }
+    }
+    // Only preparation is best-effort. Never rerun an official pressure action
+    // after it threw: the first action may already have committed a checkpoint.
+    return autoHeadroomConfig.run({ owner: self, config: adjusted }, ordinary)
+  }
   /** Official BasicCompactionEngine.summarize hook. */
   const officialSummarize = Reflect.get(base.prototype as object, 'summarize') as
     ((this: unknown, input: unknown, agent: unknown, signal?: AbortSignal) => Promise<unknown>) | undefined
@@ -493,48 +591,26 @@ export function sessionBoundEngine(
     /** Marks the one wrapper that carries live per-session compaction routes. */
     isModelSwitchCompactionEngine(): true { return true }
     /**
-     * Route a manual summary at the official subclass hook itself.
-     *
-     * Why this exists next to the llm proxy: in a preset realm the engine's
-     * this.ctx.llm is not guaranteed to be the proxy built by this module's row
-     * (DSH 0.3 mounts the engine in its own isolated compaction group), and the
-     * two module instances do not share the ALS or the explicit binding map.
-     * The proxy remains the automatic path's routing seam. For manual /compact,
-     * the official hook reads a per-call resolved config; resolveTargetPolicy
-     * turns our explicit provider/model into the summary target while keeping
-     * official response validation and the truthful compaction/summary record.
-     * A shallow scope inherits ctx, config and the answered-route promise from
-     * the real instance, so concurrent automatic calls never observe it.
-     * @param input - replayed conversation region supplied by the official engine.
-     * @param agent - idle agent being compacted.
-     * @param signal - cancellation for this manual call.
-     * @returns the official summary result, written by the resolved group route.
+     * Route every summary at the official subclass hook, before its input
+     * budget and omission retries are priced. The stream proxy alone redirects
+     * too late: the real target's context can force a tiny adapter output cap.
      */
     protected override async summarize(input: any, agent: any, signal?: AbortSignal): Promise<any> {
       const session = sessionIdOfAgent(agent)
       const manual = manualCompactionOverride.getStore() ?? activeManualBinding(session)
-      const route = manual?.route
-      if (route === undefined || typeof officialSummarize !== 'function') return super.summarize(input, agent, signal)
-      const actual = this as unknown as { config?: Record<string, unknown> }
-      const baseConfig = actual.config
-      if (baseConfig === undefined) return super.summarize(input, agent, signal)
+      const route = manual?.route ?? resolveSummary(agent)
       const retryCap = compactionRetryCap.getStore()
-      let maxTokens = typeof baseConfig.maxTokens === 'number' ? baseConfig.maxTokens : undefined
-      if (manual?.maxTokens !== undefined) maxTokens = manual.maxTokens
-      if (retryCap !== undefined && (maxTokens === undefined || maxTokens > retryCap)) maxTokens = retryCap
-      const effective: Record<string, unknown> = {
-        ...baseConfig,
-        summarizationProvider: route.provider,
-        summarizationModel: route.model,
-        // A per-target override could still name the old summary route. A
-        // manual call has one explicit target, so top-level fields must win.
-        modelPolicies: [],
-        ...(maxTokens === undefined ? {} : { maxTokens }),
+      const actual = this as unknown as { config?: AutoEngineConfig }
+      const baseConfig = actual.config
+      if (typeof officialSummarize !== 'function' || baseConfig === undefined) return super.summarize(input, agent, signal)
+      if (route === undefined && retryCap === undefined && manual?.maxTokens === undefined) {
+        return nativeSummaryCapacity.run(true, () => super.summarize(input, agent, signal))
       }
+      const effective = summaryRouteConfig(baseConfig, route, manual?.maxTokens, retryCap, manual !== undefined)
       const scope = Object.create(actual) as Record<PropertyKey, unknown>
       Object.defineProperty(scope, 'config', { value: effective, enumerable: true, configurable: true })
       Object.defineProperty(scope, 'answeredRoute', { value: Reflect.get(actual as object, 'answeredRoute'), enumerable: false, configurable: true })
-      return officialSummarize.call(scope, input, agent, signal)
+      return nativeSummaryCapacity.run(true, () => officialSummarize.call(scope, input, agent, signal))
     }
     override async compactNow(agent: BoundAgent, signal: AbortSignal, sourceCommandId?: Parameters<EngineClass['prototype']['compactNow']>[2]): Promise<Awaited<ReturnType<EngineClass['prototype']['compactNow']>>> {
       const session = sessionIdOfAgent(agent)
@@ -579,85 +655,57 @@ export function sessionBoundEngine(
       return result
     }
     override async compactIfNeeded(agent: BoundAgent, trigger: BoundTrigger, signal: AbortSignal): Promise<BoundResult> {
-      const session = sessionIdOfAgent(agent)
-      const budget = { used: false }
-      const self = this as unknown as Instance
       const ordinary = (): Promise<BoundResult> => super.compactIfNeeded(agent, trigger, signal) as Promise<BoundResult>
-      const run = async (): Promise<BoundResult> => {
-        if (options?.autoHeadroom?.() !== true) return ordinary()
-        let state = self.__modelSwitchAuto
-        if (state === undefined) {
-          const desc = Object.getOwnPropertyDescriptor(this as object, 'config')
-          if (desc === undefined || desc.writable !== true || !('value' in desc)) {
-            self.__modelSwitchAuto = null
-            options.onAutoHeadroom?.({ sessionId: session, applied: false, reason: 'config-not-redefinable' })
-            return ordinary()
-          }
-          const baseConfig = desc.value as AutoEngineConfig
-          Object.defineProperty(this as object, 'config', {
-            configurable: true,
-            enumerable: desc.enumerable ?? true,
-            get: () => (autoHeadroomConfig.getStore()?.config ?? baseConfig) as AutoEngineConfig,
-          })
-          state = { base: baseConfig }
-          self.__modelSwitchAuto = state
-        }
-        if (state === null) return ordinary()
-        let provider = ''
-        let model = ''
-        let windowTokens: number | undefined
-        let reserved: number | undefined
-        let ratio: number | undefined
-        try {
-          type HeaderShape = { readonly config?: { readonly provider?: unknown; readonly model?: unknown; readonly maxTokens?: unknown } | undefined } | undefined
-          const sessionFace = (agent as unknown as { readonly session?: { requestHeader?(): HeaderShape } | undefined }).session
-          const config = sessionFace?.requestHeader?.()?.config
-          provider = typeof config?.provider === 'string' ? config.provider : ''
-          model = typeof config?.model === 'string' ? config.model : ''
-          if (provider === '' || model === '' || self.ctx?.llm === undefined) {
-            options?.onAutoHeadroom?.({ sessionId: session, applied: false, reason: 'no-route' })
-            return ordinary()
-          }
-          const info = await self.ctx.llm.resolveModelInfo(provider, model, signal)
-          windowTokens = info.context?.contextWindow
-          reserved = typeof config?.maxTokens === 'number' && Number.isSafeInteger(config.maxTokens) && config.maxTokens >= 0 ? config.maxTokens : info.defaultMaxTokens
-          if (windowTokens === undefined || reserved === undefined) {
-            options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, applied: false, reason: 'missing-capacity' })
-            return ordinary()
-          }
-          const policies = Array.isArray(state.base.modelPolicies) ? state.base.modelPolicies : []
-          const override = policies.find(entry => entry.provider === provider && entry.model === model)
-          if (typeof override?.headroomTokens === 'number') {
-            options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, applied: false, reason: 'policy-override' })
-            return ordinary()
-          }
-          ratio = typeof override?.thresholdRatio === 'number' ? override.thresholdRatio : typeof state.base.thresholdRatio === 'number' ? state.base.thresholdRatio : 0.8
-          const thresholdRatio: number = ratio ?? 0.8
-          const plan = autoHeadroomPolicy({ windowTokens, reservedCompletionTokens: reserved, thresholdRatio })
-          if (plan === undefined) {
-            options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio, applied: false, reason: 'invalid-input' })
-            return ordinary()
-          }
-          const adjusted: AutoEngineConfig = { ...state.base, headroomTokens: plan.headroomTokens }
-          options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio, headroomTokens: plan.headroomTokens, thresholdTokens: plan.thresholdTokens, applied: true })
-          return await autoHeadroomConfig.run({ config: adjusted }, ordinary)
-        } catch (cause) {
-          options?.onAutoHeadroom?.({ sessionId: session, provider, model, windowTokens, reservedCompletionTokens: reserved, thresholdRatio: ratio, applied: false, reason: cause instanceof Error ? cause.message : String(cause) })
-          return ordinary()
-        }
-      }
-      const invoke = (): Promise<BoundResult> => compactionRetryBudget.run(budget, run)
-      if (session === undefined) return invoke()
-      return compactionSession.run(session, invoke)
+      const self = this as unknown as Instance
+      return scoped(agent, () => hasPressureHook
+        ? ordinary()
+        : withPressureConfig(self, agent, sessionHeader(agent), ordinary))
     }
   }
   const wrapped = SessionBoundEngine as unknown as EngineClass
-  wrapCompactRegion(wrapped, onShrinkRetry, onShrinkRetryFailure)
+  if (hasPressureHook) {
+    const pressure = proto['compactPressure'] as (this: unknown, agent: unknown, header: PressureHeader, ...rest: unknown[]) => Promise<unknown>
+    ;(wrapped.prototype as unknown as Record<string, unknown>)['compactPressure'] = function (this: Instance, agent: unknown, header: PressureHeader, ...rest: unknown[]): Promise<unknown> {
+      return scoped(agent, () => withPressureConfig(this, agent, header, () => pressure.call(this, agent, header, ...rest)))
+    }
+  }
+  // Both entry points are wrapped: the release line funnels every trigger through
+  // `compactRegion`, while the alpha line calls its private `compactRange` directly
+  // from pressure, model-switch and overflow, so `compactRegion` alone would miss
+  // every automatic trigger there. The retry budget is per call, so a wrapped
+  // `compactRange` reached through `compactRegion` still spends at most one retry.
+  wrapCompactionEntry(wrapped, 'compactRegion', onShrinkRetry, onShrinkRetryFailure)
+  wrapCompactionEntry(wrapped, 'compactRange', onShrinkRetry, onShrinkRetryFailure)
   return wrapped
 }
 
+/**
+ * Detach an explicit summary route from the conversation target while retaining
+ * policy-specific caps. A deliberate manual request keeps its historic single
+ * target semantics. A shrink retry is tied to one transaction and may lower the
+ * configured summary floor, but normal fitting never overrides host budgets.
+ */
+function summaryRouteConfig(base: AutoEngineConfig, route?: CompactionRoute, manualCap?: number, retryCap?: number, manual = false): AutoEngineConfig {
+  const shape = (record: Record<string, unknown>): Record<string, unknown> => {
+    const out = { ...record }
+    if (route !== undefined) { out.summarizationProvider = route.provider; out.summarizationModel = route.model }
+    const configured = typeof out.maxTokens === 'number' ? out.maxTokens : undefined
+    let cap = manualCap ?? configured
+    if (retryCap !== undefined && (cap === undefined || cap > retryCap)) cap = retryCap
+    if (cap !== undefined) {
+      out.maxTokens = cap
+      if (typeof out.minSummaryTokens === 'number' && out.minSummaryTokens > cap) out.minSummaryTokens = cap
+    }
+    return out
+  }
+  const effective = shape(base as Record<string, unknown>)
+  if (manual) effective.modelPolicies = []
+  else if (Array.isArray(base.modelPolicies)) effective.modelPolicies = base.modelPolicies.map(policy => shape(policy as Record<string, unknown>))
+  return effective as AutoEngineConfig
+}
+
 /** One `compactRegion` call, as the engine dispatches it on `this`. */
-type RegionCall = (this: unknown, start: unknown, end: unknown, agent: unknown, signal?: AbortSignal) => Promise<unknown>
+type RegionCall = (this: unknown, start: unknown, end: unknown, agent: unknown, ...rest: unknown[]) => Promise<unknown>
 
 /**
  * Retry one refused region once with a capped summary.
@@ -677,18 +725,20 @@ type RegionCall = (this: unknown, start: unknown, end: unknown, agent: unknown, 
  * @param onShrinkRetry - optional diagnostic sink for the retry.
  * @param onShrinkRetryFailure - optional sink for a retry that did not land.
  */
-function wrapCompactRegion(
+function wrapCompactionEntry(
   wrapped: EngineClass,
+  entry: 'compactRegion' | 'compactRange',
   onShrinkRetry?: (event: ShrinkRetryEvent) => void,
   onShrinkRetryFailure?: (event: ShrinkRetryFailure) => void,
 ): void {
   const proto = wrapped.prototype as unknown as Record<string, unknown>
-  const official = proto['compactRegion']
+  const official = proto[entry]
   if (typeof official !== 'function') return
   const call = official as RegionCall
-  proto['compactRegion'] = async function (this: unknown, start: unknown, end: unknown, agent: unknown, signal?: AbortSignal): Promise<unknown> {
+  proto[entry] = async function (this: unknown, start: unknown, end: unknown, agent: unknown, ...rest: unknown[]): Promise<unknown> {
+    const signal = rest.find(value => value instanceof AbortSignal) as AbortSignal | undefined
     try {
-      return await call.call(this, start, end, agent, signal)
+      return await call.call(this, start, end, agent, ...rest)
     } catch (error) {
       const refusal = shrinkRefusalOf(error)
       const cap = refusal === undefined ? undefined : shrinkRetryCapOf(refusal)
@@ -698,7 +748,7 @@ function wrapCompactRegion(
       const sessionId = sessionIdOfAgent(agent)
       onShrinkRetry?.({ sessionId, framed: refusal.framed, shadowed: refusal.shadowed, cap })
       try {
-        return await compactionRetryCap.run(cap, () => call.call(this, start, end, agent, signal))
+        return await compactionRetryCap.run(cap, () => call.call(this, start, end, agent, ...rest))
       } catch (retryError) {
         // The fallback is best-effort: a retry that fails can only add a worse
         // error (a token-cap truncation, an abort) to the surface, so re-raise the
@@ -750,6 +800,181 @@ export const MIN_HEADROOM_TOKENS = 1_024
 /** Smallest summarization budget this plugin will write. */
 export const MIN_SUMMARY_TOKENS = 256
 
+/**
+ * Floor this plugin puts under an alpha checkpoint's summary budget.
+ *
+ * The alpha engine defaults `minSummaryTokens` to `min(16384, maxTokens)`, which on
+ * a narrowed window asks for a summary nearly as large as the span it replaces
+ * (that is what its own shrink rule refuses next). 2048 is the floor this plugin
+ * pins it to instead.
+ */
+export const SUMMARY_FLOOR_TOKENS = 2_048
+
+/** Which engine line is loaded: the release line (0.3.x) or the alpha line (0.4.x). */
+export type EngineGeneration = 'release' | 'alpha'
+
+/**
+ * Policy keys the release-line engine validates.
+ *
+ * Mirrors `POLICY_CONFIG_KEYS` in `dsh-compaction-basic@0.3.x`. It includes
+ * `compactionRetries`, which the alpha line deleted: forwarding that key to an
+ * alpha engine makes `resolveConfig` throw `unknown key`, which fails the WHOLE
+ * row mount.
+ */
+const RELEASE_ENGINE_POLICY_KEYS = [
+  'thresholdRatio',
+  'headroomTokens',
+  'retainRatio',
+  'retainTokens',
+  'summarizationProvider',
+  'summarizationModel',
+  'maxTokens',
+  'compactionRetries',
+  'maxOverflowRetries',
+] as const
+
+/**
+ * Policy keys the alpha-line engine validates.
+ *
+ * Mirrors `POLICY_CONFIG_KEYS` in `dsh-compaction-basic@0.4.x`: no
+ * `compactionRetries`, plus the recent-dialogue family (`retainTail`, `quote*`,
+ * `includeFailedToolCalls`) and the summary-pressure family.
+ */
+const ALPHA_ENGINE_POLICY_KEYS = [
+  'thresholdRatio',
+  'headroomTokens',
+  'retainTail',
+  'retainRatio',
+  'retainTokens',
+  'quoteRatio',
+  'quoteTokens',
+  'quoteBeforeSummary',
+  'includeFailedToolCalls',
+  'summarizationProvider',
+  'summarizationModel',
+  'maxTokens',
+  'minSummaryTokens',
+  'maxSummaryOmissions',
+  'summaryToolResultLimits',
+  'maxPressureFailures',
+  'maxOverflowRetries',
+] as const
+
+/** Row-level keys that are not per-route policy. */
+const ENGINE_DOCUMENT_KEYS = ['modelPolicies', 'auto'] as const
+
+/**
+ * Which engine line this process loaded.
+ *
+ * Detected once at row activation by looking for the alpha line's private
+ * `compactRange` step on the engine prototype; a miss keeps the release line,
+ * which is the conservative reading (it forwards no alpha-only key).
+ */
+let engineGeneration: EngineGeneration = 'release'
+
+/**
+ * Detect the loaded engine line, once per row activation.
+ * @returns the generation the forwarded config has to be filtered for.
+ */
+async function detectEngineGeneration(): Promise<EngineGeneration> {
+  try {
+    const loaded = await import('@deepseek-ai/dsh-compaction-basic') as EngineModule
+    const engine = loaded.default as EngineClass | undefined
+    const proto = engine === undefined ? undefined : engine.prototype as unknown as Record<string, unknown>
+    return typeof proto?.['compactRange'] === 'function' ? 'alpha' : 'release'
+  } catch {
+    return 'release'
+  }
+}
+
+/**
+ * Keys one document may carry for the loaded engine line.
+ * @param generation - the detected engine line.
+ * @returns the policy keys plus the row-level document keys.
+ */
+function engineDocumentKeys(generation: EngineGeneration): readonly string[] {
+  const policy = generation === 'alpha' ? ALPHA_ENGINE_POLICY_KEYS : RELEASE_ENGINE_POLICY_KEYS
+  return [...policy, ...ENGINE_DOCUMENT_KEYS]
+}
+
+/**
+ * Strip keys the loaded engine would reject, and report what was dropped.
+ *
+ * A stored row is written for whichever release the deployment ran at the time:
+ * forwarding it verbatim to a different line fails the whole mount with
+ * `unknown key "x"`, so compaction silently stops working after an upgrade. The
+ * filter keeps the document loadable on the engine that is actually running.
+ * @param config - the official row's stored config.
+ * @param generation - the detected engine line.
+ * @returns the filtered document and the top-level keys that were dropped.
+ */
+export function filterEngineConfig(
+  config: BasicCompactionConfig,
+  generation: EngineGeneration,
+): { config: BasicCompactionConfig; dropped: readonly string[] } {
+  const allowed = new Set<string>(engineDocumentKeys(generation))
+  const policyKeys = new Set<string>(generation === 'alpha' ? ALPHA_ENGINE_POLICY_KEYS : RELEASE_ENGINE_POLICY_KEYS)
+  const source = config as unknown as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  const dropped: string[] = []
+  for (const [key, value] of Object.entries(source)) {
+    if (!allowed.has(key)) {
+      dropped.push(key)
+      continue
+    }
+    out[key] = key === 'modelPolicies' ? filterPolicyList(value, policyKeys) : value
+  }
+  return { config: out as BasicCompactionConfig, dropped }
+}
+
+/**
+ * Filter one `modelPolicies` list to the keys the loaded engine accepts.
+ * @param value - the untrusted stored list.
+ * @param policyKeys - per-route policy keys of the loaded line.
+ * @returns the filtered list, or the original value when it is not a list.
+ */
+function filterPolicyList(value: unknown, policyKeys: ReadonlySet<string>): unknown {
+  if (!Array.isArray(value)) return value
+  return value.map((entry: unknown) => {
+    if (entry === null || typeof entry !== 'object') return entry
+    const out: Record<string, unknown> = {}
+    for (const [key, item] of Object.entries(entry as Record<string, unknown>)) {
+      if (key === 'provider' || key === 'model' || policyKeys.has(key)) out[key] = item
+    }
+    return out
+  })
+}
+
+/**
+ * Keep an alpha checkpoint's summary budget loadable, and small enough to be useful.
+ *
+ * The alpha engine refuses `minSummaryTokens > maxTokens` at load time, and defaults
+ * the floor to `min(16384, maxTokens)` when the row sets none. On a narrowed window
+ * that asks for a summary close to the span it replaces, which its own shrink rule
+ * then refuses. Release-line configs carry neither key and pass through untouched.
+ * @param config - the composed document.
+ * @param generation - the detected engine line.
+ * @returns the document, with the invariant satisfied on the alpha line.
+ */
+export function clampSummaryBudget(
+  config: BasicCompactionConfig,
+  generation: EngineGeneration,
+): BasicCompactionConfig {
+  if (generation !== 'alpha') return config
+  const record = config as unknown as { readonly maxTokens?: unknown; readonly minSummaryTokens?: unknown }
+  const maxTokens = typeof record.maxTokens === 'number' && Number.isFinite(record.maxTokens) && record.maxTokens > 0
+    ? Math.floor(record.maxTokens)
+    : undefined
+  if (maxTokens === undefined) return config
+  const configured = typeof record.minSummaryTokens === 'number' && Number.isFinite(record.minSummaryTokens) && record.minSummaryTokens > 0
+    ? Math.floor(record.minSummaryTokens)
+    : undefined
+  const requested = configured ?? Math.min(SUMMARY_FLOOR_TOKENS, maxTokens)
+  const minSummaryTokens = Math.max(1, Math.min(requested, maxTokens))
+  if (record.minSummaryTokens === minSummaryTokens) return config
+  return { ...config, minSummaryTokens } as BasicCompactionConfig
+}
+
 /** A token count this module accepts, or undefined for anything else. */
 function tokenCountOf(value: unknown, minimum: number): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= minimum ? value : undefined
@@ -777,8 +1002,8 @@ export function effectiveCompactionConfig(
   const headroomTokens = tokenCountOf(overrides.headroomTokens, MIN_HEADROOM_TOKENS)
   const explicitTokens = tokenCountOf(overrides.maxTokens, MIN_SUMMARY_TOKENS)
   const auto = overrides.auto === true
-  if (headroomTokens === undefined && explicitTokens === undefined && !auto) return forwarded
   const carried = forwarded as { readonly headroomTokens?: unknown; readonly maxTokens?: unknown }
+  if (headroomTokens === undefined && explicitTokens === undefined && !auto) return clampSummaryBudget(forwarded, engineGeneration)
   // The engine derives its summarization budget as `maxTokens ?? headroomTokens`
   // (`config.ts:76`), so lowering the headroom alone would squeeze the summary call
   // too — the exact trap the headroom doc warns about. Whenever an override is in
@@ -788,11 +1013,11 @@ export function effectiveCompactionConfig(
     ?? tokenCountOf(carried.maxTokens, MIN_SUMMARY_TOKENS)
     ?? tokenCountOf(carried.headroomTokens, MIN_SUMMARY_TOKENS)
     ?? OFFICIAL_HEADROOM_TOKENS
-  return {
+  return clampSummaryBudget({
     ...forwarded,
     ...(headroomTokens === undefined ? {} : { headroomTokens }),
     maxTokens,
-  }
+  } as BasicCompactionConfig, engineGeneration)
 }
 
 /**
@@ -986,7 +1211,7 @@ export function compactionLlm<T extends CompactionLlm>(
           const info = signal === undefined
             ? await real.resolveModelInfo(provider, model)
             : await real.resolveModelInfo(provider, model, signal)
-          if (!narrowing.enabled) return info
+          if (nativeSummaryCapacity.getStore() === true || !narrowing.enabled) return info
           // The engine calls this for the *session's* route when it prices
           // pressure, so `info.context` is the main capacity; the candidate is
           // that provider's group compaction model.
@@ -1105,7 +1330,7 @@ function windowNarrowingOf(ctx: Context, real: CompactionLlm, config: PolicyBear
     // Same merge order as resolveTargetPolicy: exact modelPolicies entry, then
     // row defaults, then the package constants. The engine prices the route it
     // is asked about, which is exactly the (provider, model) of this call.
-    policyFor: (provider: string, model: string) => resolveEnginePolicy(config, provider, model),
+    policyFor: (provider: string, model: string) => resolveEnginePolicy(config, provider, model, compactionUsesWholeWindow()),
     // The engine's `reservedCompletionTokens(header, info.defaultMaxTokens)` reads
     // the priced request envelope. The ALS binding carries the compacting
     // session, so an explicit per-request cap is visible exactly where the
@@ -1283,6 +1508,8 @@ async function mountEngine(
         + '; reporting the original shrink refusal instead',
       )
     }, {
+      summaryRoute: agent => manualCompactionRouteOf(ctx, agent),
+      wholeWindowPressure: compactionUsesWholeWindow(),
       manualRoute: agent => manualCompactionRouteOf(ctx, agent),
       ...(typeof (config as { maxTokens?: unknown }).maxTokens === 'number' ? { manualMaxTokens: (config as { maxTokens: number }).maxTokens } : {}),
       manualMeasure: agent => {
@@ -1419,8 +1646,16 @@ async function runReconcile(ctx: Context, state: CompactionRowState): Promise<vo
     return
   }
   state.missingRow = false
+  const forwarded = filterEngineConfig(forwardedConfig(entry), engineGeneration)
+  if (forwarded.dropped.length > 0 && state.droppedKeys !== forwarded.dropped.join(',')) {
+    state.droppedKeys = forwarded.dropped.join(',')
+    ctx.logger.warn(
+      `model-switch: the compaction-basic row carries ${forwarded.dropped.join(', ')}, which the loaded ${engineGeneration}-line engine rejects;`
+      + ' dropping them keeps the engine mountable',
+    )
+  }
   const config = composeCompactionConfig(
-    effectiveCompactionConfig(forwardedConfig(entry), thresholdOverridesOf(ctx)),
+    effectiveCompactionConfig(forwarded.config, thresholdOverridesOf(ctx)),
     currentCompactionRoute(ctx),
   )
   const signature = JSON.stringify(config)
@@ -1479,7 +1714,8 @@ function scheduleReconcile(ctx: Context, state: CompactionRowState, coalesce: bo
  * @param ctx - this row's context.
  */
 export async function apply(ctx: Context): Promise<void> {
-  const state: CompactionRowState = { chain: Promise.resolve(), queued: false, signature: null, engine: undefined, missingRow: false, lastMountAt: 0, deferredRemounts: 0 }
+  const state: CompactionRowState = { chain: Promise.resolve(), queued: false, signature: null, engine: undefined, missingRow: false, lastMountAt: 0, deferredRemounts: 0, droppedKeys: '' }
+  engineGeneration = await detectEngineGeneration()
   ctx.on('model-switch/settings-update', () => {
     void scheduleReconcile(ctx, state, true)
   }, { global: true })

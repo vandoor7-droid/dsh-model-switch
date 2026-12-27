@@ -43,6 +43,22 @@ export interface PlanPreviewBinding {
 /** Identities whose preview was already opened this process (official parity: ui-plan's store keeps them too). */
 const opened = new Set<string>()
 
+/** Bound on that identity set: it lives for the whole process. */
+export const PLAN_PREVIEW_OPENED_LIMIT = 256
+
+/**
+ * Remember one opened preview identity, oldest-first bounded.
+ * @param identity - value from {@link planPreviewIdentity}.
+ */
+function rememberOpened(identity: string): void {
+  opened.add(identity)
+  while (opened.size > PLAN_PREVIEW_OPENED_LIMIT) {
+    const oldest = opened.values().next()
+    if (oldest.done === true) return
+    opened.delete(oldest.value)
+  }
+}
+
 /**
  * Stable identity of one review's sidebar preview.
  * @param sessionId - session that owns the review.
@@ -88,7 +104,7 @@ export function createPlanPreviewBinding(slots: PlanPreviewSlots): PlanPreviewBi
   const open = (sessionId: SessionId, review: PlanReview, requestKey: string): boolean => {
     const face = faceOf(slots, sessionId)
     if (face === undefined) return false
-    opened.add(planPreviewIdentity(sessionId, review, requestKey))
+    rememberOpened(planPreviewIdentity(sessionId, review, requestKey))
     face.openReview(review, requestKey)
     return true
   }
@@ -103,7 +119,7 @@ export function createPlanPreviewBinding(slots: PlanPreviewSlots): PlanPreviewBi
       if (face === undefined) return () => undefined
       const mounted = face.hooks.sidebarMounted
       if (mounted.getSnapshot() !== undefined) {
-        opened.add(identity)
+        rememberOpened(identity)
         face.openReview(review, requestKey)
         return () => undefined
       }
@@ -114,7 +130,7 @@ export function createPlanPreviewBinding(slots: PlanPreviewSlots): PlanPreviewBi
         if (disposed || openedHere || opened.has(identity)) return
         if (mounted.getSnapshot() === undefined) return
         openedHere = true
-        opened.add(identity)
+        rememberOpened(identity)
         unsubscribe()
         face.openReview(review, requestKey)
       })

@@ -94,6 +94,16 @@ export function outputTierFor(window: number): number | undefined {
 export function engineSafeMaxOutput(window: number, policy: EnginePressurePolicy): number {
   if (!Number.isSafeInteger(window) || window <= 0) return 0
   const headroom = Math.max(0, Math.floor(policy.headroomTokens))
+  if (policy.wholeWindowPressure === true) {
+    const threshold = Math.floor(Math.min(window * policy.thresholdRatio, window - headroom))
+    if (threshold <= 0) return 0
+    // Keep at least one input token even though RC1 doesn't subtract the
+    // normal completion reservation when testing pressure.
+    if (policy.retainTail === false) return window - 1
+    if (policy.retainTokens !== undefined) return policy.retainTokens < threshold ? window - 1 : 0
+    // A larger reservation only REDUCES ratio-based retention on this line.
+    return window - 1
+  }
   if (policy.retainTokens !== undefined) {
     const retain = Math.max(0, Math.floor(policy.retainTokens))
     // An absolute retention at or above the window cap can never be below the threshold.
@@ -115,11 +125,11 @@ export function engineThresholdFor(window: number, reserved: number, policy: Eng
   if (!Number.isSafeInteger(reserved) || reserved < 0) return undefined
   const messageBudget = window - reserved
   if (messageBudget <= 0) return undefined
-  const pressureBudget = messageBudget - Math.max(0, Math.floor(policy.headroomTokens))
+  const pressureBudget = (policy.wholeWindowPressure === true ? window : messageBudget) - Math.max(0, Math.floor(policy.headroomTokens))
   if (pressureBudget <= 0) return undefined
   const thresholdTokens = Math.floor(Math.min(window * policy.thresholdRatio, pressureBudget))
   if (!Number.isFinite(thresholdTokens) || thresholdTokens <= 0) return undefined
-  const retainTokens = policy.retainTokens !== undefined
+  const retainTokens = policy.wholeWindowPressure === true && policy.retainTail === false ? 0 : policy.retainTokens !== undefined
     ? Math.max(0, Math.floor(policy.retainTokens))
     : Math.floor(messageBudget * (policy.retainRatio ?? ENGINE_RETAIN_RATIO))
   if (!Number.isFinite(retainTokens) || retainTokens >= thresholdTokens) return undefined

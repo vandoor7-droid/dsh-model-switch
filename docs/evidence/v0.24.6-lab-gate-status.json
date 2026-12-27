@@ -1,0 +1,111 @@
+{
+  "generatedAt": "2026-12-25T05:54:47.615Z",
+  "planeVersion": "dsh-model-switch@0.24.6",
+  "virtual": true,
+  "realQuota": "none",
+  "tarball": {
+    "path": "D:/tmp/dsh-model-switch-0.24.6.tgz",
+    "sha256": "8b3e9660dab5ba196d0a778dfdd58c2be7f7e59eef60a961660e0ee8ca2faaf3",
+    "bytes": 736028,
+    "files": 144,
+    "note": "完整 sha256 由本地对 tgz 计算；字节数 736028"
+  },
+  "alphaPlane": {
+    "lab": "D:/dsh-artifacts/ms-alpha4-lab",
+    "host": "@deepseek-ai/dsh@0.4.0-alpha.1",
+    "profile": "home/profiles/lab",
+    "installMethod": "extract-tarball-over-node_modules (pnpm 未参与，避免改动 .modules.yaml 的 pnpm@12.8.1 戳)",
+    "installedVersionVerified": "0.24.6",
+    "clientBundleHasAuxiliaryDelegation": true,
+    "knownSkew": "profile package.json 指向 0.24.6，pnpm-lock.yaml 仍记 0.24.2（未跑 pnpm install）；仅 lab 工件，后续若跑 install 会自行收敛",
+    "assertions": {
+      "planCardRejectWithFeedback": "PARTIAL — 计划审阅卡确实出现且回合被挂住（cardFound=true, extraRequestBeforeCard=false, 选项按钮文本为『拒绝』），说明 plan-review 提问链路可用；未取到的是『拒绝后带反馈的新一轮请求』：点『拒绝』走的是官方 dismiss（卡片关闭、回合停止、由聊天输入框接力），后续把反馈打进 composer 再发的那一步尚未跑通",
+      "threeCardsHidden": "PASS — 叶子标题判据（同一构建 8b3e9660…）：说明条=true，会话命名/时间线报告/自动审查三卡=false；证据 v0.24.6-alpha-delegation-gate.json + 截图 v0.24.6-alpha-delegated-hide.png",
+      "shortWindowCompactionUnknownKey": "not-run",
+      "pluginLoaded": "PASS — 装 0.24.6 后 capabilities 返回 auxiliaryDelegation={state:'official',tasks:['auto-review']}；plugin-rpc 200"
+    },
+    "boot": {
+      "host": "dsh web --port 3111 --no-open",
+      "dshHome": "D:/dsh-artifacts/ms-alpha4-lab/home",
+      "served": true,
+      "cookieBootstrap": "ok"
+    },
+    "openQuestion": "alpha.1 是否仍挂载 /api/plugin-rpc 路由，或该行在 alpha 平面加载失败；需读 host 的 loader 日志（当前 stdout 只有一行 URL）",
+    "rootCauseHypothesis": "该路径来自本仓库 src/capabilities-rpc.ts:337 的 scope.connection.fetch.register({path:'/api/plugin-rpc/model-switch'})；alpha.1 若未提供同名 connection.fetch 注册面，路由就不会挂载 → 客户端 auxiliary-delegation 探测在 alpha 平面恒 404",
+    "implication": "v0.24.6 的让位隐藏依赖这条同源 HTTP 探测；若在 alpha 平面不通，三张卡仍会渲染（断言②失败）",
+    "findings": {
+      "gatewayReachable": "是（settings/describe 200 / ok=true，说明 cookie/端口/网关都正常）",
+      "connectionFetchApiPresent": "是（@deepseek-ai/dsh-client-connection 0.4.0-alpha.1 与 rc.5 都有 registerFetchRoute，形状一致）",
+      "conclusion": "插件行在 alpha.1 平面未加载（命名空间缺席），而非路由改名",
+      "notYetDiskChecked": "尚未虚拟机核验工作区改动后的 alpha 载荷是否存在加载期错误；本轮只否定“路由改名”这一假设",
+      "payloadIs0246": {
+        "compactionChunkHasClampSummaryBudget": true,
+        "clientBundleHasAuxiliaryDelegation": true,
+        "note": "此前对 lib/index.js 查 filterEngineConfig 是查错了 bundle（该函数在 compaction 分块里），结论作废"
+      },
+      "lockSkew": "package.json=0.24.6 而 pnpm-lock.yaml 仍记 0.24.2；pnpm 未参与本次安装，属已知偏差（仅 lab）"
+    },
+    "bootNote": "关键：`dsh web` 等价于 `--profile web`，lab 必须用 `node bin.js lab --port … --no-open`；此前所有 404 都是 profile 起错。alpha 宿主唯一未激活的官方行是 session-title-llm（符合让位预期）。",
+    "fixFoundByGate": "客户端原先读 tools.status.auxiliaryModel，但 alpha 只在 capabilities.auxiliaryDelegation 报让位状态 → 已改为读 capabilities（保留旧形状兼容），tests/auxiliary-delegation.spec.ts 12→13 断言更新",
+    "evidence": {
+      "report": "docs/evidence/v0.24.6-alpha-delegation-gate.json",
+      "screenshot": "docs/screenshots/v0.24.6-alpha-delegated-hide.png",
+      "headings": [
+        "模型切换",
+        "对话路由",
+        "能力路由",
+        "审查豁免",
+        "全局配置组",
+        "供应商配置组",
+        "预览版说明"
+      ]
+    },
+    "installedVia": "pnpm 12.8.1（lab 自带戳）从 packs/ 的 0.24.6 tarball 安装；覆盖法与手工解包的旧记录作废",
+    "planFlowLearnings": [
+      "UI 必须先选工作区再开会话：lab HOME 无工作区时页面停在「选择一个工作区开始」，输入框不存在；可用 RPC workspace/create {request:{path}} 建一个，再点侧栏工作区",
+      "输入走 document.execCommand('insertText')；发送按钮 aria-label 是「发送消息」；计划模式用 /plan 命令（不是预设隔离）",
+      "会话实际模型是 probe-alt（不是 probe-main），map 键要按真实请求的 model 来配",
+      "route-probe 的 --map once 是「每进程第一次请求」而非「该模型第一次」：过早armed会被标题/首个回合吃掉；去掉 once 会让宿主无限重试（本轮跑到 2050 条请求，已及时杀掉）——正确做法是每次运行前重启探针并保留 once"
+    ],
+    "planFlowRunaway": "本次因去掉 once 造成 2050 条请求的重试环，已杀探针/驱动/宿主；lab 隔离环境，零真实额度",
+    "planCardFacts": {
+      "reviewCardMarker": "alpha 的审阅卡由 @deepseek-ai/dsh-client-ui-user-questions 渲染，标记是 [data-plan-review-key]；同时还有 [data-option-row]/[data-option-line]/[data-question-reply]/[data-reply-outcome] 与一个 textarea 反馈框",
+      "chatPreviewCard": "聊天里的计划预览卡用 [data-plan-card]（dsh-client-ui-plan），和审阅卡不是同一处——上一轮把它当成审阅卡判据是错的",
+      "optionLabels": "host 常量：REVIEW_ID='plan-review'、APPROVE_LABEL='Approve'、KEEP_PLANNING_LABEL='Keep planning'；页面里不存在『拒绝』字样，所以按『拒绝』找按钮必然为 0",
+      "blockingProblem": "上一轮探针回放 exit_plan_mode 后紧跟出现后续请求（body 从 72914 涨到 73289），说明工具已执行但立刻返回、未进入等待审批——要么 plan 模式下工具未被准入，要么 ask 未挂起"
+    },
+    "planGateRecipe": {
+      "validPlan": "载荷 plan 必须以单个 '# ' 开头：官方校验收紧为 /^#\\s+\\S/，用 '## ' 会被 ToolArgsError 拒掉（transcript 里可见 'requires a non-empty markdown plan starting with a # heading'）",
+      "toolArming": "route-probe 的 --map once 会被进程内第一个请求消费；若宿主先打 /v1/models（不入日志），once 会静默失效——本轮两次 runs 因此拿不到 tool 回放",
+      "remedy": "下一步：先不带 map 跑一次进 plan 模式并发出任务，再重启探针（加 once）在同一个会话里再发一次任务；或改为点『拒绝』后在 composer 输入反馈并发送，再断言探针收到含反馈的请求",
+      "reviewCardShape": "[data-plan-review-key] 卡片 + 选项按钮（Approve / Keep planning 常量，页面本地化为『拒绝』等）+ data-question-reply 提交控件"
+    }
+  },
+  "rc5Plane": {
+    "lab": "D:/dsh-artifacts/ms-rc5-lab",
+    "host": "@deepseek-ai/dsh@0.3.0-rc.5",
+    "installedVersion": "0.24.6（pnpm 12.8.1 从 packs/ 装同一份 736028B 构建）",
+    "assertions": {
+      "cardsVisible": "PASS — 无让位说明；会话命名模型 / 时间线报告模型 / 自动审查模型三卡均在（叶子标题判据）",
+      "approvePath": "not-run"
+    },
+    "evidence": {
+      "report": "docs/evidence/v0.24.6-rc5-cards-visible.json",
+      "screenshot": "docs/screenshots/v0.24.6-rc5-cards-visible.png"
+    }
+  },
+  "gateVerdict": "pending — 任一断言不过即停止：不打 tag、不发 npm",
+  "nextSteps": [
+    "启动 tools/route-probe.mjs --port 4732 --preset plan（alpha 平面），记录 JSONL 到 lab evidence",
+    "以 DSH_HOME=D:/dsh-artifacts/ms-alpha4-lab/home 启动无头 host，取 ?token=，跑 plugin-rpc tools 确认 0.24.6 加载",
+    "用 --tool exit_plan_mode 回放让计划卡出现；CDP 在反馈框填理由并点拒绝，断言探针收到新一轮请求且通知含反馈原文",
+    "断言三卡 DOM 不存在 + auxiliaryDelegatedNote 出现（截图）",
+    "短窗口会话验证压缩无 unknown key（检查 host 日志与探针）",
+    "rc.5 平面：lab-ui-rc5.mjs 回归（三卡渲染 + 批准路径）",
+    "全绿后提交、打 v0.24.6、push main + tag、核对 Actions/npmjs/npmmirror/Release"
+  ],
+  "blocker": "仍需：alpha 断言①（计划卡拒绝端到端）与③（短窗口压缩无 unknown key）；rc.5 批准路径回归。",
+  "nextDiagnostic": "读宿主插件清单（dsh-host-plugin-inventory 的状态文件或 loader 错误 sink）确认该行是 apply 抛错还是未选中；再决定是改加载兼容还是修安装方式",
+  "check": "pnpm run check 全绿：105 测试文件 / 1340 测试 + pack 闸门 + tsc/tsdown",
+  "oracleNote": "两平面用同一判据：叶子元素 textContent 精确匹配卡片标题。heading 判据在 rc.5 上漏判（卡片标题不是 heading 元素），全文子串判据在 alpha 上假阳性（说明条文本含三个任务名）——两者都已弃用。"
+}

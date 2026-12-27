@@ -27,6 +27,8 @@ export interface PlanPreviewBinding {
     /** Open once as soon as a Session is on screen; idempotent per review identity. */
     autoOpen(sessionId: SessionId, review: PlanReview, requestKey: string): () => void;
 }
+/** Bound on that identity set: it lives for the whole process. */
+export declare const PLAN_PREVIEW_OPENED_LIMIT = 256;
 /**
  * Stable identity of one review's sidebar preview.
  * @param sessionId - session that owns the review.

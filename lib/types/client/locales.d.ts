@@ -33,6 +33,8 @@ export declare const zh: {
     readonly autoReviewRouteHelp: "审查请求固定使用这里的 Provider/模型，与会话模型无关；保存后对下一次审查立即生效。";
     readonly autoReviewTakeoverWarning: "审查路由当前未接管（官方「自动审查」行仍占着唯一注册位）：工具调用会照常执行，但这些调用未经审查。重启 DSH 即可收敛；若重启后仍显示此提示，请把日志里的 fiber 链反馈给上游。";
     readonly autoReviewTakeoverNote: "官方「自动审查」组件已由本插件接管（提供可配置审查路由）；在插件管理里把它重新打开会被再次关闭，并在日志里留下一条记录。";
+    readonly auxiliaryDelegatedNote: "本机已启用官方辅助模型平面：命名、自动审查与时间线报告由官方接管，因此这三张卡片与组内的对应行已隐藏。";
+    readonly auxiliaryMigrationFailed: "辅助模型迁移未完成：部分任务仍由本插件接管，官方平面完全接管后这些卡片会消失。";
     readonly compaction: "压缩模型";
     readonly compactionFollow: "跟随会话模型";
     readonly compactionHelp: "为官方压缩（/compact 与官方自动压缩）指定摘要模型；关闭（两个字段都留空）时使用官方默认，即当前会话的目标模型。";

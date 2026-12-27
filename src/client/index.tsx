@@ -189,6 +189,14 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
   const switching = new Set<string>()
   const releasing = new Set<string>()
   /**
+   * Which switch a session's clearing timer belongs to.
+   *
+   * A second switch started inside the first window used to be exposed by the
+   * first window's timer: `releaseStale` then saw "not switching" and dropped the
+   * group the user had just entered. The timer only clears its own generation.
+   */
+  const switchGenerations = new Map<string, number>()
+  /**
    * Releases requested while this client was switching a session (or already writing
    * one). They used to be dropped, which left the stale group in place until a restart
    * put it back; each is retried once after the switching window closes.
@@ -268,7 +276,22 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
         )
       },
       switchTo: async (sessionId: string, _provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => {
+        const generation = (switchGenerations.get(sessionId) ?? 0) + 1
+        switchGenerations.set(sessionId, generation)
         switching.add(sessionId)
+        // The stored entry is written first because the Host applies the same rule
+        // right after; a refused switch therefore has to be rolled back. Otherwise
+        // the entry names a group the Host just blocked, and the next reconcile
+        // applies it — which is exactly the guard the over-threshold block exists
+        // to stop.
+        const previous = normalizeSessionGroupState(owned.getSnapshot().value?.sessionGroupState)[sessionId]
+        const restore = async (): Promise<void> => {
+          if (previous === undefined || previous.groupId === '') {
+            await saveSessionGroupStateFenced(owned, sessionId, '', undefined, { drop: true })
+            return
+          }
+          await saveSessionGroupStateFenced(owned, sessionId, previous.groupId, previous.home)
+        }
         try {
           // Session-local write: only this Session's state moves, so another
           // Session keeps its own group. The Host then applies it to the live agent.
@@ -279,10 +302,16 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
           const result = response.value as { status?: unknown; reason?: unknown } | undefined
           if (result?.status === 'blocked') throw new Error('switch-blocked')
           if (result?.status === 'unavailable' || result?.status === 'unknown-group') throw new Error('switch-unavailable')
+        } catch (cause) {
+          // A rollback that itself fails must not replace the reason the human
+          // needs; the refusal below is what the switcher reports.
+          await restore().catch(() => undefined)
+          throw cause
         } finally {
           // The projection lags the Host by a moment; do not read the old
-          // selection as "the user left the group" in that window.
-          setTimeout(() => { switching.delete(sessionId) }, 3000)
+          // selection as "the user left the group" in that window. Only the
+          // newest switch owns that window.
+          setTimeout(() => { if (switchGenerations.get(sessionId) === generation) switching.delete(sessionId) }, 3000)
         }
       },
       // The Session runs an ordinary provider while its stored state still names

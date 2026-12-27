@@ -232,15 +232,18 @@ export function bindAutoReviewSessionCorrelation(
  * `sessionProjections` injection before anything can catch it; when that fiber
  * chain breaks it throws `cannot get required service ... in inactive context`
  * (or, on older lines, `cannot get property ... without inject`) straight into
- * the tool call. `TRANSPORT` covers a reviewer that cannot reach its route at
- * all. A denial is a *return* (`{ kind: 'deny' }`), so it never matches.
+ * the tool call. A denial is a *return* (`{ kind: 'deny' }`), so it never matches.
+ *
+ * A reviewer that cannot reach its route is NOT one of these: its transport
+ * failure must keep failing closed, and matching a generic `TRANSPORT` substring
+ * also swallowed every unrelated listener's error on this waterfall — including
+ * one that refused on purpose.
  */
 const REVIEWER_INFRA_FAILURE_SIGNATURES = [
   'inactive context',
   'cannot get required service',
   'cannot get property',
   'without inject',
-  'TRANSPORT',
 ] as const
 
 /**
@@ -992,7 +995,10 @@ async function mountReviewer(ctx: Context): Promise<void> {
     let held: boolean
     if (presets.registered) held = true
     else if (gateReady) held = presets.reclaimRegistration()
-    else held = await mountGate() !== 'failed'
+    // `waiting` means the fiber has not applied yet, so nothing is held and no
+    // override is bound. Counting it as held also stopped the retry loop, and the
+    // capability snapshot then reported a reviewer that could not run.
+    else held = await mountGate() === 'applied'
     autoReviewStatus.held = held
     // Keep the continuous record in step with the user's own preset changes
     // from here on, then replay the selection a previous release had to give up

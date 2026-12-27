@@ -1,0 +1,16 @@
+{
+  "checkedAt": "2026-12-25T04:10:39.220Z",
+  "plane": "alpha 0.4.0-alpha.1",
+  "virtual": true,
+  "checks": {
+    "launched": true,
+    "entry": "模型切换",
+    "leafTitlesFound": 44,
+    "hasDelegatedNote": true,
+    "hasTitleCard": false,
+    "hasTimelineCard": false,
+    "hasAutoReviewCard": false,
+    "pass": true,
+    "screenshot": "D:\\dsh-artifacts\\ms-alpha4-lab\\evidence\\gate-alpha-0246-leaf.png"
+  }
+}

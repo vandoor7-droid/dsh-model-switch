@@ -70,6 +70,8 @@ function face(options?: {
   vision?: { provider?: string; model?: string }
   timelineReport?: { provider?: string; model?: string; reasoningEffort?: string; maxTokens?: number }
   compactionThreshold?: { headroomTokens?: number; maxTokens?: number }
+  /** Declare the official auxiliary-model plane, as a Host that ships it does. */
+  auxiliaryOfficial?: true
   saveSubagent?: ReturnType<typeof vi.fn>
   saveCapability?: ReturnType<typeof vi.fn>
   saveProviderGroup?: ReturnType<typeof vi.fn>
@@ -101,6 +103,9 @@ function face(options?: {
     t: (key: string) => key,
     capabilities: {
       centralSubagentRouting: { available: true },
+      ...(options?.auxiliaryOfficial === true
+        ? { auxiliaryDelegation: { state: 'official' as const, tasks: ['session-title' as const] } }
+        : {}),
     },
     useAutoReviewSettings: () => autoReviewSettings,
     useCompactionSettings: () => compactionSettings,
@@ -214,6 +219,43 @@ function subagentOps(mock: ReturnType<typeof vi.fn>): readonly { field: string; 
 function capabilityOps(mock: ReturnType<typeof vi.fn>): readonly { field: string; value?: unknown }[] {
   return (mock.mock.calls.at(-1)?.[1] ?? []) as readonly { field: string; value?: unknown }[]
 }
+describe('official auxiliary plane', () => {
+  it('hides the three delegated capability cards and says why', () => {
+    const markup = renderSettings({ auxiliaryOfficial: true })
+    expect(markup).toContain('auxiliaryDelegatedNote')
+    // Each card renders its title as a plain text node; a route nothing reads must
+    // not be offered at all.
+    for (const label of ['autoReview', 'sessionTitle', 'timelineReport']) {
+      expect(markup).not.toMatch(new RegExp('<span[^>]*>' + label + '</span>'))
+    }
+  })
+
+  it('also hides delegated controls in the expanded provider group editor', async () => {
+    const { container } = await mountSettings({
+      auxiliaryOfficial: true,
+      providerGroups: [entryOf('codex', {
+        autoReviewProvider: 'codex', autoReviewModel: 'gpt-review',
+        titleProvider: 'codex', titleModel: 'gpt-title',
+        timelineReportProvider: 'codex', timelineReportModel: 'gpt-main',
+        compactProvider: 'codex', compactModel: 'gpt-compact',
+      })],
+    })
+    await act(async () => { headerOf(container, 'providerGroupsCard')?.click() })
+    expect(container.innerHTML).toContain('providerGroupsBodyHelp')
+    for (const label of ['autoReview', 'sessionTitle', 'timelineReport']) {
+      expect(switchByLabel(container, label)).toBeUndefined()
+    }
+    expect(buttonsOf(container).filter(button => button.getAttribute('aria-label') === 'compaction')).toHaveLength(2)
+    expect(buttonsOf(container).filter(button => button.getAttribute('aria-label') === 'subagent')).toHaveLength(2)
+  })
+
+  it('keeps them when this plugin still owns the plane', () => {
+    const markup = renderSettings()
+    expect(markup).not.toContain('auxiliaryDelegatedNote')
+    expect(markup).toMatch(/<span[^>]*>autoReview</)
+  })
+})
+
 describe('Model Switch settings menu', () => {
   it('no longer renders the removed Web search and image generation cards', () => {
     const markup = renderSettings({ providerGroups: [entryOf('codex', {})] })

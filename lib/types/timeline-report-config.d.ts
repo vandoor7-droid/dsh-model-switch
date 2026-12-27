@@ -54,7 +54,7 @@ export declare const REPORT_MAX_TOKENS_TARGET = 8192;
 /** The official row id, used when the package name is absent from the entry. */
 export declare const TIMELINE_ROW_ID = "timeline-experimental";
 /** Why this adapter stayed out of the way. */
-export type TimelineReportConfigSkip = 'no-row' | 'no-seam' | 'rejected';
+export type TimelineReportConfigSkip = 'no-row' | 'no-seam' | 'rejected' | 'reconcile-failed';
 /** Live adapter state, surfaced next to the settings card. */
 export interface TimelineReportConfigStatus {
     /** Whether the running row currently carries the value this plugin wants. */

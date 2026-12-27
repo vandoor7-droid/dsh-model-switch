@@ -14,6 +14,7 @@ export declare const zh: {
     readonly 'menu.headroomOfficial': "压缩预留 官方 {headroom}";
     readonly 'menu.overThreshold': "需先压缩才能切换";
     readonly 'menu.unavailable': "该组当前不可用";
+    readonly 'menu.noWindow': "该组的模型窗口尚未就绪";
     readonly 'error.action': "切换失败：{message}";
     readonly 'error.rejected': "设置被拒绝，请重试";
     readonly 'error.blocked': "该组窗口已超出当前上下文，请先压缩";
@@ -34,6 +35,7 @@ export declare const en: {
     readonly 'menu.headroomOfficial': "headroom official {headroom}";
     readonly 'menu.overThreshold': "Compact before switching";
     readonly 'menu.unavailable': "This group is unavailable right now";
+    readonly 'menu.noWindow': "This group cannot price its window yet";
     readonly 'error.action': "Switch failed: {message}";
     readonly 'error.rejected': "The settings write was refused; try again";
     readonly 'error.blocked': "The group window is below the current context; compact first";
@@ -62,6 +64,7 @@ export declare const groupSwitchLocale: {
         readonly 'menu.headroomOfficial': "压缩预留 官方 {headroom}";
         readonly 'menu.overThreshold': "需先压缩才能切换";
         readonly 'menu.unavailable': "该组当前不可用";
+        readonly 'menu.noWindow': "该组的模型窗口尚未就绪";
         readonly 'error.action': "切换失败：{message}";
         readonly 'error.rejected': "设置被拒绝，请重试";
         readonly 'error.blocked': "该组窗口已超出当前上下文，请先压缩";
@@ -82,6 +85,7 @@ export declare const groupSwitchLocale: {
         readonly 'menu.headroomOfficial': "headroom official {headroom}";
         readonly 'menu.overThreshold': "Compact before switching";
         readonly 'menu.unavailable': "This group is unavailable right now";
+        readonly 'menu.noWindow': "This group cannot price its window yet";
         readonly 'error.action': "Switch failed: {message}";
         readonly 'error.rejected': "The settings write was refused; try again";
         readonly 'error.blocked': "The group window is below the current context; compact first";

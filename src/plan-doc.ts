@@ -135,6 +135,44 @@ const planSeqs = new Map<string, number>()
 const planPaths = new Map<string, string>()
 
 /**
+ * Bound on both per-process plan caches.
+ *
+ * They live as long as the Host process and are keyed per session, so without
+ * a bound every session this Host ever opens would stay resident forever.
+ */
+export const PLAN_MEMORY_LIMIT = 256
+
+/**
+ * Write one bounded, oldest-first cache entry.
+ * @param map - the cache being written.
+ * @param key - the entry key.
+ * @param value - its value.
+ */
+function rememberBounded<K, V>(map: Map<K, V>, key: K, value: V): void {
+  map.set(key, value)
+  while (map.size > PLAN_MEMORY_LIMIT) {
+    const oldest = map.keys().next()
+    if (oldest.done === true) return
+    map.delete(oldest.value)
+  }
+}
+
+/**
+ * Record a plan-call seq without ever moving a session's pointer backwards.
+ *
+ * The tap and the cold read both answer from this cache, and a slow cold read
+ * can finish after a newer call was already tapped. Overwriting there would
+ * send the next resolve (and any document write) to the previous plan.
+ * @param sessionId - the owning session.
+ * @param seq - the seq that was observed.
+ */
+function rememberPlanSeq(sessionId: string, seq: number): void {
+  const previous = planSeqs.get(sessionId)
+  if (previous !== undefined && seq <= previous) return
+  rememberBounded(planSeqs, sessionId, seq)
+}
+
+/**
  * Record every plan call this process sees.
  *
  * The tap is the cheap path: a plan reviewed in a live session is answered from
@@ -152,8 +190,7 @@ export function watchPlanCalls(ctx: Context): void {
     if (sessionId === '') return
     const seq = newestPlanCallSeq([event])
     if (seq === undefined) return
-    const previous = planSeqs.get(sessionId)
-    if (previous === undefined || seq > previous) planSeqs.set(sessionId, seq)
+    rememberPlanSeq(sessionId, seq)
   })
 }
 
@@ -194,7 +231,7 @@ async function persistPlan(
     plan,
   })
   if (written === undefined) return undefined
-  planPaths.set(key, written.path)
+  rememberBounded(planPaths, key, written.path)
   return written.path
 }
 
@@ -231,8 +268,9 @@ export async function resolvePlanEvent(ctx: Context, payload: unknown): Promise<
   const wanted = textOf(body?.['callId'])
   const call = await locatePlanCall(session, from, wanted)
   if (call === undefined) return { readable: false }
-  // Remembered, so a second click does not read the log again.
-  planSeqs.set(sessionId, call.seq)
+  // Remembered, so a second click does not read the log again. Guarded, because
+  // a call tapped while this cold read ran may already be newer than `call`.
+  rememberPlanSeq(sessionId, call.seq)
   const path = persist ? await persistPlan(session, sessionId, call) : undefined
   return path === undefined ? { readable: true, seq: call.seq } : { readable: true, seq: call.seq, path }
 }

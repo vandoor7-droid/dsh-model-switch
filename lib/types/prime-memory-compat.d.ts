@@ -36,7 +36,7 @@ export declare const inject: string[];
  * `no-route` means the route itself is unset; `live-unavailable` means the
  * memory plugin's live seam was unreachable (slow boot, retries exhausted).
  */
-export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'live-unauthorized' | 'live-absent' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected';
+export type PrimeMemoryRouteSkip = 'user-set' | 'no-route' | 'live-unavailable' | 'live-unauthorized' | 'live-absent' | 'no-row' | 'no-service' | 'no-seam' | 'live-rejected' | 'reconcile-failed';
 /** Live adapter state, surfaced next to the settings card. */
 export interface PrimeMemoryCompatStatus {
     /** Whether at least one write reached the memory plugin's settings. */
@@ -75,8 +75,34 @@ export declare const primeMemoryCompatStatus: PrimeMemoryCompatStatus;
  * @param documentPath - the profile patch document that holds the memory row.
  * @returns what happened, so the caller can log it without guessing.
  */
-export declare function clearStaticPin(documentPath: string): Promise<'cleared' | 'absent' | 'missing'>;
-export declare function writeStaticPin(documentPath: string, provider: string, model: string): Promise<'written' | 'unchanged' | 'missing'>;
+/** One `llm.provider`/`llm.model` pair a static pin carries. */
+export interface StaticPin {
+    readonly provider: string;
+    readonly model: string;
+}
+/**
+ * Remove the static pin from the memory row.
+ *
+ * The adapter used to delete any `llm:` block on that row, so a pin the human wrote
+ * by hand disappeared on the next confirmed live write. `expected` is what makes
+ * this safe: only a block naming exactly that route is removed.
+ * @param documentPath - the profile patch document that holds the memory row.
+ * @param expected - the route this adapter wrote; omit to remove whatever is there.
+ * @returns what happened, so the caller can log it without guessing.
+ */
+export declare function clearStaticPin(documentPath: string, expected?: StaticPin): Promise<'cleared' | 'absent' | 'missing' | 'foreign'>;
+/**
+ * Write the static pin into the memory row.
+ *
+ * This is the fallback for a host whose live RPC never confirms: the pin is read
+ * only at plugin start, so it must be written in a form the loader can parse, and
+ * it must never be a value this adapter would not itself accept back.
+ * @param documentPath - the profile patch document that holds the memory row.
+ * @param provider - the provider id to pin.
+ * @param model - the model id to pin.
+ * @returns what happened, so the caller can log it without guessing.
+ */
+export declare function writeStaticPin(documentPath: string, provider: string, model: string): Promise<'written' | 'unchanged' | 'missing' | 'invalid'>;
 /**
  * The live section inside a settings-form value.
  *
@@ -150,6 +176,14 @@ export declare function memoryLiveMatchesRoute(value: unknown, provider: string,
  * authentication refusal from an absent endpoint; the caller then falls back to
  * the host settings form instead of treating both as "plugin not installed".
  */
+/**
+ * Deadline for one loopback RPC.
+ *
+ * The whole retry budget is built on "a failed call returns": a loopback
+ * handler that accepts the socket and never answers would otherwise hang the
+ * pump forever, and with it every later replay and the static-pin fallback.
+ */
+export declare const MEMORY_RPC_TIMEOUT_MS = 4000;
 export declare function pushMemoryRoute(ctx: Context, route: {
     provider: string;
     model: string;

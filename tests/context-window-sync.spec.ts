@@ -81,6 +81,17 @@ describe('narrowContextWindow', () => {
       .toEqual({ kind: 'narrowed', contextWindow: 64_000, thresholdTokens: 51_200 })
   })
 
+  it('prices no retention at all on a line that keeps no verbatim tail', () => {
+    // The alpha line defaults `retainTail` to false: a checkpoint carries quoted
+    // recent dialogue instead of a raw tail, so `retainTokens < thresholdTokens`
+    // is not an invariant there and refusing the window would disable compaction.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 64_000 }, { ...bare, retainTail: false, retainTokens: 51_200 }))
+      .toEqual({ kind: 'narrowed', contextWindow: 64_000, thresholdTokens: 51_200 })
+    // A line that DOES keep a tail still has to satisfy it.
+    expect(narrowContextWindow({ contextWindow: 200_000 }, { contextWindow: 64_000 }, { ...bare, retainTail: true, retainTokens: 51_200 }))
+      .toEqual({ kind: 'kept', reason: 'retention-exceeds-threshold' })
+  })
+
   it('keeps a degenerate threshold out entirely', () => {
     // thresholdRatio so small the threshold would floor to 0: nothing can be
     // retained under it, and the engine's own ratio guard rejects 0 anyway.
@@ -107,6 +118,20 @@ describe('resolveEnginePolicy', () => {
     expect(resolveEnginePolicy(config, 'p', 'm')).toEqual({ headroomTokens: 0, thresholdRatio: 0.5, retainTokens: 12 })
     // A non-matching target keeps the row defaults, not another entry's override.
     expect(resolveEnginePolicy(config, 'p', 'nothere')).toEqual({ headroomTokens: 1000, thresholdRatio: 0.5, retainRatio: 0.16 })
+  })
+
+  it('carries the tail switch of a line that has one, and omits it otherwise', () => {
+    expect(resolveEnginePolicy({ retainTail: false }, 'p', 'm')).toEqual({ headroomTokens: 65_536, thresholdRatio: 0.8, retainRatio: 0.16, retainTail: false })
+    expect(resolveEnginePolicy({ modelPolicies: [{ provider: 'p', model: 'm', retainTail: true }] }, 'p', 'm').retainTail).toBe(true)
+    // The release line has no such key, so nothing is invented for it.
+    expect('retainTail' in resolveEnginePolicy(undefined, 'p', 'm')).toBe(false)
+  })
+
+  it('lets a malformed override fall back to the row value instead of the default', () => {
+    // A hand-edited file can carry a string where a number belongs; the row-level
+    // value is what the deployment actually configured, so it must win.
+    const config = { retainRatio: 0.3, modelPolicies: [{ provider: 'p', model: 'm', retainRatio: '0.1' }] }
+    expect(resolveEnginePolicy(config, 'p', 'm').retainRatio).toBe(0.3)
   })
 
   it('prefers retainTokens over retainRatio like resolveRetention', () => {
@@ -201,5 +226,14 @@ describe('planEffectiveContext', () => {
     const plan = planEffectiveContext({ nativeWindowTokens: 960_000, windowSync: false, reservedCompletionTokens: 32_768, policy: DEFAULT_ENGINE_POLICY, autoHeadroom: false })
     expect(plan).toMatchObject({ effectiveWindowTokens: 960_000, narrowed: false, headroomTokens: 65_536, headroomSource: 'official', autoApplied: false, thresholdTokens: 768_000 })
     expect(planEffectiveContext({ nativeWindowTokens: 0, windowSync: true, reservedCompletionTokens: 0, policy: DEFAULT_ENGINE_POLICY, autoHeadroom: true })).toBeUndefined()
+  })
+})
+
+
+describe('RC1 full-window pressure formula', () => {
+  it('does not subtract normal completion reservation from pressure', () => {
+    const input = { windowTokens: 200_000, reservedCompletionTokens: 16_384, thresholdRatio: 0.8 }
+    expect(autoHeadroomPolicy(input)?.headroomTokens).toBe(23_616)
+    expect(autoHeadroomPolicy({ ...input, wholeWindowPressure: true })).toMatchObject({ headroomTokens: 40_000, thresholdTokens: 160_000, reachesRatio: true })
   })
 })

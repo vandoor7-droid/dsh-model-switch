@@ -18,6 +18,7 @@
  * @module
  */
 
+import { compactionUsesWholeWindow } from './compatibility.js'
 import type { Context } from '@deepseek-ai/cordis'
 import { type GroupOption, type GroupSwitchView } from './group-switch.js'
 import { narrowContextWindow, resolveEnginePolicy, type RouteCapacity } from './context-window-sync.js'
@@ -76,7 +77,7 @@ export async function answerGroupView(
   // The engine prices its budgets from the row's own config merged for the exact
   // route it is asked about; using a different recipe would let the switcher
   // advertise a window the engine would then reject with TargetPressureConfigError.
-  const policy = resolveEnginePolicy(officialConfig(ctx), header.provider, header.model)
+  const policy = resolveEnginePolicy(officialConfig(ctx), header.provider, header.model, compactionUsesWholeWindow())
   const ids = groupIdsOf(settings?.providerGroups, settings?.providerGroupExtras, provider)
   const pin = sessionId === '' ? undefined : settings?.sessionGroupPins?.[sessionId]
   const pinned = pin !== undefined && pin.provider === provider ? pin.groupId : ''

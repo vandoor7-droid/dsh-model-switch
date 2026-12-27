@@ -51,8 +51,10 @@ export interface GoalRemote {
 /** Outcome of setting a plan as the session's goal. */
 export type GoalHandoff = {
     readonly kind: 'created';
+    readonly ref?: GoalRef;
 } | {
     readonly kind: 'replaced';
+    readonly ref?: GoalRef;
 }
 /** The deployment mounts no goal service; the caller must not proceed. */
  | {
@@ -170,3 +172,17 @@ export declare function goalObjectiveFor(sessionId: string, _ref: PlanDocumentRe
  * @returns Whether the goal now tracks this plan, or why it does not.
  */
 export declare function setPlanAsGoal(remote: GoalRemote | undefined, sessionId: string, plan: string, ref: PlanDocumentRef, pointer: PlanEventPointer): Promise<GoalHandoff>;
+/**
+ * Drop a goal this card armed, when the answer it was armed for never landed.
+ *
+ * The order (arm, then answer) is what keeps a refused approval from leaving
+ * unapproved work tracked. The reverse case exists too: the goal was armed and
+ * the answer was refused terminally (another client already settled the review),
+ * and the armed goal would keep driving a plan nobody approved. Best effort —
+ * the refusal itself is what the human needs to see.
+ * @param remote - the released goal remote, absent when no goal package is mounted.
+ * @param sessionId - the session that owns the goal.
+ * @param ref - the goal identity returned by {@link setPlanAsGoal}.
+ * @returns whether the goal was dropped.
+ */
+export declare function clearArmedGoal(remote: GoalRemote | undefined, sessionId: string, ref: GoalRef | undefined): Promise<boolean>;

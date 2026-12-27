@@ -36,6 +36,8 @@ export declare function readBridgeStatus(path: string): BridgeStatus | undefined
 /** Read the package now linked from the profile's `node_modules`. */
 export declare function readInstalledPackage(profileDir: string, packageName: string): InstalledPackage | undefined;
 /** Read the managed-alias registry; malformed input means none are owned. */
+export declare const BRIDGE_ALIAS_LIMIT = 32;
+/** Read the managed-alias registry; malformed input means none are owned. */
 export declare function readAliasRegistry(profileDir: string): Set<string>;
 /** Whether this bridge, not merely a symlink shape, owns a path. */
 export declare function isManagedAlias(profileDir: string, path: string, managed?: Set<string>): boolean;

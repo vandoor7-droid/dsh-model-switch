@@ -102,6 +102,21 @@ class PressureEngine extends RefusingEngine {
   }
 }
 
+/**
+ * The alpha line's shape: no `compactRegion` at all, only the private
+ * `compactRange` step its pressure, model-switch and overflow paths call.
+ */
+class RangeOnlyEngine extends RefusingEngine {
+  override async compactRegion(_start: unknown, _end: unknown, _agent: unknown, _signal?: AbortSignal): Promise<string> {
+    throw new Error('the alpha line has no compactRegion step')
+  }
+
+  async compactRange(start: unknown, end: unknown, agent: unknown, signal?: AbortSignal): Promise<string> {
+    // The real summarize+refuse body, reached past this class's own override.
+    return super.compactRegion(start, end, agent, signal)
+  }
+}
+
 /** One wrapped engine over a recording adapter, with both retry diagnostics. */
 function bench(options: {
   refusals?: number
@@ -110,6 +125,8 @@ function bench(options: {
   route?: { provider: string; model: string }
   frozen?: boolean
   pressure?: boolean
+  /** Mount the alpha line's shape: only `compactRange`, no `compactRegion`. */
+  rangeOnly?: boolean
 } = {}) {
   RefusingEngine.refusals = options.refusals ?? 0
   RefusingEngine.failure = options.failure ?? refusal(1999, 1966)
@@ -119,7 +136,7 @@ function bench(options: {
   const events: ShrinkRetryEvent[] = []
   const failures: ShrinkRetryFailure[] = []
   const proxy = compactionLlm(llm, () => options.route)
-  const base = options.pressure ? PressureEngine : RefusingEngine
+  const base = options.rangeOnly === true ? RangeOnlyEngine : options.pressure === true ? PressureEngine : RefusingEngine
   const Bound = sessionBoundEngine(base as never, event => { events.push(event) }, event => { failures.push(event) }) as unknown as typeof RefusingEngine
   return { engine: new Bound(proxy), seen, events, failures }
 }
@@ -169,6 +186,16 @@ describe('sessionBoundEngine shrink retry', () => {
   it('retries once with the summary capped below the refused span', async () => {
     const { engine, seen, events } = bench({ refusals: 1 })
     await expect(engine.compactRegion(1, 2, { session: { id: 's1' } })).resolves.toBe('compacted')
+    expect(seen.map(request => request.maxTokens)).toEqual([65_536, 885])
+    expect(events).toEqual([{ sessionId: 's1', framed: 1999, shadowed: 1966, cap: 885 }])
+  })
+
+  it('wraps the alpha line\'s private compactRange step too', async () => {
+    // Pressure, model-switch and overflow on the alpha line call this step directly,
+    // so wrapping only `compactRegion` would miss every automatic trigger there.
+    const { engine, seen, events } = bench({ refusals: 1, rangeOnly: true })
+    const range = engine as unknown as { compactRange: (start: unknown, end: unknown, agent: unknown) => Promise<string> }
+    await expect(range.compactRange(1, 2, { session: { id: 's1' } })).resolves.toBe('compacted')
     expect(seen.map(request => request.maxTokens)).toEqual([65_536, 885])
     expect(events).toEqual([{ sessionId: 's1', framed: 1999, shadowed: 1966, cap: 885 }])
   })

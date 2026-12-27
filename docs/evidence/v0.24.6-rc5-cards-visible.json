@@ -1,0 +1,25 @@
+{
+  "checkedAt": "2026-12-25T04:09:27.301Z",
+  "plane": "rc.5 0.3.0-rc.5",
+  "virtual": true,
+  "checks": {
+    "launched": true,
+    "entry": "模型切换",
+    "headings": [
+      "模型切换",
+      "对话路由",
+      "能力路由",
+      "审查豁免",
+      "全局配置组",
+      "供应商配置组",
+      "预览版说明"
+    ],
+    "leafTitlesFound": 53,
+    "hasDelegatedNote": false,
+    "hasTitleCard": true,
+    "hasTimelineCard": true,
+    "hasAutoReviewCard": true,
+    "pass": true,
+    "screenshot": "D:\\dsh-artifacts\\ms-rc5-lab\\evidence\\gate-rc5-0246.png"
+  }
+}

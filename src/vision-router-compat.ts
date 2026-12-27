@@ -30,7 +30,7 @@ export const name = 'model-switch-vision-router-compat'
 export const inject = ['loader']
 
 /** Why the adapter stayed out of the way. */
-export type VisionRouterRouteSkip = 'no-row' | 'no-route' | 'no-seam' | 'rejected'
+export type VisionRouterRouteSkip = 'no-row' | 'no-route' | 'no-seam' | 'rejected' | 'reconcile-failed'
 
 /** Live adapter state, surfaced next to the settings card. */
 export interface VisionRouterCompatStatus {
@@ -125,7 +125,7 @@ export function installVisionRouterCompat(
     timers.push(timer)
   }
 
-  const run = async (): Promise<void> => {
+  const pass = async (): Promise<void> => {
     if (pending !== undefined) return pending
     const editor = editorOf(ctx)
     if (editor === undefined || typeof editor.entries !== 'function' || typeof editor.edit !== 'function') {
@@ -196,6 +196,22 @@ export function installVisionRouterCompat(
       }
     })()
     return pending
+  }
+
+  /**
+   * Run one reconcile pass, recording a fault instead of throwing it.
+   *
+   * `routeOf` and the config reads reach live services that can throw, and the
+   * pump and the loader listeners call this without awaiting it: a rejection
+   * there is an unhandled rejection at host level, not a skipped route.
+   */
+  const run = async (): Promise<void> => {
+    try {
+      await pass()
+    } catch (cause: unknown) {
+      visionRouterCompatStatus.routeSkipped = 'reconcile-failed'
+      ctx.logger.warn(`model-switch: could not reconcile the dsh-vision-router backend chain (${String(cause)})`)
+    }
   }
 
   const replay = (): boolean => {

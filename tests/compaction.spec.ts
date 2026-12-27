@@ -851,3 +851,81 @@ describe('manual compactNow explicit session binding', () => {
     expect(engine.config).toMatchObject({ summarizationProvider: 'conversation', summarizationModel: 'conversation-model', maxTokens: 65_536 })
   })
 })
+
+
+describe('RC1 model-switch pressure and routed summary sizing', () => {
+  const agent = { session: { id: 's', requestHeader: () => ({ config: { provider: 'main', model: 'long', maxTokens: 128_000 } }) } }
+  const switched = { config: { provider: 'main', model: 'short', maxTokens: 2_048 } }
+  const summarizeRoute = { provider: 'compact', model: 'real-summary' }
+  const signal = new AbortController().signal
+
+  it('prices the proposed header for direct pre-switch pressure, and forwards the call exactly once', async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const lookups: string[] = []
+    const fail = new Error('post-compaction failure')
+    class Engine {
+      config: Record<string, unknown> = { thresholdRatio: 0.8, headroomTokens: 65_536, maxTokens: 2_048, modelPolicies: [] }
+      ctx = { llm: { async resolveModelInfo(provider: string, model: string) {
+        lookups.push(`${provider}/${model}`)
+        return { provider, id: model, name: model, context: { contextWindow: 16_384 }, defaultMaxTokens: 2_048 }
+      } } }
+      async compactIfNeeded(): Promise<null> { return null }
+      async compactPressure(_agent: unknown, header: unknown, actualSignal: AbortSignal, requireBelow: boolean): Promise<never> {
+        seen.push({ header, actualSignal, requireBelow, ...this.config })
+        throw fail
+      }
+    }
+    const Bound = sessionBoundEngine(Engine as never, undefined, undefined, {
+      autoHeadroom: () => true, wholeWindowPressure: true, summaryRoute: () => summarizeRoute,
+    }) as unknown as typeof Engine
+    const engine = new Bound()
+    const base = engine.config
+    await expect(engine.compactPressure(agent, switched, signal, true)).rejects.toBe(fail)
+    expect(lookups).toEqual(['main/short'])
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      header: switched, actualSignal: signal, requireBelow: true,
+      headroomTokens: 3_276, maxTokens: 2_048,
+      summarizationProvider: 'compact', summarizationModel: 'real-summary',
+    })
+    expect(engine.config).toBe(base)
+  })
+
+  it('resolves and fits the actual summary route before the automatic stream, without erasing model policies', async () => {
+    const lookups: string[] = []
+    const sent: Array<Record<string, unknown>> = []
+    class Engine {
+      config: Record<string, unknown> = {
+        summarizationProvider: 'main', summarizationModel: 'long', maxTokens: 65_536, minSummaryTokens: 16_384,
+        modelPolicies: [{ provider: 'main', model: 'long', maxTokens: 16_384, thresholdRatio: 0.75 }],
+      }
+      ctx = { llm: {
+        async resolveModelInfo(provider: string, model: string) {
+          lookups.push(`${provider}/${model}`)
+          return { provider, id: model, name: model, context: { contextWindow: provider === 'compact' ? 200_000 : 1_000_000 } }
+        },
+        stream(options: Record<string, unknown>) { sent.push(options); return (async function* () {})() },
+      } }
+      async compactIfNeeded(agent: any): Promise<unknown> { return this.summarize({}, agent) }
+      protected async summarize(_input: unknown, _agent: unknown): Promise<unknown> {
+        const policy = (this.config.modelPolicies as Record<string, unknown>[])[0] ?? {}
+        const resolved = { ...this.config, ...policy }
+        const info = await this.ctx.llm.resolveModelInfo(String(resolved.summarizationProvider), String(resolved.summarizationModel))
+        // A narrow summary model requires omission before sending; the selected
+        // route needs to be known here, not only in stream().
+        const inputTokens = info.context.contextWindow === 200_000 ? 170_000 : 500_000
+        const requested = Number(resolved.maxTokens)
+        const fitted = Math.min(requested, Math.floor((info.context.contextWindow - inputTokens) * 0.75))
+        for await (const _ of this.ctx.llm.stream({ provider: resolved.summarizationProvider, model: resolved.summarizationModel, maxTokens: fitted, inputTokens, thresholdRatio: resolved.thresholdRatio })) { /* drain */ }
+        return fitted
+      }
+    }
+    const Bound = sessionBoundEngine(Engine as never, undefined, undefined, { summaryRoute: () => summarizeRoute }) as unknown as typeof Engine
+    const engine = new Bound()
+    const original = engine.config
+    await expect(engine.compactIfNeeded(agent)).resolves.toBe(16_384)
+    expect(lookups).toEqual(['compact/real-summary'])
+    expect(sent).toEqual([{ provider: 'compact', model: 'real-summary', maxTokens: 16_384, inputTokens: 170_000, thresholdRatio: 0.75 }])
+    expect(engine.config).toBe(original)
+  })
+})

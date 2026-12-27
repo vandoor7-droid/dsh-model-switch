@@ -220,5 +220,9 @@ export function uniquePlanName(dir: string, name: string): string {
     const candidate = `${stem}-${index}.md`
     if (!existsSync(join(dir, candidate))) return candidate
   }
-  return name
+  // Every short suffix is taken (the name has second precision, so ten plans
+  // written inside one second land here). Returning the preferred name would
+  // silently overwrite the first document, so the fallback stays unique too.
+  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  return `${stem}-${stamp}.md`
 }

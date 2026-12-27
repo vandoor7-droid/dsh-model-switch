@@ -11,11 +11,20 @@ function bench(options: {
   revision?: number
   groups?: readonly ProviderGroupEntry[] | undefined
   refusals?: number
+  /** false models a form whose first describe has not landed yet. */
+  answered?: boolean
 } = {}) {
   let revision = options.revision ?? 7
   let groups = options.groups
   let refusals = options.refusals ?? 0
+  let answered = options.answered ?? true
   const mutate = vi.fn(async (ops: readonly { op: string; path: readonly string[]; value?: unknown }[], expectedRevision?: number) => {
+    // An empty op list is the official recovery read, not a write.
+    if (ops.length === 0) {
+      answered = true
+      revision += 1
+      return true
+    }
     if (expectedRevision !== revision) return false
     if (refusals > 0) {
       refusals -= 1
@@ -30,7 +39,9 @@ function bench(options: {
     return true
   })
   const form: ProviderGroupForm = {
-    getSnapshot: () => ({ revision, value: groups === undefined ? undefined : { providerGroups: groups } }),
+    // An answered namespace with no `providerGroups` key is a genuinely empty list;
+    // an unanswered form is `value: undefined`, which is what must never be written.
+    getSnapshot: () => (answered ? { revision, value: groups === undefined ? {} : { providerGroups: groups } } : { revision: undefined, value: undefined }),
     mutate: mutate as unknown as ProviderGroupForm['mutate'],
   }
   return { form, mutate, groups: () => groups, revision: () => revision }
@@ -72,6 +83,14 @@ describe('saveProviderGroupFenced', () => {
     const b = bench()
     await saveProviderGroupFenced(b.form, 'codex', undefined)
     expect(b.mutate).not.toHaveBeenCalled()
+  })
+
+  it('recovers an unanswered form before writing, so another provider group survives', async () => {
+    const b = bench({ answered: false, groups: [{ provider: 'other', compactProvider: 'other', compactModel: 'x' }] })
+    await saveProviderGroupFenced(b.form, 'codex', { compactProvider: 'codex', compactModel: 'gpt-5' })
+    // The first call asked the form to re-read, and the write carried both groups.
+    expect(b.mutate.mock.calls[0]?.[0]).toEqual([])
+    expect((b.groups() ?? []).map(row => row.provider)).toEqual(['other', 'codex'])
   })
 
   it('writes an extra group without disturbing the default one', async () => {

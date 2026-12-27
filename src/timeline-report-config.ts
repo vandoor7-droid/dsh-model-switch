@@ -62,7 +62,7 @@ export const REPORT_MAX_TOKENS_TARGET = 8_192
 export const TIMELINE_ROW_ID = 'timeline-experimental'
 
 /** Why this adapter stayed out of the way. */
-export type TimelineReportConfigSkip = 'no-row' | 'no-seam' | 'rejected'
+export type TimelineReportConfigSkip = 'no-row' | 'no-seam' | 'rejected' | 'reconcile-failed'
 
 /** Live adapter state, surfaced next to the settings card. */
 export interface TimelineReportConfigStatus {
@@ -191,7 +191,7 @@ export function installTimelineReportConfig(
     return undefined
   }
 
-  const run = async (): Promise<void> => {
+  const pass = async (): Promise<void> => {
     if (pending !== undefined) return pending
     let editor: ConfigEditorLike | undefined
     try {
@@ -246,6 +246,22 @@ export function installTimelineReportConfig(
       }
     })()
     return pending
+  }
+
+  /**
+   * Run one reconcile pass, recording a fault instead of throwing it.
+   *
+   * `budgetOf` reads the live settings service, and the pump and the loader
+   * listeners call this without awaiting it: a rejection there is an unhandled
+   * rejection at host level, not a skipped budget write.
+   */
+  const run = async (): Promise<void> => {
+    try {
+      await pass()
+    } catch (cause: unknown) {
+      timelineReportConfigStatus.skipped = 'reconcile-failed'
+      ctx.logger.warn(`model-switch: could not reconcile the Timeline report budget (${String(cause)})`)
+    }
   }
 
   const replay = (): boolean => {

@@ -116,10 +116,13 @@ export function readInstalledPackage(profileDir: string, packageName: string): I
 }
 
 /** Read the managed-alias registry; malformed input means none are owned. */
+export const BRIDGE_ALIAS_LIMIT = 32
+
+/** Read the managed-alias registry; malformed input means none are owned. */
 export function readAliasRegistry(profileDir: string): Set<string> {
   const value = asRecord(readJson(join(profileDir, '.plugin-manager', BRIDGE_ALIAS_FILE)))
   const managed = Array.isArray(value?.managed) ? value.managed : []
-  return new Set(managed.filter((entry): entry is string => typeof entry === 'string' && isAbsolute(entry)).slice(-16))
+  return new Set(managed.filter((entry): entry is string => typeof entry === 'string' && isAbsolute(entry)).slice(-BRIDGE_ALIAS_LIMIT))
 }
 
 function writeAliasRegistry(profileDir: string, managed: Set<string>): void {
@@ -127,7 +130,7 @@ function writeAliasRegistry(profileDir: string, managed: Set<string>): void {
   try {
     mkdirSync(dirname(path), { recursive: true })
     const temporary = path + '.tmp-' + process.pid
-    const body: AliasRegistry = { managed: [...managed].slice(-16) }
+    const body: AliasRegistry = { managed: [...managed].slice(-BRIDGE_ALIAS_LIMIT) }
     writeFileSync(temporary, JSON.stringify(body) + '\n', 'utf8')
     renameSync(temporary, path)
   } catch {
@@ -190,7 +193,7 @@ function validOptions(value: unknown): value is BridgeChildOptions {
     && typeof record.profileDir === 'string' && isAbsolute(record.profileDir)
     && typeof record.statusPath === 'string' && isAbsolute(record.statusPath)
     && Array.isArray(record.oldPackageDirs)
-    && record.oldPackageDirs.length > 0 && record.oldPackageDirs.length <= 32
+    && record.oldPackageDirs.length > 0 && record.oldPackageDirs.length <= BRIDGE_ALIAS_LIMIT
     && record.oldPackageDirs.every(entry => typeof entry === 'string' && isAbsolute(entry))
 }
 

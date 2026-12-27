@@ -168,8 +168,12 @@ function packageVersion(packageName: string): string | undefined {
     let directory = dirname(require.resolve(packageName))
     for (;;) {
       try {
-        const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { version?: unknown }
-        if (typeof manifest.version === 'string' && manifest.version !== '') return manifest.version
+        const manifest = JSON.parse(readFileSync(join(directory, 'package.json'), 'utf8')) as { name?: unknown; version?: unknown }
+        // Only the manifest of the package that was asked about: walking up from a
+        // package root that ships no manifest of its own would otherwise adopt a
+        // workspace or an unrelated package sitting above it, and that version
+        // decides whether this host is treated as verified.
+        if (manifest.name === packageName && typeof manifest.version === 'string' && manifest.version !== '') return manifest.version
       } catch {
         // Keep walking until the package root is exhausted.
       }
@@ -196,4 +200,13 @@ export function allowDshRuntime(logger: CompatibilityLogger, pluginName: string,
     .filter(([, status]) => status === 'compatible' || status === 'verified')
     .map(([release]) => release))
   return shouldMountDshRuntime(logger, pluginName, version, verified, compatibility?.blocklist, compatibility?.dshRuntime)
+}
+
+
+/** RC1 changed pressure from W-O-H to W-H; older engines keep reservations. */
+export function compactionUsesWholeWindow(): boolean {
+  const version = packageVersion('@deepseek-ai/dsh-compaction-basic') ?? process.env.DSH_VERSION
+  if (version === undefined) return false
+  const order = compareDshVersions(version, '0.4.0-rc.1')
+  return order !== undefined && order >= 0
 }

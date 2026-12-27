@@ -8,7 +8,7 @@ import {
 } from '../../picker/plan-review.ts'
 import { PlanDismissalUnsupportedError, dismissPendingQuestion } from '../../picker/pending-dismissal.ts'
 import { discussPlan, type CancelTurn } from '../../picker/discuss-plan.ts'
-import { setPlanAsGoal, type GoalRemote } from '../../picker/plan-goal.ts'
+import { clearArmedGoal, setPlanAsGoal, type GoalRemote } from '../../picker/plan-goal.ts'
 import type { PlanEventPointer } from '../../plan-pointer.js'
 import { ComposerPicker } from './ComposerPicker.tsx'
 import type { PlanPreviewBinding } from './plan-preview.ts'
@@ -160,19 +160,23 @@ async function respondDismiss(
  * in the transcript and the next turn inherits it. Such a card is answered with
  * the non-approval label instead, exactly like Keep, and the withdrawal below
  * then clears the panel.
+ *
+ * A review that offers no decline option is only withdrawn, never answered:
+ * the only label left to answer it with is the approve label, and Discuss must
+ * never approve the plan it was asked to set aside.
  * @param wait - the matched pending question carrier.
  * @param rejectedMessage - message for a refused answer/withdrawal.
  * @param unsupportedMessage - message when the Host exposes no withdrawal verb.
- * @param settleByAnswer - answers the question with its non-approval option.
+ * @param settleByAnswer - answers the question with its non-approval option; absent when it has none.
  * @returns nothing; rejects with the same errors as {@link respondDismiss}.
  */
 async function withdrawReview(
   wait: PendingQuestion,
   rejectedMessage: string,
   unsupportedMessage: string,
-  settleByAnswer: () => Promise<void>,
+  settleByAnswer?: () => Promise<void>,
 ): Promise<void> {
-  if (wait.dismissal === 'hide') {
+  if (wait.dismissal === 'hide' && settleByAnswer !== undefined) {
     try {
       await settleByAnswer()
     } catch {
@@ -519,7 +523,15 @@ function PlanReviewState({
       // A write that failed for a concrete reason says so: the body shape is a
       // fallback, and the reason is what the user needs to fix it.
       else if (written.reason !== undefined) setNotice(t('plan.goalWriteFailed').replace('{reason}', written.reason))
-      await approveWith(execution)
+      try {
+        await approveWith(execution)
+      } catch (cause) {
+        // The goal was armed for an approval that never landed (another client
+        // settled the review first). Leaving it armed would keep the round
+        // driver advancing a plan nobody approved.
+        if (cause instanceof PlanApprovalResponseError) await clearArmedGoal(goal, matched.sessionId, handoff.ref)
+        throw cause
+      }
     })
   }
 
@@ -644,7 +656,9 @@ function PlanReviewState({
                             matched,
                             t('plan.cancelRejected'),
                             t('plan.dismissUnsupported'),
-                            () => respondAnswer(matched, review.id, decline?.label ?? review.approve.label, t('plan.responseRejected'), false),
+                            decline === undefined
+                              ? undefined
+                              : () => respondAnswer(matched, review.id, decline.label, t('plan.responseRejected'), false),
                           ),
                           stillPending,
                         )

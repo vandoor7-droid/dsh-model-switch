@@ -24,7 +24,7 @@ import type { ModelSwitchSettings } from './host-settings.js'
 import type { EffectiveContextPlan } from './context-window-sync.js'
 
 /** Why one row cannot be chosen right now. */
-export type GroupSwitchBlock = 'already-active' | 'over-threshold' | 'unavailable'
+export type GroupSwitchBlock = 'already-active' | 'over-threshold' | 'unavailable' | 'no-window'
 
 /** One switchable row. */
 export interface GroupOption {

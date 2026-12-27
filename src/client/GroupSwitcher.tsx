@@ -336,7 +336,8 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   /** Why one row cannot be chosen right now, when it cannot. */
   const blockReason = (group: GroupOption): string | undefined => group.blocked === 'over-threshold'
     ? t('menu.overThreshold')
-    : group.blocked === 'unavailable' ? (group.detail ?? t('menu.unavailable')) : undefined
+    : group.blocked === 'unavailable' ? (group.detail ?? t('menu.unavailable'))
+      : group.blocked === 'no-window' ? (group.detail ?? t('menu.noWindow')) : undefined
 
   /** One menu row: the group name, then the facts that explain or block it. */
   const rowLabel = (group: GroupOption): ReactNode => {

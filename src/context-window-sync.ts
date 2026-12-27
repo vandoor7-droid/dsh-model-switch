@@ -49,6 +49,8 @@ export interface RouteCapacity {
  * merged for one exact route (defaults plus any modelPolicies override).
  */
 export interface EnginePressurePolicy {
+  /** RC1+ prices pressure against the full window, not the output-reserved message budget. */
+  readonly wholeWindowPressure?: boolean | undefined
   /** Tokens the engine subtracts from the message budget. */
   readonly headroomTokens: number
   /** Window fraction cap of the threshold. */
@@ -57,6 +59,14 @@ export interface EnginePressurePolicy {
   readonly retainRatio?: number
   /** Absolute retention; mutually exclusive with `retainRatio`, and it wins when present. */
   readonly retainTokens?: number
+  /**
+   * Whether the engine keeps a verbatim tail at all.
+   *
+   * The alpha line defaults this to FALSE: a checkpoint keeps quoted recent dialogue
+   * instead of a raw tail, so no retention is priced and the retention rule below
+   * cannot apply. `undefined` means the line has no such switch (the release line).
+   */
+  readonly retainTail?: boolean
 }
 
 /** compaction-basic's own retention fraction (config.ts:23). */
@@ -109,15 +119,21 @@ export function narrowContextWindow(
   // the summarization model's own maxTokens never enters resolveCompactSpec.
   const reserved = Math.max(0, Math.floor(main.reservedCompletionTokens ?? 0))
   const messageBudget = candidate - reserved
-  if (messageBudget <= 0) return { kind: 'kept', reason: 'no-message-budget' }
-  const pressureBudget = messageBudget - Math.max(0, Math.floor(policy.headroomTokens))
+  if (messageBudget <= 0 && (policy.wholeWindowPressure !== true || (policy.retainTail !== false && policy.retainTokens === undefined))) return { kind: 'kept', reason: 'no-message-budget' }
+  const pressureBudget = (policy.wholeWindowPressure === true ? candidate : messageBudget) - Math.max(0, Math.floor(policy.headroomTokens))
   if (pressureBudget <= 0) return { kind: 'kept', reason: 'no-pressure-budget' }
   const thresholdTokens = Math.floor(Math.min(candidate * policy.thresholdRatio, pressureBudget))
   if (!Number.isFinite(thresholdTokens) || thresholdTokens <= 0) return { kind: 'kept', reason: 'no-pressure-budget' }
-  const retainTokens = policy.retainTokens !== undefined
-    ? Math.max(0, Math.floor(policy.retainTokens))
-    : Math.floor(messageBudget * (policy.retainRatio ?? ENGINE_RETAIN_RATIO))
-  if (!Number.isFinite(retainTokens) || retainTokens >= thresholdTokens) return { kind: 'kept', reason: 'retention-exceeds-threshold' }
+  // The alpha line defaults `retainTail` to FALSE: a checkpoint keeps quoted recent
+  // dialogue instead of a verbatim tail, so no retention is priced and the
+  // retention rule cannot apply. Only a line that still retains a tail can violate it,
+  // and refusing a window the engine would accept is exactly what must not happen.
+  if (policy.retainTail !== false) {
+    const retainTokens = policy.retainTokens !== undefined
+      ? Math.max(0, Math.floor(policy.retainTokens))
+      : Math.floor(messageBudget * (policy.retainRatio ?? ENGINE_RETAIN_RATIO))
+    if (!Number.isFinite(retainTokens) || retainTokens >= thresholdTokens) return { kind: 'kept', reason: 'retention-exceeds-threshold' }
+  }
   return { kind: 'narrowed', contextWindow: candidate, thresholdTokens }
 }
 
@@ -132,6 +148,7 @@ interface PolicyOverride {
   readonly model?: unknown
   readonly thresholdRatio?: unknown
   readonly headroomTokens?: unknown
+  readonly retainTail?: unknown
   readonly retainRatio?: unknown
   readonly retainTokens?: unknown
 }
@@ -140,6 +157,7 @@ interface PolicyOverride {
 export interface PolicyBearingConfig {
   readonly thresholdRatio?: unknown
   readonly headroomTokens?: unknown
+  readonly retainTail?: unknown
   readonly retainRatio?: unknown
   readonly retainTokens?: unknown
   readonly modelPolicies?: readonly PolicyOverride[]
@@ -161,6 +179,7 @@ export function resolveEnginePolicy(
   config: PolicyBearingConfig | undefined,
   provider: string,
   model: string,
+  wholeWindowPressure = false,
 ): EnginePressurePolicy {
   let override: PolicyOverride | undefined
   try {
@@ -169,13 +188,43 @@ export function resolveEnginePolicy(
   } catch {
     override = undefined
   }
-  const headroomTokens = nonNegative(override?.headroomTokens ?? config?.headroomTokens, DEFAULT_ENGINE_POLICY.headroomTokens)
-  const thresholdRatio = ratio(override?.thresholdRatio ?? config?.thresholdRatio, DEFAULT_ENGINE_POLICY.thresholdRatio)
+  const headroomTokens = nonNegative(pickNumber(override?.headroomTokens, config?.headroomTokens), DEFAULT_ENGINE_POLICY.headroomTokens)
+  const thresholdRatio = ratio(pickNumber(override?.thresholdRatio, config?.thresholdRatio), DEFAULT_ENGINE_POLICY.thresholdRatio)
   // resolveRetention: an explicit retainTokens wins over any ratio form.
-  const retainTokens = optionalNonNegative(override?.retainTokens ?? config?.retainTokens)
-  if (retainTokens !== undefined) return { headroomTokens, thresholdRatio, retainTokens }
-  const retainRatio = ratio(override?.retainRatio ?? config?.retainRatio, ENGINE_RETAIN_RATIO)
-  return { headroomTokens, thresholdRatio, retainRatio }
+  const retainTokens = optionalNonNegative(pickNumber(override?.retainTokens, config?.retainTokens))
+  const retainTail = pickBoolean(override?.retainTail, config?.retainTail) ?? (wholeWindowPressure ? false : undefined)
+  const tail = { ...(retainTail === undefined ? {} : { retainTail }), ...(wholeWindowPressure ? { wholeWindowPressure: true } : {}) }
+  if (retainTokens !== undefined) return { headroomTokens, thresholdRatio, retainTokens, ...tail }
+  const retainRatio = ratio(pickNumber(override?.retainRatio, config?.retainRatio), ENGINE_RETAIN_RATIO)
+  return { headroomTokens, thresholdRatio, retainRatio, ...tail }
+}
+
+/**
+ * Pick the first usable number of an exact-target value and a row-level value.
+ *
+ * A nullish chain passed a MALFORMED exact-target value straight through:
+ * `retainRatio: '0.3'` (a string out of a hand-edited file) travelled to the
+ * validator, fell back to the package default, and masked the valid row-level
+ * value it should have inherited from. Only an actual number counts here; the
+ * zero values the engine accepts stay zero because a number is a number.
+ * @param override - the exact-target value.
+ * @param base - the row-level value.
+ * @returns the number to validate, or undefined when neither is a number.
+ */
+function pickNumber(override: unknown, base: unknown): number | undefined {
+  if (typeof override === 'number' && Number.isFinite(override)) return override
+  return typeof base === 'number' && Number.isFinite(base) ? base : undefined
+}
+
+/**
+ * Pick the first boolean of an exact-target value and a row-level value.
+ * @param override - the exact-target value.
+ * @param base - the row-level value.
+ * @returns the boolean, or undefined when the line has no such switch.
+ */
+function pickBoolean(override: unknown, base: unknown): boolean | undefined {
+  if (typeof override === 'boolean') return override
+  return typeof base === 'boolean' ? base : undefined
 }
 
 /** A finite non-negative number, or the fallback. */
@@ -219,6 +268,7 @@ export type HeadroomSource = 'official' | 'manual' | 'auto'
 
 /** Input of the automatic headroom arithmetic. */
 export interface AutoHeadroomInput {
+  readonly wholeWindowPressure?: boolean | undefined
   /** Effective context window after the main / compaction capacity narrowing. */
   readonly windowTokens: number
   /** The main route's output reservation for the request being priced. */
@@ -259,9 +309,10 @@ export function autoHeadroomPolicy(input: AutoHeadroomInput): AutoHeadroomPlan |
   const ratio = input.thresholdRatio
   if (windowTokens === undefined || reserved === undefined) return undefined
   if (!Number.isFinite(ratio) || ratio <= 0 || ratio > 1) return undefined
-  const margin = Math.floor((1 - ratio) * windowTokens + 1e-6) - reserved
+  const pressureReservation = input.wholeWindowPressure === true ? 0 : reserved
+  const margin = Math.floor((1 - ratio) * windowTokens + 1e-6) - pressureReservation
   const headroomTokens = Math.min(DEFAULT_ENGINE_POLICY.headroomTokens, Math.max(MIN_AUTO_HEADROOM_TOKENS, margin))
-  const pressureBudget = windowTokens - reserved - headroomTokens
+  const pressureBudget = windowTokens - pressureReservation - headroomTokens
   if (pressureBudget <= 0) return { headroomTokens, thresholdTokens: 0, thresholdRatio: ratio, reachesRatio: false }
   const thresholdTokens = Math.floor(Math.min(windowTokens * ratio, pressureBudget))
   if (!Number.isFinite(thresholdTokens) || thresholdTokens <= 0) return { headroomTokens, thresholdTokens: 0, thresholdRatio: ratio, reachesRatio: false }
@@ -336,7 +387,7 @@ export function planEffectiveContext(input: EffectiveContextInput): EffectiveCon
   let reachesRatio = false
   let thresholdTokens = 0
   if (input.autoHeadroom) {
-    const auto = autoHeadroomPolicy({ windowTokens: effective, reservedCompletionTokens: reserved, thresholdRatio: ratio })
+    const auto = autoHeadroomPolicy({ windowTokens: effective, reservedCompletionTokens: reserved, thresholdRatio: ratio, ...(input.policy.wholeWindowPressure === true ? { wholeWindowPressure: true } : {}) })
     if (auto !== undefined) {
       headroomTokens = auto.headroomTokens
       source = 'auto'
@@ -346,7 +397,7 @@ export function planEffectiveContext(input: EffectiveContextInput): EffectiveCon
     }
   }
   if (!autoApplied) {
-    const pressureBudget = effective - reserved - headroomTokens
+    const pressureBudget = effective - (input.policy.wholeWindowPressure === true ? 0 : reserved) - headroomTokens
     const threshold = pressureBudget > 0 ? Math.floor(Math.min(effective * ratio, pressureBudget)) : 0
     thresholdTokens = Number.isFinite(threshold) && threshold > 0 ? threshold : 0
     reachesRatio = Number.isFinite(ratio) && ratio > 0 && thresholdTokens >= Math.floor(effective * ratio)

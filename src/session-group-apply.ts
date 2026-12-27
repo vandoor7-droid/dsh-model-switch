@@ -342,6 +342,25 @@ function sessionGroupEntries(settings: ModelSwitchSettings | undefined): Session
   }))
 }
 
+/**
+ * The live settings, falling back to the caller's view.
+ *
+ * Both write paths below derive a whole table from what they read, and the caller's
+ * view is a snapshot: another session switching or releasing between that read and
+ * this write would be overwritten by the restart of the older table.
+ * @param ctx - the Host context.
+ * @param fallback - the settings the caller already holds.
+ * @returns the freshest readable settings.
+ */
+function liveSettingsOf(ctx: Context, fallback: ModelSwitchSettings | undefined): ModelSwitchSettings | undefined {
+  try {
+    const service = ctx.get('modelSwitch', false) as { currentSettings?: () => ModelSwitchSettings | undefined } | undefined
+    return service?.currentSettings?.() ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
 /** Sessions whose stored group is being dropped right now, so events never stack writes. */
 const droppingGroups = new Set<string>()
 
@@ -362,7 +381,7 @@ async function dropStoredGroup(ctx: Context, settings: ModelSwitchSettings | und
   if (droppingGroups.has(sessionId)) return false
   droppingGroups.add(sessionId)
   try {
-    const next = dropSessionGroupState(sessionGroupEntries(settings), sessionId)
+    const next = dropSessionGroupState(sessionGroupEntries(liveSettingsOf(ctx, settings)), sessionId)
     const forms = serviceOf<SettingsFormsFace>(ctx, 'settings')
     if (typeof forms?.update !== 'function') return false
     await forms.update(MODEL_SWITCH_CONFIG_ID, { sessionGroupState: next })
@@ -411,7 +430,7 @@ export async function releaseStoredGroup(
     if (nextProvider === '' || groupIdOfTwinRoute(nextProvider) !== undefined) return { status: 'kept' }
     if (!shouldReleaseGroupOnPick(stored, group, nextProvider)) return { status: 'kept' }
   }
-  const next = dropSessionGroupState(sessionGroupEntries(settings), sessionId)
+  const next = dropSessionGroupState(sessionGroupEntries(liveSettingsOf(ctx, settings)), sessionId)
   const forms = serviceOf<SettingsFormsFace>(ctx, 'settings')
   if (typeof forms?.update !== 'function') return { status: 'unavailable', reason: 'settings-seam-missing' }
   try {

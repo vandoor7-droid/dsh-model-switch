@@ -290,6 +290,11 @@ export function ComposerPicker({
         if (generation !== selectionGeneration.current || lockedRef.current) return
         if (outcome.committed) setAcceptedSelection({ selection: next, projectedBeforeRequest })
         settleSelection(outcome)
+      }, () => {
+        // The picker already closed on the optimistic `returnToRoot`; a refused
+        // round trip has to re-enable it instead of leaving a silent dead end.
+        if (generation !== selectionGeneration.current || lockedRef.current) return
+        settleSelection({ committed: false })
       })
     }
   }

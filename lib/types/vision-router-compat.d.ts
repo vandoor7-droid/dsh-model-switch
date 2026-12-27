@@ -24,7 +24,7 @@ import { type CapabilityRoute } from './session-route.js';
 export declare const name = "model-switch-vision-router-compat";
 export declare const inject: string[];
 /** Why the adapter stayed out of the way. */
-export type VisionRouterRouteSkip = 'no-row' | 'no-route' | 'no-seam' | 'rejected';
+export type VisionRouterRouteSkip = 'no-row' | 'no-route' | 'no-seam' | 'rejected' | 'reconcile-failed';
 /** Live adapter state, surfaced next to the settings card. */
 export interface VisionRouterCompatStatus {
     /** Whether at least one write reached the vision plugin's row config. */

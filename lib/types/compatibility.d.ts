@@ -61,4 +61,6 @@ export declare function shouldMountDshRuntime(logger: CompatibilityLogger, plugi
  * @returns Whether the host mount should continue.
  */
 export declare function allowDshRuntime(logger: CompatibilityLogger, pluginName: string, candidates: readonly string[]): boolean;
+/** RC1 changed pressure from W-O-H to W-H; older engines keep reservations. */
+export declare function compactionUsesWholeWindow(): boolean;
 export {};

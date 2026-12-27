@@ -7,6 +7,7 @@ import { DEFAULT_READ_ONLY_TOOLS, isAllowedByList, resolveToolSource, validateAl
 import { groupOf, normalizeProviderGroups, type ProviderGroupConfig } from '../provider-group.js'
 import { normalizeConfigGroups, type ConfigGroup } from '../config-group.js'
 import { ConfigGroupsCard } from './ConfigGroupsCard.js'
+import { probeAuxiliaryDelegation, type AuxiliaryDelegationStatus } from './auxiliary-delegation.js'
 import { capabilityGroupPins, type CapabilityGroupPin } from '../session-route.js'
 import type { RuntimeCapabilities } from '../runtime-capabilities.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
@@ -167,7 +168,16 @@ function InstantSwitch({ checked, disabled, label, onChange }: {
 }
 
 function Field({ label, value, disabled, choices, onChange, full = false, emptyLabel = '—' }: { label: string; value: string | undefined; disabled: boolean; choices: readonly Choice[]; onChange: (value: string) => void; full?: boolean; emptyLabel?: string }): ReactNode {
-  return <label className={cx(css.field, full && css.fieldFull)}><span className={css.fieldLabel}>{label}</span><select className={css.input} disabled={disabled} value={value ?? ''} onChange={event => { onChange(event.target.value) }}><option value="">{emptyLabel}</option>{choices.map(option => <option key={option.id} value={option.id}>{option.name}{option.unavailable === true ? ' ⚠' : ''}</option>)}</select></label>
+  // A fixed step list cannot express every stored value (a headroom typed inside
+  // the auto range, a report budget outside the shipped steps). A `<select>` whose
+  // value matches no option renders a placeholder while the draft keeps the real
+  // number, so saving would write a value the card never showed. The stored value
+  // becomes its own option instead.
+  const current = value ?? ''
+  const options = current !== '' && !choices.some(option => option.id === current)
+    ? [{ id: current, name: current }, ...choices]
+    : choices
+  return <label className={cx(css.field, full && css.fieldFull)}><span className={css.fieldLabel}>{label}</span><select className={css.input} disabled={disabled} value={current} onChange={event => { onChange(event.target.value) }}><option value="">{emptyLabel}</option>{options.map(option => <option key={option.id} value={option.id}>{option.name}{option.unavailable === true ? ' ⚠' : ''}</option>)}</select></label>
 }
 
 function Actions({ t, busy, disabled, message, extra, onCancel, onSave }: { t: ModelSwitchSettingsFace['t']; busy: boolean; disabled: boolean; message?: string; extra?: ReactNode; onCancel: () => void; onSave: () => void }): ReactNode {
@@ -377,13 +387,27 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       ...(visionPin === undefined ? {} : { visionProvider: visionPin.provider, visionModel: visionPin.model }),
     }
   }
-  /** Reload the editor draft: the saved group when one exists, else a seed from the live routes. */
+  /** The stored group this editor last adopted, so an unrelated broadcast cannot reset it. */
+  const adoptedGroupSignature = useRef<string | undefined>(undefined)
+  /**
+   * Reload the editor draft: the saved group when one exists, else a seed from the live routes.
+   *
+   * This page re-renders on every settings broadcast, and each broadcast rebuilds both
+   * the stored list and the capability drafts, so deriving the reload from those
+   * identities would discard an edit in progress on every unrelated write. The stored
+   * group's own serialization is the only signal that matters: when it did not move,
+   * the draft the human is typing stays.
+   */
   const resyncGroupDraft = (): void => {
     if (groupProvider === '') {
       setGroupDraft(undefined)
       return
     }
-    setGroupDraft(groupOf(providerGroups, groupProvider) ?? seedGroupFromActive())
+    const stored = groupOf(providerGroups, groupProvider)
+    const signature = JSON.stringify(stored ?? null)
+    if (adoptedGroupSignature.current === signature) return
+    adoptedGroupSignature.current = signature
+    setGroupDraft(stored ?? seedGroupFromActive())
   }
   /** Open the editor on the provider in use: the first configured group, else the catalog head. */
   useEffect(() => {
@@ -412,16 +436,37 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   // the live owner is read once on mount and wins over the baked-in default.
   const switchValue = switchSettings.value
   const [delegated, setDelegated] = useState(props.capabilities.auxiliaryDelegation?.state === 'official' || switchValue?.auxiliaryDelegated === true)
+  const [migrationFailed, setMigrationFailed] = useState(false)
   useEffect(() => {
-    let alive = true
-    void props.readAuxiliaryDelegation?.()
-      .then(state => { if (alive && state !== undefined) setDelegated(state === 'official') })
-      .catch(() => { /* an unreachable read keeps the baked-in default */ })
-    return () => { alive = false }
+    const controller = new AbortController()
+    void (async (): Promise<void> => {
+      // The plugin's own RPC is not wired on every mount, and the `tools` endpoint is
+      // same-origin anyway: the face read is tried first, and the HTTP probe both
+      // covers the unwired case and carries the migration flag the face does not.
+      const viaFace = await props.readAuxiliaryDelegation?.().catch(() => undefined)
+      if (controller.signal.aborted) return
+      if (viaFace !== undefined) setDelegated(viaFace === 'official')
+      const probed: AuxiliaryDelegationStatus | undefined = await probeAuxiliaryDelegation({ signal: controller.signal })
+      if (controller.signal.aborted) return
+      // A Host that is still composing answers nothing for a moment; the baked-in
+      // default stands until a read finally says which plane is live.
+      if (viaFace === undefined && probed?.state !== undefined) setDelegated(probed.state === 'official')
+      if (probed?.migrationFailed === true) setMigrationFailed(true)
+    })()
+    return () => { controller.abort() }
   }, [])
-  // The settings projection carries the same flag, so a re-read of the sheet
-  // (or a host rebuild) updates the decision without a second request.
-  useEffect(() => { if (switchValue?.auxiliaryDelegated === true) setDelegated(true) }, [switchValue?.auxiliaryDelegated])
+  // The settings projection carries the same flag, so a re-read of the sheet (or a
+  // host rebuild) updates the decision without a second request. Only a CHANGE of
+  // that projection may override the live read: hiding a card is recoverable by
+  // reopening the page, while showing a route the official plane owns is a control
+  // that silently does nothing.
+  const projectedDelegation = switchValue?.auxiliaryDelegated
+  const adoptedProjection = useRef<boolean | undefined>(undefined)
+  useEffect(() => {
+    if (adoptedProjection.current === projectedDelegation) return
+    adoptedProjection.current = projectedDelegation
+    if (projectedDelegation !== undefined) setDelegated(projectedDelegation)
+  }, [projectedDelegation])
   const toggle = (route: RouteId): void => { setOpen(current => current === route ? undefined : route); setMessage(undefined) }
   const subagentRoute = subagentDraft === undefined ? undefined : { ...(subagentDraft.provider === undefined ? {} : { provider: subagentDraft.provider }), ...(subagentDraft.model === undefined ? {} : { model: subagentDraft.model }) }
   const subagentCatalogModel = matchCatalogModel(groups.find(group => group.id === subagentDraft?.provider)?.models ?? [], subagentDraft?.model)
@@ -826,6 +871,9 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
           {' '}<button type="button" className={cx(css.button, css.secondaryButton)} onClick={reloadCatalog}>{props.t('catalogRetry')}</button>
         </p>}
 
+    {delegated ? <p className={css.hint}>{props.t('auxiliaryDelegatedNote')}</p> : null}
+    {migrationFailed ? <p className={cx(css.hint, css.message)}>{props.t('auxiliaryMigrationFailed')}</p> : null}
+
         <section className={css.group}><h2 className={css.groupLabel}>{props.t('conversationRoutes')}</h2>
       {props.capabilities.centralSubagentRouting.available ? <RouteCard title={props.t('subagent')} summary={subagentSummary} hint={props.t('subagentHelp')} note={groupNote(props.t, groupPins.subagent)} icon="subagent" open={open === 'subagent' && subagentOn} onToggle={() => { if (subagentOn) toggle('subagent') }} expandable={subagentOn} trailing={subagentDraft === undefined ? undefined : <InstantSwitch checked={subagentOn} disabled={subagentSwitchDisabled} label={props.t('subagent')} onChange={persistSubagentEnabled} />}>
         {subagentDraft === undefined ? <p className={css.hint}>{props.t('loading')}</p> : <><div className={css.formGrid}>
@@ -960,6 +1008,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       enabled={switchSettings.value?.configGroupsEnabled !== false}
       disabled={busy !== undefined || switchSettings.status !== 'ready' || !switchSettings.writable}
       busy={configGroupBusy}
+      delegated={delegated}
       {...(configGroupMessage === undefined ? {} : { message: configGroupMessage })}
       onSave={async (groupId, group) => {
         setConfigGroupBusy(true)
@@ -995,6 +1044,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
           <Field label={props.t('provider')} value={groupProvider} disabled={groupControlsDisabled} choices={groupProviderChoices} onChange={(next: string) => { setGroupProvider(next) }} />
         </div>
         {groupProvider === '' || groupDraft === undefined ? <p className={css.hint}>{props.t('providerGroupPick')}</p> : <>
+          {!delegated ? <>
           <div className={css.rowCard}>
             <div className={css.rowCopy}>
               <span className={css.rowTitle}>{props.t('autoReview')}</span>
@@ -1006,6 +1056,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('provider')} value={groupAutoReview.provider} disabled={groupControlsDisabled} choices={groupAutoReviewChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, autoReviewProvider: provider, autoReviewModel: first?.id ?? '' }) }} />
             <Field label={props.t('model')} value={groupAutoReview.model} disabled={groupControlsDisabled} choices={groupAutoReviewChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, autoReviewModel: model }) }} />
           </div>}
+          </> : null}
 
           <div className={css.rowCard}>
             <div className={css.rowCopy}>
@@ -1019,6 +1070,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('model')} value={groupCompaction.model} disabled={groupControlsDisabled} choices={groupCompactionChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, compactModel: model }) }} />
           </div>}
 
+          {!delegated ? <>
           <div className={css.rowCard}>
             <div className={css.rowCopy}>
               <span className={css.rowTitle}>{props.t('sessionTitle')}</span>
@@ -1030,6 +1082,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('provider')} value={groupTitle.provider} disabled={groupControlsDisabled} choices={groupTitleChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, titleProvider: provider, titleModel: first?.id ?? '' }) }} />
             <Field label={props.t('model')} value={groupTitle.model} disabled={groupControlsDisabled} choices={groupTitleChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, titleModel: model }) }} />
           </div>}
+          </> : null}
 
           {VISION_CAPABILITY_UI ? <>
           <div className={css.rowCard}>
@@ -1075,6 +1128,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('effort')} value={groupDraft.subagentReasoningEffort ?? ''} disabled={groupControlsDisabled} choices={groupSubEfforts} onChange={effort => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, subagentReasoningEffort: effort }) }} />
           </div>}
 
+          {!delegated ? <>
           <div className={css.rowCard}>
             <div className={css.rowCopy}>
               <span className={css.rowTitle}>{props.t('timelineReport')}</span>
@@ -1087,6 +1141,7 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             <Field label={props.t('provider')} value={groupTimelineReport.provider} disabled={groupControlsDisabled} choices={groupTimelineReportChoices.providers} onChange={provider => { const first = groups.find(item => item.id === provider)?.models[0]; setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportProvider: provider, timelineReportModel: first?.id ?? '' }) }} />
             <Field label={props.t('model')} value={groupTimelineReport.model} disabled={groupControlsDisabled} choices={groupTimelineReportChoices.models} onChange={model => { setGroupDraft(draft => draft === undefined ? draft : { ...draft, timelineReportModel: model }) }} />
           </div>}
+          </> : null}
 
           <Actions t={props.t} busy={busy === 'providerGroups'} disabled={groupControlsDisabled || groupProvider === ''}
             {...(message?.route === 'providerGroups' ? { message: message.text } : {})}

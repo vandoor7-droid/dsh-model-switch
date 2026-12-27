@@ -5,6 +5,7 @@
  * only gathers the live inputs (native adapter capacity, the group compaction
  * model, the forwarded policy and the plugin's headroom mode).
  */
+import { compactionUsesWholeWindow } from './compatibility.js'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { resolveCapabilityRoute } from './session-route.js'
@@ -84,7 +85,7 @@ export async function effectiveContextForSession(ctx: Context, settings: ModelSw
   const loader = serviceOf<NonNullable<Parameters<typeof officialCompactionEntry>[0]>>(ctx, 'loader')
   const entry = officialCompactionEntry(loader)
   const forwarded = entry === undefined ? {} : forwardedConfig(entry) as PolicyBearingConfig
-  const policy = resolveEnginePolicy(forwarded, provider, model)
+  const policy = resolveEnginePolicy(forwarded, provider, model, compactionUsesWholeWindow())
   const explicitMax = typeof config?.maxTokens === 'number' && Number.isSafeInteger(config.maxTokens) && config.maxTokens >= 0 ? config.maxTokens : undefined
   const reserved = explicitMax ?? info.defaultMaxTokens ?? 0
   return planEffectiveContext({
