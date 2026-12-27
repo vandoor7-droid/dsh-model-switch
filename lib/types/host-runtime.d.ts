@@ -55,7 +55,9 @@ export declare class ModelSwitchRuntime extends Service {
         }>;
     };
     readonly adapters: ModelSwitchAdapterRegistry;
+    private presetReady?;
     private source;
     constructor(ctx: Context, entry: ModelSwitchSettingsConfig);
+    [Service.init](): Promise<void>;
     currentSettings(): ModelSwitchSettings;
 }

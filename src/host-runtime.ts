@@ -40,6 +40,7 @@ export class ModelSwitchRuntime extends Service {
     }
   }
   readonly adapters = new ModelSwitchAdapterRegistry()
+  private presetReady?: Promise<void>
   private source: () => ModelSwitchSettings
 
   constructor(ctx: Context, entry: ModelSwitchSettingsConfig) {
@@ -84,7 +85,7 @@ export class ModelSwitchRuntime extends Service {
         ctx.emit('model-switch/settings-update')
       })
       ctx.emit('model-switch/settings-update')
-      void bridgeAgentPresets(ctx)
+      this.presetReady = bridgeAgentPresets(ctx)
         .then(bridged => {
           if (bridged.length > 0) ctx.logger.info(`model-switch: bridged agent preset compaction rows (${bridged.join(', ')})`)
         })
@@ -93,6 +94,12 @@ export class ModelSwitchRuntime extends Service {
       ctx.logger.error('Model Switch: the host runtime could not finish installing; the modelSwitch service stays registered so dependent rows keep loading')
       ctx.logger.error(error)
     }
+  }
+
+  // A live preset update unloads its fiber. Let the Loader finish these updates
+  // before plugin-manager checks that all rows are active during a hot install.
+  async [Service.init](): Promise<void> {
+    await this.presetReady
   }
 
   currentSettings(): ModelSwitchSettings { return { ...this.source() } }
