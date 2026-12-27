@@ -20,7 +20,7 @@ export const BRIDGE_STATUS_FILE = 'model-switch-hot-update-bridge.json'
 /** Registry of paths this bridge created or adopted. */
 export const BRIDGE_ALIAS_FILE = 'model-switch-hot-update-bridge-aliases.json'
 
-export type BridgePhase = 'watching' | 'alias-created' | 'rolled-back' | 'timeout' | 'failed' | 'old-directory-present' | 'foreign-alias'
+export type BridgePhase = 'watching' | 'in-place' | 'alias-created' | 'rolled-back' | 'timeout' | 'failed' | 'old-directory-present' | 'foreign-alias'
 
 /** Bounded facts written for the next Host start; never package contents. */
 export interface BridgeStatus {
@@ -81,7 +81,7 @@ export function readBridgeStatus(path: string): BridgeStatus | undefined {
   const value = asRecord(readJson(path))
   if (value === undefined) return undefined
   const phase = value.phase
-  if (phase !== 'watching' && phase !== 'alias-created' && phase !== 'rolled-back' && phase !== 'timeout'
+  if (phase !== 'watching' && phase !== 'in-place' && phase !== 'alias-created' && phase !== 'rolled-back' && phase !== 'timeout'
     && phase !== 'failed' && phase !== 'old-directory-present' && phase !== 'foreign-alias') return undefined
   if (typeof value.at !== 'string' || typeof value.oldVersion !== 'string') return undefined
   return {
@@ -268,7 +268,10 @@ export async function runHotUpdateBridgeChild(options: BridgeChildOptions): Prom
     else { stable = 1; lastRoot = installed.root; lastVersion = installed.version }
     if (stable < stableSamples) { await sleep(pollMs); continue }
 
-    const blocked = options.oldPackageDirs.some((oldPath) => {
+    // Hoisted installs reuse the physical Loader path. Never alias a directory to itself.
+    const aliasPaths = options.oldPackageDirs.filter(path => resolve(path) !== installed.root)
+    const phase = aliasPaths.length === 0 ? 'in-place' : 'alias-created'
+    const blocked = aliasPaths.some((oldPath) => {
       try { return !lstatSync(oldPath).isSymbolicLink() } catch { return false }
     })
     if (blocked) {
@@ -279,7 +282,7 @@ export async function runHotUpdateBridgeChild(options: BridgeChildOptions): Prom
 
     let changed = false
     let foreign = false
-    for (const oldPath of options.oldPackageDirs) {
+    for (const oldPath of aliasPaths) {
       try {
         changed = ensureManagedAlias(options.profileDir, oldPath, installed.root, managed) !== 'present' || changed
       } catch (cause) {
@@ -297,8 +300,8 @@ export async function runHotUpdateBridgeChild(options: BridgeChildOptions): Prom
     }
     if (changed || !anyAlias) {
       anyAlias = true
-      writeBridgeStatus(options.statusPath, statusOf('alias-created', options.oldVersion, {
-        targetVersion: installed.version, aliases: options.oldPackageDirs.length,
+      writeBridgeStatus(options.statusPath, statusOf(phase, options.oldVersion, {
+        targetVersion: installed.version, aliases: aliasPaths.length,
       }))
     }
 
@@ -316,8 +319,8 @@ export async function runHotUpdateBridgeChild(options: BridgeChildOptions): Prom
       if (current.root !== installed.root) { lastRoot = current.root; lastVersion = current.version; stable = 1; break }
     }
     if (Date.now() < deadline) {
-      const status = statusOf('alias-created', options.oldVersion, {
-        targetVersion: installed.version, aliases: options.oldPackageDirs.length,
+      const status = statusOf(phase, options.oldVersion, {
+        targetVersion: installed.version, aliases: aliasPaths.length,
       })
       writeBridgeStatus(options.statusPath, status)
       return status

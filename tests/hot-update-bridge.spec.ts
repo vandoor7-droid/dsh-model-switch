@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -96,6 +96,21 @@ describe('hot-update bridge', () => {
     expect(status.phase).toBe('alias-created')
     expect(status.targetVersion).toBe('0.24.0')
     expect(JSON.parse(readFileSync(join(oldRoot, 'package.json'), 'utf8')).version).toBe('0.24.0')
+  })
+
+  it('recognizes an upgrade in the same physical directory without creating a junction', async () => {
+    const profile = mkdtempSync(join(work, 'hoisted-'))
+    const root = join(profile, 'node_modules', 'dsh-model-switch')
+    mkdirSync(root, { recursive: true })
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'dsh-model-switch', version: '0.24.6' }))
+    const statusPath = join(profile, '.plugin-manager', BRIDGE_STATUS_FILE)
+    const status = await runHotUpdateBridgeChild({
+      packageName: 'dsh-model-switch', oldVersion: '0.24.5', profileDir: profile, oldPackageDirs: [root],
+      statusPath, waitMs: 1000, settleMs: 20, pollMs: 50, stableSamples: 2,
+    })
+    expect(status).toMatchObject({ phase: 'in-place', targetVersion: '0.24.6', aliases: 0 })
+    expect(readBridgeStatus(statusPath)).toEqual(status)
+    expect(lstatSync(root).isSymbolicLink()).toBe(false)
   })
 
   it('reports timeout when the installed version never changes', async () => {

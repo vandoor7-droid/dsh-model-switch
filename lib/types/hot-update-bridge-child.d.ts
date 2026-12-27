@@ -4,7 +4,7 @@ export declare const BRIDGE_PACKAGE = "dsh-model-switch";
 export declare const BRIDGE_STATUS_FILE = "model-switch-hot-update-bridge.json";
 /** Registry of paths this bridge created or adopted. */
 export declare const BRIDGE_ALIAS_FILE = "model-switch-hot-update-bridge-aliases.json";
-export type BridgePhase = 'watching' | 'alias-created' | 'rolled-back' | 'timeout' | 'failed' | 'old-directory-present' | 'foreign-alias';
+export type BridgePhase = 'watching' | 'in-place' | 'alias-created' | 'rolled-back' | 'timeout' | 'failed' | 'old-directory-present' | 'foreign-alias';
 /** Bounded facts written for the next Host start; never package contents. */
 export interface BridgeStatus {
     readonly phase: BridgePhase;
