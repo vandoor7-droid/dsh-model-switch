@@ -8,6 +8,8 @@ export type SubagentMode = 'follow-main' | 'fixed';
 export interface ModelSwitchSettings {
     /** Read-only projection: the official auxiliary-model plane owns the three tasks. */
     auxiliaryDelegated?: boolean;
+    /** UI-only projection of the host pressure generation. */
+    compactionWholeWindow?: boolean;
     subagentMode: SubagentMode;
     subagentProvider?: string;
     subagentModel?: string;

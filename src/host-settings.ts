@@ -1,6 +1,7 @@
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { delegationPlane } from './delegation-state.js'
+import { compactionUsesWholeWindow } from './compatibility.js'
 // Re-used by the exported interfaces below, so declaration emit needs them in scope.
 import { normalizeSessionGroupPins, type SessionGroupPin, type SessionGroupPinEntry } from './session-pin.js'
 import {
@@ -26,6 +27,8 @@ export type SubagentMode = 'follow-main' | 'fixed'
 export interface ModelSwitchSettings {
   /** Read-only projection: the official auxiliary-model plane owns the three tasks. */
   auxiliaryDelegated?: boolean
+  /** UI-only projection of the host pressure generation. */
+  compactionWholeWindow?: boolean
   subagentMode: SubagentMode
   subagentProvider?: string
   subagentModel?: string
@@ -239,6 +242,7 @@ export const Config: z<any, Config, 'plain'> = z.object({
   timelineReportMaxTokens: z.number().step(1).min(0).max(32768).volatile(),
   /** Read-only projection of the live delegation plane; nothing writes it back. */
   auxiliaryDelegated: z.boolean().default(false),
+  compactionWholeWindow: z.boolean().default(compactionUsesWholeWindow()),
   providerGroups: z.array(z.object({
     provider: z.string().default(''),
     /** Group identity within the provider; '' is that provider's default group. */
@@ -344,6 +348,7 @@ export function readConfig(config: Config): ModelSwitchSettings {
   return {
     // Absent unless the official plane owns the tasks, so the projection of a\n    // plugin-plane host stays byte-identical to its previous shape.
     ...(delegationPlane.current === 'official' ? { auxiliaryDelegated: true } : {}),
+    ...(compactionUsesWholeWindow() ? { compactionWholeWindow: true } : {}),
     subagentMode: config.subagentMode.get(),
     ...(subagentProvider === undefined ? {} : { subagentProvider }),
     ...(subagentModel === undefined ? {} : { subagentModel }),

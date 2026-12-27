@@ -22,9 +22,7 @@ export interface ModelSwitchSettingsFace {
   hooks: { subagentSettings: ConfigViewForm<SubagentSettingsView>; autoReviewSettings: ConfigViewForm<CapabilityRouteView>; compactionSettings: ConfigViewForm<CapabilityRouteView>; titleSettings: ConfigViewForm<CapabilityRouteView>; memorySettings: ConfigViewForm<MemoryRouteView>; visionSettings: ConfigViewForm<CapabilityRouteView>; timelineReportSettings: ConfigViewForm<TimelineReportView>; compactionThresholdSettings: ConfigViewForm<CompactionThresholdView>; switchSettings: Pick<ConfigForm<ModelSwitchSettingsView>, 'getSnapshot' | 'subscribe'> }
   capabilities: RuntimeCapabilities
   /** Live plane owner read from the Host; absent when the tools endpoint is unreachable. */
-  readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | undefined>
-  /** Pressure formula from the authenticated connection RPC. */
-  readCompactionWholeWindow?: () => Promise<boolean | undefined>
+  readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | AuxiliaryDelegationStatus | undefined>
   /**
    * Apply one row's changes as a SINGLE revision-fenced write, so a refused
    * write can never leave a half-written provider/model pair behind.
@@ -439,17 +437,16 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const switchValue = switchSettings.value
   const [delegated, setDelegated] = useState(props.capabilities.auxiliaryDelegation?.state === 'official' || switchValue?.auxiliaryDelegated === true)
   const [migrationFailed, setMigrationFailed] = useState(false)
-  const [wholeWindowPressure, setWholeWindowPressure] = useState(props.capabilities.compactionWholeWindow === true)
+  const [wholeWindowPressure, setWholeWindowPressure] = useState(props.capabilities.compactionWholeWindow === true || switchValue?.compactionWholeWindow === true)
   useEffect(() => {
     const controller = new AbortController()
     void (async (): Promise<void> => {
       // The plugin's own RPC is not wired on every mount, and the `tools` endpoint is
       // same-origin anyway: the face read is tried first, and the HTTP probe both
       // covers the unwired case and carries the migration flag the face does not.
-      const [viaFace, pressureViaFace] = await Promise.all([
-        props.readAuxiliaryDelegation?.().catch(() => undefined),
-        props.readCompactionWholeWindow?.().catch(() => undefined),
-      ])
+      const wired = await props.readAuxiliaryDelegation?.().catch(() => undefined)
+      const viaFace = typeof wired === 'string' ? wired : wired?.state
+      const pressureViaFace = typeof wired === 'object' ? wired?.compactionWholeWindow : undefined
       if (controller.signal.aborted) return
       if (viaFace !== undefined) setDelegated(viaFace === 'official')
       if (pressureViaFace !== undefined) setWholeWindowPressure(pressureViaFace)
@@ -468,6 +465,8 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   // that projection may override the live read: hiding a card is recoverable by
   // reopening the page, while showing a route the official plane owns is a control
   // that silently does nothing.
+  const projectedPressure = switchValue?.compactionWholeWindow
+  useEffect(() => { if (projectedPressure === true) setWholeWindowPressure(true) }, [projectedPressure])
   const projectedDelegation = switchValue?.auxiliaryDelegated
   const adoptedProjection = useRef<boolean | undefined>(undefined)
   useEffect(() => {

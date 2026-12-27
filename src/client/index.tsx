@@ -126,17 +126,16 @@ const compactionThreshold = deriveConfigForm(owned, deriveCompactionThresholdSet
         ])
         if (!accepted) throw new Error('settings-rejected')
       },
-      ...(connectionRpc === undefined ? {} : { readAuxiliaryDelegation: async (): Promise<'official' | 'plugin' | undefined> => {
+      ...(connectionRpc === undefined ? {} : { readAuxiliaryDelegation: async () => {
         const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'tools', {})
         if (!response.ok || response.value === undefined) return undefined
-        const state = (response.value as { status?: { auxiliaryModel?: { state?: unknown } } }).status?.auxiliaryModel?.state
-        return state === 'official' || state === 'plugin' ? state : undefined
-      } }),
-      ...(connectionRpc === undefined ? {} : { readCompactionWholeWindow: async (): Promise<boolean | undefined> => {
-        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'tools', {})
-        if (!response.ok || response.value === undefined) return undefined
-        const flag = (response.value as { status?: { compaction?: { wholeWindowPressure?: unknown } } }).status?.compaction?.wholeWindowPressure
-        return typeof flag === 'boolean' ? flag : undefined
+        const status = (response.value as { status?: { auxiliaryModel?: { state?: unknown }; compaction?: { wholeWindowPressure?: unknown } } }).status
+        const state = status?.auxiliaryModel?.state
+        const flag = status?.compaction?.wholeWindowPressure
+        return {
+          ...(state === 'official' || state === 'plugin' ? { state } : {}),
+          ...(typeof flag === 'boolean' ? { compactionWholeWindow: flag } : {}),
+        }
       } }),
       ...(connectionRpc === undefined ? {} : { scanTools: async () => {
         const rpc = connectionRpc

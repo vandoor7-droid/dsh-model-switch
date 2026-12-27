@@ -7,6 +7,7 @@ export declare const PROVIDERS_CONFIG_ID = "llm-providers-ui";
 export interface ModelSwitchSettingsView {
     /** Read-only projection: the official auxiliary-model plane owns the three tasks. */
     auxiliaryDelegated?: boolean;
+    compactionWholeWindow?: boolean;
     subagentMode: 'follow-main' | 'fixed';
     subagentProvider?: string;
     subagentModel?: string;

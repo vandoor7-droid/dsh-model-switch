@@ -4,6 +4,7 @@ import type { InjectFace } from '@deepseek-ai/dsh-client-ui-slots';
 import { type CapabilityRouteView, type CompactionThresholdView, type MemoryRouteView, type ModelSwitchSettingsView, type TimelineReportView, type ReviewStatusView, type SubagentSettingsView, type ToolCatalogRow } from '../client-contract.js';
 import { type ProviderGroupConfig } from '../provider-group.js';
 import { type ConfigGroup } from '../config-group.js';
+import { type AuxiliaryDelegationStatus } from './auxiliary-delegation.js';
 import type { RuntimeCapabilities } from '../runtime-capabilities.js';
 import type { ModelSwitchLocaleKey } from './locales.js';
 import { type SettingsCatalogPayload } from './main-row-controller.js';
@@ -23,9 +24,7 @@ export interface ModelSwitchSettingsFace {
     };
     capabilities: RuntimeCapabilities;
     /** Live plane owner read from the Host; absent when the tools endpoint is unreachable. */
-    readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | undefined>;
-    /** Pressure formula from the authenticated connection RPC. */
-    readCompactionWholeWindow?: () => Promise<boolean | undefined>;
+    readAuxiliaryDelegation?: () => Promise<'official' | 'plugin' | AuxiliaryDelegationStatus | undefined>;
     /**
      * Apply one row's changes as a SINGLE revision-fenced write, so a refused
      * write can never leave a half-written provider/model pair behind.
