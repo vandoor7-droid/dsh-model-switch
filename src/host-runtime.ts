@@ -3,7 +3,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { Config, readConfig, type Config as ModelSwitchSettingsConfig, type ModelSwitchSettings } from './host-settings.js'
 import { RUNTIME_CAPABILITIES } from './runtime-capabilities.js'
-import { autoReviewStatus } from './auto-review.js'
+import { autoReviewStatus, installOfficialReadOnlyFilter, skipsReadOnly } from './auto-review.js'
 import { auxiliaryDelegationStatus } from './auxiliary-model-compat.js'
 import { ModelSwitchAdapterRegistry } from './adapter-registry.js'
 import { installCapabilitiesRpc } from './capabilities-rpc.js'
@@ -12,6 +12,7 @@ import { installTimelineReportStreamRouting } from './timeline-report-stream.js'
 import { installSessionGroupApply } from './session-group-apply.js'
 import { allowDshRuntime, compactionUsesWholeWindow } from './compatibility.js'
 import { bridgeAgentPresets } from './preset-sync.js'
+import { memoryRouteTargetOf, resetMemoryRouteTarget } from './memory-route-target.js'
 import { watchPlanCalls } from './plan-doc.js'
 
 declare module '@deepseek-ai/cordis' {
@@ -56,6 +57,7 @@ export class ModelSwitchRuntime extends Service {
         'Model Switch: disable automatic settings form',
       ))
       if (!allowDshRuntime(ctx.logger, 'dsh-model-switch', ['@deepseek-ai/dsh-agent'])) return
+      installOfficialReadOnlyFilter(ctx)
       // Group routes first: the RPC reports their live state, and the apply
       // listeners need the registry to know which groups can be entered.
       const groupProviders = installGroupProviders(ctx, () => this.currentSettings())
@@ -81,9 +83,20 @@ export class ModelSwitchRuntime extends Service {
       // every plan call this process sees, so arming a goal costs no log read.
       watchPlanCalls(ctx)
       installCapabilitiesRpc(ctx, this.adapters, () => this.capabilities, groupProviders)
+      const reconcileMemoryTarget = (): void => {
+        try {
+          const target = memoryRouteTargetOf()
+          if (target !== undefined && target.groupId !== '' && !(this.currentSettings().configGroups ?? []).some(group => group.groupId === target.groupId)) {
+            resetMemoryRouteTarget()
+            ctx.emit('model-switch/memory-route-target')
+          }
+        } catch { /* best-effort background route cleanup */ }
+      }
       ctx.on('loader/volatile-update', () => {
+        reconcileMemoryTarget()
         ctx.emit('model-switch/settings-update')
       })
+      ctx.on('model-switch/settings-update', () => reconcileMemoryTarget())
       ctx.emit('model-switch/settings-update')
       this.presetReady = bridgeAgentPresets(ctx)
         .then(bridged => {
@@ -100,6 +113,13 @@ export class ModelSwitchRuntime extends Service {
   // before plugin-manager checks that all rows are active during a hot install.
   async [Service.init](): Promise<void> {
     await this.presetReady
+  }
+
+  /** Count only an actual Auto gate skip. Never modify session permissions. */
+  skipOfficialReview(tool: string, args: unknown): boolean {
+    if (!skipsReadOnly(this.currentSettings(), tool, args)) return false
+    autoReviewStatus.skippedReadOnly += 1
+    return true
   }
 
   currentSettings(): ModelSwitchSettings { return { ...this.source() } }

@@ -102,13 +102,15 @@ export interface ModelSwitchSettings {
     sessionGroupPins?: Readonly<Record<string, SessionGroupPin>>;
     /**
      * Global configuration groups, in stored order; absent when none is configured.
-     * Each one materializes as its own provider route (see `src/twin-route.ts`).
+     * Groups only select capability routes and context limits.
      */
     configGroups?: readonly ConfigGroup[];
-    /** Session → desired group plus the main model to restore when it leaves that group. */
+    /** Session → manual group and supplier ownership when entering that group. */
     sessionGroupState?: Readonly<Record<string, SessionGroupState>>;
     /** Whether global groups and their routes are active; absent/true keeps them on. */
     configGroupsEnabled?: boolean;
+    /** An existing group chosen live for sessions without an explicit group. */
+    defaultConfigGroupId?: string;
     /**
      * Whether the effective context window is narrowed to `min(main, group compaction model)`.
      * Absent/false keeps the adapter's own window (the pre-0.6 behaviour).
@@ -180,6 +182,7 @@ export interface Config {
     sessionGroupState: Volatile<readonly SessionGroupStateEntry[]>;
     /** Shipped default keeps global groups and their routes active. */
     configGroupsEnabled: Volatile<boolean>;
+    defaultConfigGroupId: Volatile<string>;
     /** Shipped default narrows the effective window to min(main, group compaction model). */
     contextWindowSync: Volatile<boolean>;
     /** Compaction headroom in tokens; unset keeps the official 65,536. */

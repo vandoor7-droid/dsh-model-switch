@@ -11,7 +11,7 @@ import { probeAuxiliaryDelegation, type AuxiliaryDelegationStatus } from './auxi
 import { capabilityGroupPins, type CapabilityGroupPin } from '../session-route.js'
 import type { RuntimeCapabilities } from '../runtime-capabilities.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
-import { resolveEnginePolicy, type EnginePressurePolicy } from '../context-window-sync.js'
+import { resolveEnginePolicy } from '../context-window-sync.js'
 import { isAgentRole, matchCatalogModel } from './antigravity-catalog.ts'
 import { deriveRouteChoices, groupProviderChoices as groupProviderOptions, selectRouteModel, useSettingsCatalog, type Choice, type RouteModelSelection, type SettingsCatalogPayload } from './main-row-controller.js'
 import css from './ModelSwitchSettings.module.css'
@@ -38,12 +38,15 @@ export interface ModelSwitchSettingsFace {
   /** Persist the read-only skip switch and its allowlist as one atomic write. */
   saveReviewAllowlist: (value: { enabled: boolean; tools: readonly string[] }) => Promise<void>
   /** The Host's live tool catalog; absent on a Host without the `tools` RPC endpoint. */
-  scanTools?: () => Promise<{ rows: readonly ToolCatalogRow[]; status?: ReviewStatusView }>
+  scanTools?: () => Promise<{ rows: readonly ToolCatalogRow[]; status?: ReviewStatusView; catalogView?: 'full' | 'program-only' | 'unavailable' }>
+  /** Reads the live reviewer counters/filter status on mount without scanning the catalog list. */
+  readReviewStatus?: () => Promise<ReviewStatusView | undefined>
   /** Replace or remove (undefined) one provider's default capability group. */
   saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined) => Promise<void>
   /** Replace or remove (undefined) one global configuration group. */
   saveConfigGroup: (groupId: string, group: ConfigGroup | undefined) => Promise<void>
   /** Flip the global-groups switch. */
+  setDefaultConfigGroup: (groupId: string) => Promise<void>
   setConfigGroupsEnabled: (enabled: boolean) => Promise<void>
   /** Flip the effective-window narrowing switch. */
   setContextWindowSync: (enabled: boolean) => Promise<void>
@@ -323,7 +326,15 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
   const [allowlistQuery, setAllowlistQuery] = useState('')
   const [catalogRows, setCatalogRows] = useState<readonly ToolCatalogRow[] | undefined>(undefined)
   const [catalogState, setCatalogState] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+  const [catalogView, setCatalogView] = useState<'full' | 'program-only' | 'unavailable' | undefined>(undefined)
   const [reviewStatus, setReviewStatus] = useState<ReviewStatusView | undefined>(undefined)
+  const readReviewStatusRef = useRef(props.readReviewStatus)
+  readReviewStatusRef.current = props.readReviewStatus
+  useEffect(() => {
+    let alive = true
+    void readReviewStatusRef.current?.().then(status => { if (alive && status !== undefined) setReviewStatus(status) }, () => undefined)
+    return () => { alive = false }
+  }, [])
   // Both lists are normalized for rendering, and normalization always builds a new
   // array. Memoized on the stored value so a parent re-render (this page re-renders
   // on every settings-document broadcast) keeps the same reference: the group card
@@ -497,9 +508,6 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
    * this plugin actually writes.
    */
   const defaultPressure = resolveEnginePolicy(undefined, '', '', wholeWindowPressure)
-  const thresholdPolicy: EnginePressurePolicy = compactionThreshold.value?.headroomTokens === undefined
-    ? defaultPressure
-    : { ...defaultPressure, headroomTokens: compactionThreshold.value.headroomTokens }
   const thresholdSummary = ((): string => {
     const headroom = compactionThresholdDraft?.headroomTokens
     const budget = compactionThresholdDraft?.maxTokens
@@ -595,10 +603,12 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
     const scan = props.scanTools
     if (scan === undefined || busy !== undefined) return
     setCatalogState('loading')
+    setCatalogView(undefined)
     void run('allowlist', async () => {
       const scanned = await scan()
       setCatalogRows(scanned.rows)
       setReviewStatus(scanned.status)
+      setCatalogView(scanned.catalogView)
     })
       .then(accepted => { setCatalogState(accepted ? 'ready' : 'failed') })
   }
@@ -976,6 +986,11 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
         </div>
         {message?.route === 'allowlist' ? <p className={cx(css.hint, css.message)}>{message.text}</p> : null}
         {reviewStatus === undefined || reviewStatus.skippedReadOnly === 0 ? null : <p className={css.hint}>{props.t('reviewAllowlistSkipped').replace('{count}', String(reviewStatus.skippedReadOnly))}</p>}
+        {reviewStatus === undefined || !allowlistEnabled ? null : <p className={css.hint} data-field="reviewAllowlistEffect">{
+          reviewStatus.held ? props.t('reviewAllowlistEffectivePlugin')
+            : reviewStatus.readOnlyFilter === 'official' ? props.t('reviewAllowlistEffectiveOfficial')
+              : props.t('reviewAllowlistEffectiveUnavailable')
+        }</p>}
         {reviewStatus?.automode === undefined ? null : <p className={css.hint}>{props.t('reviewAutomodeLinked')
           .replace('{route}', reviewStatus.automode.route ?? (reviewStatus.automode.routeSkipped === 'user-set' ? props.t('reviewAutomodeRouteOwn') : props.t('reviewAutomodeRouteUnset')))
           .replace('{added}', String(reviewStatus.automode.added))
@@ -1005,6 +1020,8 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
           </ul>
         </>}
         {catalogState === 'failed' ? <p className={cx(css.hint, css.message)}>{props.t('reviewAllowlistScanFailed')}</p> : null}
+        {catalogState === 'ready' && catalogView === 'program-only' ? <p className={cx(css.hint, css.message)}>{props.t('reviewAllowlistProgramOnly')}</p> : null}
+        {catalogState === 'ready' && catalogView === 'unavailable' ? <p className={cx(css.hint, css.message)}>{props.t('reviewAllowlistCatalogUnavailable')}</p> : null}
       </RouteCard>
     </section>
 
@@ -1012,8 +1029,19 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
       t={props.t}
       catalog={groups}
       groups={configGroups}
-      policy={thresholdPolicy}
-      autoHeadroom={compactionThreshold.value?.auto === true}
+      defaultGroupId={switchSettings.value?.defaultConfigGroupId?.trim() ?? ''}
+      onDefault={async groupId => {
+        setConfigGroupBusy(true)
+        setConfigGroupMessage(undefined)
+        try {
+          await props.setDefaultConfigGroup(groupId)
+          setConfigGroupMessage(props.t('saved'))
+        } catch {
+          setConfigGroupMessage(props.t('saveRejected'))
+        } finally {
+          setConfigGroupBusy(false)
+        }
+      }}
       enabled={switchSettings.value?.configGroupsEnabled !== false}
       disabled={busy !== undefined || switchSettings.status !== 'ready' || !switchSettings.writable}
       busy={configGroupBusy}

@@ -65,7 +65,7 @@ export declare const subagentDiscoveryHintStatus: {
  * @param pinnedByGroup - whether a provider group (not the flat card) pinned it.
  * @returns the footer line; undefined routes are stated as official inherit.
  */
-export declare function subagentDiscoveryFooter(route: SubagentRoute | undefined, pinnedByGroup: boolean): string;
+export declare function subagentDiscoveryFooter(route: SubagentRoute | undefined, pinnedByGroup: boolean | string): string;
 /**
  * Wrap the official discovery tool's execute so its text output also states the
  * route an unnamed spawn would actually take — the one piece the

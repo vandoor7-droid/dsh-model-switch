@@ -117,19 +117,21 @@ async function mount(groups: readonly ConfigGroup[] = [DEEP], catalog: unknown =
 }
 
 describe('ConfigGroupsCard', () => {
-  it('lists every stored group with its main model', async () => {
+  it('lists every stored group by label and id without its legacy main model', async () => {
     const card = await mount()
     expect(card.text()).toContain('Deep')
-    expect(card.text()).toContain('apigoto · gpt-6.1-sol')
+    expect(card.text()).not.toContain('gpt-6.1-sol')
     expect(card.text()).toContain('configGroupsEmpty'.slice(0, 0) + 'configGroupsCard')
   })
 
   it('shows the declared window of a group that has one', async () => {
-    // The row advertises what the Host will price from: an explicit override,
-    // else the main model's catalog window. A group with neither shows no badge.
+    // Only an explicit group contextWindow override renders a window badge; the
+    // retired main-model catalog window no longer drives a badge.
     const catalog = [{ id: 'apigoto', name: 'Apigoto', models: [{ id: 'gpt-6.1-sol', name: 'GPT 6.1', contextWindow: 128000 }] }] as never
-    const card = await mount([DEEP], catalog)
+    const card = await mount([{ ...DEEP, contextWindow: 128000 }], catalog)
     expect(card.text()).toContain('128k')
+    const catalogOnly = await mount([DEEP], catalog)
+    expect(catalogOnly.text()).not.toContain('128k')
     const bare = await mount([{ groupId: 'bare', label: 'Bare', main: undefined, routes: {} }], catalog)
     expect(bare.text()).not.toContain('128k')
   })
@@ -165,9 +167,11 @@ describe('ConfigGroupsCard', () => {
     const card = await mount()
     const add = card.container.querySelector<HTMLButtonElement>('button[data-action="new-group"]')
     expect(add).not.toBeNull()
-    // The add entry is the last button of the group list, not a stray control below it.
+    // The add entry is the last child of the group list (each group row now
+    // carries its open button plus a set/unset-default button).
     expect(add?.parentElement?.textContent).toContain('Deep')
-    expect(add?.parentElement?.querySelectorAll('button')).toHaveLength(2)
+    expect(add?.parentElement?.lastElementChild).toBe(add)
+    expect(add?.parentElement?.querySelectorAll('button')).toHaveLength(3)
     const text = card.text()
     expect(text.indexOf('Deep')).toBeLessThan(text.indexOf('configGroupsNew'))
   })
@@ -186,9 +190,26 @@ describe('ConfigGroupsCard', () => {
     await card.click('configGroupsNew')
     await card.type('deep', 'wide')
     await card.click('configGroupsCreate')
-    expect(card.text()).toContain('configGroupsMain')
+    expect(card.text()).toContain('configGroupsRoutes')
+    expect(card.text()).not.toContain('configGroupsMain')
     await card.click('save')
     expect(card.onSave).toHaveBeenCalledWith('wide', { groupId: 'wide', label: '', main: undefined, routes: {} })
+  })
+
+  it('offers set/unset default per group row and a default badge on the default group', async () => {
+    const onDefault = vi.fn(async () => undefined)
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    mounted = { container, root }
+    await act(async () => {
+      root.render(<ConfigGroupsCard t={t as never} catalog={CATALOG as never} groups={[DEEP]} enabled={true} disabled={false} busy={false} onSave={async () => undefined} onToggleEnabled={async () => undefined} defaultGroupId="deep" onDefault={onDefault} />)
+    })
+    expect(container.textContent).toContain('configGroupDefault')
+    const toggle = container.querySelector<HTMLButtonElement>('button[data-action="default-group"]')!
+    expect(toggle.textContent).toContain('configGroupUnsetDefault')
+    await act(async () => { toggle.click() })
+    expect(onDefault).toHaveBeenCalledWith('')
   })
 
 

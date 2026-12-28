@@ -59,8 +59,11 @@ const DELEGATION_SPAWNS = ['subagent', 'subagent_fork', 'spawn_teammate']
 
 describe('DEFAULT_READ_ONLY_TOOLS', () => {
   it('ships the calibrated catalog', () => {
-    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(254)
-    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(254)
+    expect(DEFAULT_READ_ONLY_TOOLS).toHaveLength(261)
+    expect(new Set(DEFAULT_READ_ONLY_TOOLS).size).toBe(261)
+    for (const added of ['file_search', 'archive_list', 'archive_history', 'list_connector_agents', 'list_connector_sessions', 'scholar_citations', 'scholar_fulltext']) {
+      expect(DEFAULT_READ_ONLY_TOOLS).toContain(added)
+    }
   })
 
   it('never covers a mutating tool', () => {
@@ -307,7 +310,14 @@ describe('2026-12-07 released inventory', () => {
     expect(resolveToolSource('search_papers').repo).toBe('https://github.com/literaf/dsh-ai4scholar')
     expect(resolveToolSource('ai4s_zotero_read').repo).toBe('https://github.com/literaf/dsh-ai4scholar')
     expect(resolveToolSource('research').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
-    expect(resolveToolSource('weather').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
+  expect(resolveToolSource('weather').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
+  expect(resolveToolSource('file_search').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
+  expect(resolveToolSource('scholar_citations').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
+  expect(resolveToolSource('scholar_fulltext').repo).toBe('https://github.com/DDDMUC/dsh-free-search')
+  expect(resolveToolSource('archive_list').repo).toBe('https://github.com/MichengAI/dsh-archive-manager')
+  expect(resolveToolSource('archive_history').repo).toBe('https://github.com/MichengAI/dsh-archive-manager')
+  expect(resolveToolSource('list_connector_agents').repo).toBe('https://github.com/anywhere-labs/dsh-agent-bridge')
+  expect(resolveToolSource('list_connector_sessions').repo).toBe('https://github.com/anywhere-labs/dsh-agent-bridge')
   })
 })
 

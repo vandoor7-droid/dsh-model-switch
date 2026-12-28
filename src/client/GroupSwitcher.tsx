@@ -284,9 +284,12 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
   // its menu offers only that row. Only an absent or empty view stays blank.
   if (view === undefined || view.groups.length === 0) return null
   const active = view.groups.find(group => group.active)
-  const activeLabel = active === undefined || active.label === ''
-    ? (active?.id === '' || active === undefined ? t('menu.default') : active.id)
-    : active.label
+  const labelOf = (group: GroupOption | undefined): string => {
+    if (group === undefined) return t('menu.default')
+    if (group.id === '') return (view.autoGroupLabel ?? '') !== '' ? t('menu.autoGroup', { group: view.autoGroupLabel ?? '' }) : t('menu.default')
+    return group.label === '' ? group.id : group.label
+  }
+  const activeLabel = labelOf(active)
 
   const describe = (reason: unknown): string => {
     const message = reason instanceof Error ? reason.message : String(reason)
@@ -341,7 +344,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
 
   /** One menu row: the group name, then the facts that explain or block it. */
   const rowLabel = (group: GroupOption): ReactNode => {
-    const label = group.label === '' ? (group.id === '' ? t('menu.default') : group.id) : group.label
+    const label = labelOf(group)
     const reason = blockReason(group)
     const effective = group.active ? view.effective : undefined
     const headroomLabel = effective === undefined
@@ -355,7 +358,6 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
       <span className={css.row} title={reason}>
         <span className={css.rowName}>{label}</span>
         <span className={css.rowMeta}>
-          {group.mainModel !== undefined && <span>{group.mainModel}</span>}
           {effective !== undefined
             ? <span>{t('menu.effective', { window: formatWindow(effective.effectiveWindowTokens), native: formatWindow(effective.nativeWindowTokens) })}</span>
             : group.windowTokens !== undefined && <span>{formatWindow(group.windowTokens)}</span>}
@@ -414,7 +416,7 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
             type="button"
             className={css.trigger}
             aria-label={t('trigger.aria', { group: activeLabel })}
-            title={active?.mainModel === undefined ? t('trigger.title') : t('trigger.titleModel', { group: activeLabel, model: active.mainModel })}
+            title={t('trigger.title')}
             aria-haspopup="menu"
             aria-expanded={open}
             aria-busy={busy || undefined}
@@ -424,9 +426,6 @@ export function GroupSwitcher({ sessionId, useProjection, load, loadLocal, switc
             <span className={css.triggerLabel}>{activeLabel}</span>
             {activeWindowTokens !== undefined && (
               <span className={css.triggerMeta}>{formatWindow(activeWindowTokens)}</span>
-            )}
-            {active?.mainModel !== undefined && (
-              <span className={css.triggerMeta}>· {active.mainModel}</span>
             )}
             <span className={classNames(css.chevron, open && css.chevronOpen)} aria-hidden>
               <IconChevronDownOutlineRegular size={12} />

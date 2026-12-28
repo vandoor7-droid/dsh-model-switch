@@ -46,12 +46,16 @@ export interface ModelSwitchSettingsFace {
     scanTools?: () => Promise<{
         rows: readonly ToolCatalogRow[];
         status?: ReviewStatusView;
+        catalogView?: 'full' | 'program-only' | 'unavailable';
     }>;
+    /** Reads the live reviewer counters/filter status on mount without scanning the catalog list. */
+    readReviewStatus?: () => Promise<ReviewStatusView | undefined>;
     /** Replace or remove (undefined) one provider's default capability group. */
     saveProviderGroup: (provider: string, group: ProviderGroupConfig | undefined) => Promise<void>;
     /** Replace or remove (undefined) one global configuration group. */
     saveConfigGroup: (groupId: string, group: ConfigGroup | undefined) => Promise<void>;
     /** Flip the global-groups switch. */
+    setDefaultConfigGroup: (groupId: string) => Promise<void>;
     setConfigGroupsEnabled: (enabled: boolean) => Promise<void>;
     /** Flip the effective-window narrowing switch. */
     setContextWindowSync: (enabled: boolean) => Promise<void>;

@@ -12,6 +12,7 @@ export interface ReviewStatus {
     readonly held: boolean;
     readonly allowedCalls: number;
     readonly skippedReadOnly: number;
+    readonly readOnlyFilter?: 'official' | 'plugin' | 'unavailable';
     /** Third-party `@log.li/dsh-automode` row, when this Host mounts one. */
     readonly automode?: {
         readonly installed: boolean;

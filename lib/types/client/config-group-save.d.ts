@@ -1,5 +1,5 @@
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client';
-import { type ConfigGroup, type ConfigGroupEntry } from '../config-group.js';
+import { type ConfigGroup, type ConfigGroupEntry, type SessionGroupStateEntry } from '../config-group.js';
 /** The revision-fenced settings form one global-group write goes through. */
 export interface ConfigGroupForm {
     getSnapshot(): {
@@ -7,6 +7,8 @@ export interface ConfigGroupForm {
         readonly value: {
             readonly configGroups?: readonly ConfigGroupEntry[];
             readonly configGroupsEnabled?: boolean;
+            readonly defaultConfigGroupId?: string;
+            readonly sessionGroupState?: readonly SessionGroupStateEntry[];
         } | undefined;
     };
     mutate(ops: readonly SettingsPathOpView[], expectedRevision?: number): Promise<boolean>;
@@ -34,3 +36,5 @@ export declare function saveConfigGroupFenced(form: ConfigGroupForm, groupId: st
  * @returns nothing; rejects with `settings-rejected` when the write is refused.
  */
 export declare function saveConfigGroupsEnabledFenced(form: ConfigGroupForm, enabled: boolean): Promise<void>;
+/** Set or clear only the live default. Revalidate against each fresh revision. */
+export declare function saveDefaultConfigGroupFenced(form: ConfigGroupForm, groupId: string): Promise<void>;

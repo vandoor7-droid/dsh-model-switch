@@ -1,0 +1,48 @@
+{
+  "version": "0.4.0-rc.1",
+  "mode": "native",
+  "variant": "base",
+  "suffix": "default",
+  "dir": "<项目目录>\\.local\\repair-0248\\handoff-gates\\base-0.4.0-rc.1-native-default",
+  "webPort": 59418,
+  "probePort": 59419,
+  "initialSkipped": 0,
+  "finalSkipped": 0,
+  "held": false,
+  "filterStatus": "n/a",
+  "officialActive": 2,
+  "preset": "auto",
+  "fileCreated": false,
+  "results": [
+    {
+      "tag": "read",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "skippedTotal": 0,
+      "matches": 0,
+      "blocked": true,
+      "preset": "auto",
+      "body": "\"Error: Auto review of tool \\\"read\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\\"SERVER_ERROR\\\"}\""
+    },
+    {
+      "tag": "grep",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "skippedTotal": 0,
+      "matches": 0,
+      "blocked": true,
+      "preset": "auto",
+      "body": "\"Error: Auto review of tool \\\"grep\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\\"SERVER_ERROR\\\"}\""
+    },
+    {
+      "tag": "write-nonwl",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "skippedTotal": 0,
+      "matches": 0,
+      "blocked": true,
+      "preset": "auto",
+      "body": "\"Error: Auto review of tool \\\"write\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\\"SERVER_ERROR\\\"}\""
+    }
+  ]
+}

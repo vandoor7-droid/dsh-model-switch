@@ -1,0 +1,87 @@
+{
+  "version": "0.4.0-alpha.1",
+  "mode": "native",
+  "allowMode": "default",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "dir": "<项目目录>/.local/repair-0248/release-lab-0248/0.4.0-alpha.1-native-default-1798483596495",
+  "home": "<项目目录>/.local/repair-0248/release-lab-0248/0.4.0-alpha.1-native-default-1798483596495\\dsh-home",
+  "webPort": 51053,
+  "probePort": 51054,
+  "probeLog": "<项目目录>/.local/repair-0248/release-lab-0248/0.4.0-alpha.1-native-default-1798483596495\\probe.jsonl",
+  "checks": {
+    "filterStatus": "official",
+    "officialHeld": false,
+    "policyDenyRow": {
+      "tag": "policy-deny-read",
+      "name": "read",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 0,
+      "secretLeaked": false,
+      "blocked": true,
+      "body": "\"Error: lab-explicit-deny-rule\""
+    },
+    "skippedTotalAfterExemptions": 3,
+    "catalog": {
+      "view": "full",
+      "count": 36,
+      "hasGrep": true
+    },
+    "initialMain": {
+      "provider": "probe",
+      "model": "probe-main"
+    },
+    "afterCrossSupplier": {
+      "groupId": null,
+      "main": {
+        "provider": "probe2",
+        "model": "probe2-main"
+      }
+    },
+    "groupsPassed": true
+  },
+  "calls": [
+    {
+      "tag": "direct-read",
+      "name": "read",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 1,
+      "secretLeaked": false,
+      "blocked": false,
+      "body": "\"<path><项目目录>/.local/repair-0248/release-lab-0248/0.4.0-alpha.1-native-default-1798483596495\\\\fixture\\\\example.txt</path>\\n<type>file</type>\\n<content>\\n1: MATCH-0248 verified\\n\\"
+    },
+    {
+      "tag": "direct-grep",
+      "name": "grep",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 1,
+      "secretLeaked": false,
+      "blocked": false,
+      "body": "\"Found 1 match\\n\\nexample.txt\\nLine 1: MATCH-0248 verified\""
+    },
+    {
+      "tag": "policy-deny-read",
+      "name": "read",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 0,
+      "secretLeaked": false,
+      "blocked": true,
+      "body": "\"Error: lab-explicit-deny-rule\""
+    },
+    {
+      "tag": "non-allowlisted-write",
+      "name": "write",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "matches": 0,
+      "secretLeaked": false,
+      "blocked": true,
+      "body": "\"Error: Auto review of tool \\\"write\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\\"SE"
+    }
+  ],
+  "pass": true
+}

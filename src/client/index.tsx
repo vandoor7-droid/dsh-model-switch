@@ -20,7 +20,7 @@ import { callPluginRpc, type PluginRpcClient } from './plugin-rpc.ts'
 import { fetchAntigravityCatalogGroups, readProviderRole, withAntigravityCatalog } from './antigravity-catalog.ts'
 import { installComposerPicker, providerOrderStore } from './picker/install.tsx'
 import { saveProviderGroupFenced } from './provider-group-save.js'
-import { saveConfigGroupFenced, saveConfigGroupsEnabledFenced } from './config-group-save.js'
+import { saveConfigGroupFenced, saveConfigGroupsEnabledFenced, saveDefaultConfigGroupFenced } from './config-group-save.js'
 import { saveSessionGroupStateFenced } from './session-group-state.js'
 import { decodeGroupSwitchView } from '../client-contract.js'
 import { GroupSwitcher } from './GroupSwitcher.tsx'
@@ -137,6 +137,10 @@ const compactionThreshold = deriveConfigForm(owned, deriveCompactionThresholdSet
           ...(typeof flag === 'boolean' ? { compactionWholeWindow: flag } : {}),
         }
       } }),
+      ...(connectionRpc === undefined ? {} : { readReviewStatus: async () => {
+        const response = await callPluginRpc(connectionRpc, 'plugin-rpc/model-switch', 'tools', {})
+        return response.ok ? decodeReviewStatus(response.value) : undefined
+      } }),
       ...(connectionRpc === undefined ? {} : { scanTools: async () => {
         const rpc = connectionRpc
         const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'tools', {})
@@ -146,7 +150,9 @@ const compactionThreshold = deriveConfigForm(owned, deriveCompactionThresholdSet
         // The Host also reports the live reviewer counters; a Host that does not
         // is simply missing the "skipped so far" line.
         const status = decodeReviewStatus(response.value)
-        return status === undefined ? { rows } : { rows, status }
+        const rawView = (response.value as { catalogView?: unknown }).catalogView
+        const catalogView = rawView === 'full' || rawView === 'program-only' || rawView === 'unavailable' ? rawView : undefined
+        return { rows, ...(status === undefined ? {} : { status }), ...(catalogView === undefined ? {} : { catalogView }) }
       } }),
 saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefined) => {
         await saveProviderGroupFenced(owned, provider, group)
@@ -154,6 +160,7 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       saveConfigGroup: async (groupId: string, group: ConfigGroup | undefined) => {
         await saveConfigGroupFenced(owned, groupId, group)
       },
+      setDefaultConfigGroup: groupId => saveDefaultConfigGroupFenced(owned, groupId),
       setConfigGroupsEnabled: async (enabled: boolean) => {
         await saveConfigGroupsEnabledFenced(owned, enabled)
       },
@@ -276,7 +283,7 @@ saveProviderGroup: async (provider: string, group: ProviderGroupConfig | undefin
       loadLocal: (sessionId: string, provider: string) => {
         const value = owned.getSnapshot().value
         return configGroupSwitchView(
-          { configGroups: normalizeConfigGroups(value?.configGroups), sessionGroupState: normalizeSessionGroupState(value?.sessionGroupState) },
+          { configGroups: normalizeConfigGroups(value?.configGroups), sessionGroupState: normalizeSessionGroupState(value?.sessionGroupState), defaultConfigGroupId: value?.defaultConfigGroupId, configGroupsEnabled: value?.configGroupsEnabled },
           { provider, sessionId },
         )
       },

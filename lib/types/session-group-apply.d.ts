@@ -1,12 +1,12 @@
 /**
- * Applying a session's stored group to its live agent.
+ * Recording and applying a session's manual capability-group selection.
  *
- * The stored state (`sessionGroupState`) is the intent; this module makes the
- * live agent match it. A session with a live agent is switched immediately
- * through the public `agent.model.select`; a cold session has no agent yet, so
- * the intent is recorded and applied the first time an agent event arrives
- * (`agent/status` or `agent/pre-step`). Hidden group routes cannot be chosen
- * through the model catalog, so this is the only path into a group.
+ * Entering or leaving a manual group never changes the session's main model on
+ * an ordinary provider: `sessionGroupState` is the first capability-route layer
+ * resolved by `session-route.ts` on every call. Legacy sessions that still run
+ * on an `ms-<group>` twin route are migrated back to a recoverable ordinary
+ * model through `agent.model.select` (or flagged for manual re-selection when
+ * no ordinary source pair is recoverable).
  *
  * @module
  */

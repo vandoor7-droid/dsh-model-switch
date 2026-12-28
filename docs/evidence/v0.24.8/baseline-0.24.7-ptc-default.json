@@ -1,0 +1,48 @@
+{
+  "version": "0.4.0-rc.1",
+  "mode": "ptc",
+  "variant": "base",
+  "suffix": "default",
+  "dir": "<项目目录>\\.local\\repair-0248\\handoff-gates\\base-0.4.0-rc.1-ptc-default",
+  "webPort": 60032,
+  "probePort": 60033,
+  "initialSkipped": 0,
+  "finalSkipped": 0,
+  "held": false,
+  "filterStatus": "n/a",
+  "officialActive": 2,
+  "preset": "auto",
+  "fileCreated": false,
+  "results": [
+    {
+      "tag": "ptc-read",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "skippedTotal": 0,
+      "matches": 0,
+      "blocked": true,
+      "preset": "auto",
+      "body": "\"Error: code run failed (exception): ToolCallError: Auto review of tool \\\"read\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"serve"
+    },
+    {
+      "tag": "ptc-4grep",
+      "reviewReqs": 4,
+      "skippedDelta": 0,
+      "skippedTotal": 0,
+      "matches": 0,
+      "blocked": true,
+      "preset": "auto",
+      "body": "\"ToolCallError: Auto review of tool \\\"grep\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\\"SERVER_ERROR\\\"}"
+    },
+    {
+      "tag": "ptc-write-nonwl",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "skippedTotal": 0,
+      "matches": 0,
+      "blocked": true,
+      "preset": "auto",
+      "body": "\"Error: code run failed (exception): ToolCallError: Auto review of tool \\\"write\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"serv"
+    }
+  ]
+}

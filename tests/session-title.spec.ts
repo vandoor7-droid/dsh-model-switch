@@ -558,8 +558,12 @@ describe('resolveTitleRoute / titleRouteCandidates', () => {
     expect(resolveTitleRoute(full, 'ms-deep', policy, undefined, 'session-full')).toMatchObject({
       source: 'group', groupId: 'deep', candidates: [{ provider: 'ark', model: 'group-title' }],
     })
-    // A supplier changed by hand no longer authorizes the stored full group.
-    expect(resolveTitleRoute(full, 'other', policy, undefined, 'session-full')).toMatchObject({ source: 'policy' })
+    // Manual groups apply on an ordinary provider too; a recorded home on another
+    // supplier ends the manual group on a cross-supplier provider.
+    expect(resolveTitleRoute(full, 'other', policy, undefined, 'session-full')).toMatchObject({ source: 'group' })
+    const scoped = { ...full, sessionGroupState: { 'session-full': { groupId: 'deep', home: { provider: 'apigoto', model: 'main' } } } } as never
+    expect(resolveTitleRoute(scoped, 'other', policy, undefined, 'session-full')).toMatchObject({ source: 'policy' })
+    expect(resolveTitleRoute(scoped, 'apigoto', policy, undefined, 'session-full')).toMatchObject({ source: 'group', groupId: 'deep' })
   })
 })
 

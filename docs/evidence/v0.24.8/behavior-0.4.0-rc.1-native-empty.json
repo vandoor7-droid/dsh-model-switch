@@ -1,0 +1,30 @@
+{
+  "version": "0.4.0-rc.1",
+  "mode": "native",
+  "allowMode": "empty",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "dir": "<项目目录>/.local/repair-0248/release-lab-0248/0.4.0-rc.1-native-empty-1798483561029",
+  "home": "<项目目录>/.local/repair-0248/release-lab-0248/0.4.0-rc.1-native-empty-1798483561029\\dsh-home",
+  "webPort": 59821,
+  "probePort": 59822,
+  "probeLog": "<项目目录>/.local/repair-0248/release-lab-0248/0.4.0-rc.1-native-empty-1798483561029\\probe.jsonl",
+  "checks": {
+    "filterStatus": "official",
+    "officialHeld": false,
+    "controlPassed": true
+  },
+  "calls": [
+    {
+      "tag": "empty-read",
+      "name": "read",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "matches": 0,
+      "secretLeaked": false,
+      "blocked": true,
+      "body": "\"Error: Auto review of tool \\\"read\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\\"SER"
+    }
+  ],
+  "pass": true
+}

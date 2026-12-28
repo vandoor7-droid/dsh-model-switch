@@ -1,12 +1,12 @@
 /**
- * Applying a session's stored group to its live agent.
+ * Recording and applying a session's manual capability-group selection.
  *
- * The stored state (`sessionGroupState`) is the intent; this module makes the
- * live agent match it. A session with a live agent is switched immediately
- * through the public `agent.model.select`; a cold session has no agent yet, so
- * the intent is recorded and applied the first time an agent event arrives
- * (`agent/status` or `agent/pre-step`). Hidden group routes cannot be chosen
- * through the model catalog, so this is the only path into a group.
+ * Entering or leaving a manual group never changes the session's main model on
+ * an ordinary provider: `sessionGroupState` is the first capability-route layer
+ * resolved by `session-route.ts` on every call. Legacy sessions that still run
+ * on an `ms-<group>` twin route are migrated back to a recoverable ordinary
+ * model through `agent.model.select` (or flagged for manual re-selection when
+ * no ordinary source pair is recoverable).
  *
  * @module
  */
@@ -15,13 +15,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { configGroupOf, dropSessionGroupState, type ConfigGroup, type SessionGroupHome, type SessionGroupStateEntry } from './config-group.js'
 import { MODEL_SWITCH_CONFIG_ID } from './client-contract.js'
-import { groupIdOfTwinRoute, twinRouteOf } from './twin-route.js'
-import { shouldReleaseGroupOnPick } from './group-pick-policy.js'
+import { groupIdOfTwinRoute } from './twin-route.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import { answerConfigGroupView } from './config-group-view.js'
 import type { ModelSwitchSettings } from './host-settings.js'
-import { modelSelectionStateOf, prepareModelSelectionProjection } from './session-route.js'
-import { noteMemoryRouteTarget } from './memory-route-target.js'
+import { modelSelectionStateOf, prepareModelSelectionProjection, sessionProviderOf } from './session-route.js'
+import { noteMemoryRouteTarget, resetMemoryRouteTarget } from './memory-route-target.js'
 
 /** What one apply attempt did. */
 export type GroupApplyStatus =
@@ -95,6 +94,22 @@ function lastUsedProviderOf(ctx: Context, session: object): string {
   return textOf(state?.lastUsed?.provider)
 }
 
+/**
+ * The ordinary supplier a manual group was selected on, for cross-supplier release.
+ * `state.home.provider` is the recorded origin; legacy entries without one fall
+ * back to the last consumed request's supplier, then the request header.
+ */
+function originProviderOf(ctx: Context, sessionId: string, sessionFallback: object | undefined, state: { home?: { provider?: unknown } }): string {
+  const fromHome = textOf(state.home?.provider)
+  if (fromHome !== '') return fromHome
+  const session = sessionObjectOf(ctx, sessionId) ?? sessionFallback
+  if (session === undefined) return ''
+  const last = lastUsedProviderOf(ctx, session)
+  if (last !== '' && groupIdOfTwinRoute(last) === undefined) return last
+  const header = textOf(sessionProviderOf(ctx, session as unknown as Session))
+  return header !== '' && groupIdOfTwinRoute(header) === undefined ? header : ''
+}
+
 /** The live agent behind one session id, when one is mounted. */
 function serviceOf<T>(ctx: Context, name: string): T | undefined {
   try {
@@ -113,29 +128,6 @@ function agentOf(ctx: Context, sessionId: string): AgentFace | undefined {
   } catch {
     return undefined
   }
-}
-
-/** The deployment-wide default selection, used when a session left no home model. */
-function defaultSelection(ctx: Context): GroupSelection | undefined {
-  try {
-    const service = serviceOf<{ currentSelection?(): { provider?: unknown; model?: unknown; reasoningEffort?: unknown } | undefined }>(ctx, 'agentDefaultModel')
-    const selection = service?.currentSelection?.()
-    const provider = textOf(selection?.provider)
-    const model = textOf(selection?.model)
-    if (provider === '' || model === '') return undefined
-    const effort = textOf(selection?.reasoningEffort)
-    return effort === '' ? { provider, model } : { provider, model, reasoningEffort: effort }
-  } catch {
-    return undefined
-  }
-}
-
-/** One group's target selection, or why it has none. */
-function groupSelection(group: ConfigGroup): GroupSelection | undefined {
-  if (group.main === undefined) return undefined
-  return group.main.reasoningEffort === undefined
-    ? { provider: twinRouteOf(group.groupId), model: group.main.model }
-    : { provider: twinRouteOf(group.groupId), model: group.main.model, reasoningEffort: group.main.reasoningEffort }
 }
 
 /** Whether the agent already runs one selection (effort is optional on both sides). */
@@ -160,24 +152,33 @@ export function desiredSelection(
   sessionId: string,
   currentProvider: string,
 ): { readonly kind: 'none' } | { readonly kind: 'target'; readonly selection: GroupSelection } | { readonly kind: 'unavailable'; readonly reason: string } {
+  void ctx
+  void runtime
+  // Ordinary provider routes never move on a group switch or state reconcile.
+  const aliasId = groupIdOfTwinRoute(currentProvider)
+  if (aliasId === undefined) return { kind: 'none' }
   const state = settings?.sessionGroupState?.[sessionId]
-  if (state === undefined) return { kind: 'none' }
-  const onTwin = groupIdOfTwinRoute(currentProvider) !== undefined
-  if (state.groupId === '') {
-    // Leaving a group only means something while the session still sits on a
-    // group route; a session the user moved elsewhere by hand stays there.
-    if (!onTwin) return { kind: 'none' }
-    const home: SessionGroupHome | undefined = state.home ?? defaultSelection(ctx)
-    if (home === undefined) return { kind: 'unavailable', reason: 'no-home-selection' }
-    return { kind: 'target', selection: home.reasoningEffort === undefined ? { provider: home.provider, model: home.model } : { provider: home.provider, model: home.model, reasoningEffort: home.reasoningEffort } }
+  // Legacy sessions recorded on an ms-<group> alias are migrated back to an
+  // ordinary model only when the exact source pair is recoverable. Otherwise
+  // leave the selection untouched and ask the user to re-select a model.
+  const ordinary = (candidate: SessionGroupHome | undefined): GroupSelection | undefined => {
+    if (candidate === undefined) return undefined
+    const provider = textOf(candidate.provider)
+    const model = textOf(candidate.model)
+    if (provider === '' || model === '' || groupIdOfTwinRoute(provider) !== undefined) return undefined
+    const effort = textOf(candidate.reasoningEffort)
+    return effort === '' ? { provider, model } : { provider, model, reasoningEffort: effort }
   }
-  const group = configGroupOf(settings?.configGroups, state.groupId)
-  if (group === undefined) return { kind: 'unavailable', reason: 'unknown-group' }
-  const selection = groupSelection(group)
-  if (selection === undefined) return { kind: 'none' }
-  const status = runtime.statusOf(group.groupId)
-  if (status?.registered !== true) return { kind: 'unavailable', reason: status?.reason ?? 'route-unavailable' }
-  return { kind: 'target', selection }
+  const aliasGroup = configGroupOf(settings?.configGroups, aliasId)
+  const selectedGroup = state?.groupId ? configGroupOf(settings?.configGroups, state.groupId) : undefined
+  const mainCandidate = (group: ConfigGroup | undefined): SessionGroupHome | undefined => group?.main
+  const home =
+    (state?.groupId === '' ? ordinary(state?.home) : undefined) ??
+    ordinary(mainCandidate(selectedGroup)) ??
+    ordinary(mainCandidate(aliasGroup)) ??
+    ordinary(state?.groupId !== '' ? state?.home : undefined)
+  if (home === undefined) return { kind: 'unavailable', reason: 'needs-model-reselect' }
+  return { kind: 'target', selection: home }
 }
 
 /**
@@ -198,12 +199,7 @@ export function applyAgentGroup(
   const face = agent as AgentFace
   const sessionId = textOf(face.session?.id)
   if (sessionId === '') return { status: 'unchanged' }
-  const select = face.model?.select
-  if (typeof select !== 'function') return { status: 'unchanged' }
   const session = face.session !== null && typeof face.session === 'object' ? (face.session as object) : undefined
-  // The user picked a model through the official seat: that choice wins over a
-  // stored group until the session enters one again.
-  if (session !== undefined && left.has(session)) return { status: 'unchanged' }
   let currentProvider = ''
   let currentModel = ''
   let currentEffort = ''
@@ -213,10 +209,12 @@ export function applyAgentGroup(
     currentModel = textOf(current?.model)
     currentEffort = textOf(current?.reasoningEffort)
   } catch {
-    return { status: 'unavailable', reason: 'model-state-unreadable' }
+    return { status: 'unchanged' }
   }
   const desired = desiredSelection(ctx, settings, runtime, sessionId, currentProvider)
   if (desired.kind === 'none') return { status: 'unchanged' }
+  const select = face.model?.select
+  if (typeof select !== 'function') return { status: 'unavailable', reason: 'select-unavailable' }
   if (desired.kind === 'unavailable') return desired.reason === 'unknown-group' ? { status: 'unknown-group', reason: desired.reason } : { status: 'unavailable', reason: desired.reason }
   if (sameSelection({ provider: currentProvider, model: currentModel, effort: currentEffort }, desired.selection)) return { status: 'unchanged' }
   try {
@@ -300,13 +298,25 @@ export async function answerSwitchGroup(
   const option = view.groups.find(row => row.id === groupId)
   if (option === undefined) return { status: 'unknown-group', reason: 'unknown-group' }
   if (option.blocked !== undefined && option.blocked !== 'already-active') return { status: 'blocked', reason: option.detail ?? option.blocked }
-  // Entering a group on purpose clears a previous "the user picked a model" mark.
+  // Entering or clearing a group never rewrites the session's main model; it
+  // only selects the first capability-route layer (or automatic mode).
   const session = sessionObjectOf(ctx, sessionId)
   if (session !== undefined) left.delete(session)
   const agent = agentOf(ctx, sessionId)
-  const result = agent === undefined ? { status: 'queued' as const } : applyAgentGroup(ctx, settings, runtime, agent)
-  recordMemoryTarget(ctx, settings, sessionId, groupId, agent, session)
-  return result
+  const agentProvider = agentProviderOf(agent)
+  if (groupId === '') {
+    resetMemoryRouteTarget()
+    try { (ctx as unknown as { emit?: (name: string) => void }).emit?.('model-switch/memory-route-target') } catch {}
+  } else {
+    recordMemoryTarget(ctx, settings, sessionId, groupId, agent, session)
+  }
+  // Only a legacy ms- alias session still needs a model selection (recovery to
+  // its recorded ordinary model). On ordinary routes applyAgentGroup is a no-op.
+  if (agentProvider !== '' && groupIdOfTwinRoute(agentProvider) !== undefined) {
+    return applyAgentGroup(ctx, settings, runtime, agent)
+  }
+  void agent
+  return { status: 'applied' }
 }
 
 /** What one release attempt did. */
@@ -420,16 +430,12 @@ export async function releaseStoredGroup(
   if (sessionId === '') return { status: 'unavailable', reason: 'no-session' }
   const stored = settings?.sessionGroupState?.[sessionId]
   if (stored === undefined || stored.groupId === '') return { status: 'absent' }
-  // A group that pins no main model stays on the ordinary provider, so a fresh
-  // pick of the SAME supplier is not leaving it. Switching the main model to
-  // another supplier does leave it: that supplier's default group is the new
-  // home. The shared policy also decides this on the client; the Host must
-  // honour the same rule here instead of keeping every routes-only pick.
-  const group = configGroupOf(settings?.configGroups, stored.groupId)
-  if (group !== undefined && group.main === undefined) {
-    if (nextProvider === '' || groupIdOfTwinRoute(nextProvider) !== undefined) return { status: 'kept' }
-    if (!shouldReleaseGroupOnPick(stored, group, nextProvider)) return { status: 'kept' }
-  }
+  // Manual groups stay selected across model changes on the same supplier and
+  // release back to automatic mode on a cross-supplier pick, regardless of any
+  // legacy main fields still stored on the group.
+  if (nextProvider === '' || groupIdOfTwinRoute(nextProvider) !== undefined) return { status: 'kept' }
+  const origin = originProviderOf(ctx, sessionId, undefined, stored)
+  if (origin !== '' && origin === nextProvider) return { status: 'kept' }
   const next = dropSessionGroupState(sessionGroupEntries(liveSettingsOf(ctx, settings)), sessionId)
   const forms = serviceOf<SettingsFormsFace>(ctx, 'settings')
   if (typeof forms?.update !== 'function') return { status: 'unavailable', reason: 'settings-seam-missing' }
@@ -440,6 +446,8 @@ export async function releaseStoredGroup(
   }
   const session = sessionObjectOf(ctx, sessionId)
   if (session !== undefined) left.add(session)
+  resetMemoryRouteTarget()
+  try { (ctx as unknown as { emit?: (name: string) => void }).emit?.('model-switch/memory-route-target') } catch {}
   return { status: 'released' }
 }
 
@@ -493,40 +501,13 @@ export function installSessionGroupApply(
     const settings = readSettings()
     const state = settings?.sessionGroupState?.[sessionId]
     if (state === undefined || state.groupId === '') return
-    const group = configGroupOf(settings?.configGroups, state.groupId)
-    // Leaving is both a process mark and a durable write: the mark alone covers
-    // this process only, and the stored entry is what puts the session back into
-    // the group after a restart, a hot reload or another client.
-    const leave = (): void => {
+    if (groupIdOfTwinRoute(provider) !== undefined) return
+    // Manual groups stay on a same-supplier model pick and release to automatic
+    // selection on a cross-supplier pick; leaving never changes the main model.
+    const origin = originProviderOf(ctx, sessionId, session as object, state)
+    if (origin === '' || origin !== provider) {
       left.add(session)
       void dropStoredGroup(ctx, settings, sessionId)
     }
-    if (group?.main === undefined) {
-      // A routes-only group follows the supplier the session ran before entering
-      // it. A pick on another supplier is the user leaving; the same supplier
-      // keeps the capabilities routed through the group.
-      if (group === undefined) return
-      const home = (state.home?.provider ?? '').trim()
-      if (home !== '') {
-        if (provider === home) return
-        leave()
-        return
-      }
-      // Entered before a home was recorded. The provider this session last ran on
-      // stands in for it: a pick on that supplier is a model change inside the
-      // same group, while any other supplier means the main provider changed —
-      // and that supplier's default group is the session's new home, which is the
-      // picker state the user reported as stuck on an older group.
-      const previous = lastUsedProviderOf(ctx, session)
-      if (previous === '' || previous === provider) return
-      leave()
-      return
-    }
-    // Still the group's own route (or its vision twin): nothing left the group.
-    if (groupIdOfTwinRoute(provider) === group.groupId) return
-    // Only a session that actually ran on the group's route can leave it; a
-    // queued cold session must still get its group on the first step.
-    if (!applied.has(session) && groupIdOfTwinRoute(lastUsedProviderOf(ctx, session)) !== group.groupId) return
-    leave()
   })
 }

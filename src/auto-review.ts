@@ -53,6 +53,7 @@ import {
 import {
   installAutoReviewTakeover,
   officialAutoReviewEntry,
+  OFFICIAL_AUTO_REVIEW_PACKAGE,
   type AutoReviewSeam,
 } from './auto-review-takeover.js'
 import { isReleasedForCall } from './tool-allowlist.js'
@@ -91,6 +92,67 @@ const AUTO_PRESET = 'auto'
  * is the number the settings card shows next to the switch.
  */
 export const autoReviewStatus = { held: false, allowedCalls: 0, skippedReadOnly: 0 }
+
+/** Read the opt-in at call time. A missing setting is never consent. */
+export function skipsReadOnly(settings: ModelSwitchSettings | undefined, tool: string, args: unknown): boolean {
+  const list = settings?.autoReviewAllowlist
+  return settings?.autoReviewSkipReadOnly === true && tool !== 'run_code'
+    && Array.isArray(list) && list.length > 0 && isReleasedForCall(tool, args, list)
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    'model-switch/official-auto-filter'(): boolean
+  }
+}
+
+/**
+ * The auxiliary-model Host owns its single Auto contribution, slot, model
+ * and verdict. Cordis exposes a registration extension on Context.on. Scope
+ * it to the official row's prepended gate, preserving its owner and disposer.
+ * Calling next() here still runs every other policy and the final tool guards.
+ * Never catch a gate rejection, replace a permission service or re-mount Auto.
+ */
+export function installOfficialReadOnlyFilter(ctx: Context): void {
+  let registering = false
+  ctx.on('internal/listener', function (this: Context, name, listener, options: unknown) {
+    if (registering || name !== 'tools/pre-execute' || typeof listener !== 'function') return
+    const row = this.fiber.entry?.options
+    if (row?.name !== OFFICIAL_AUTO_REVIEW_PACKAGE || row.disabled === true) return
+    // The published event type used a boolean before EventOptions.
+    const flags = typeof options === 'boolean' ? { prepend: options } : options as { prepend?: boolean } | undefined
+    if (flags?.prepend !== true) return
+    const owner = this
+    registering = true
+    try {
+      const dispose = owner.on('tools/pre-execute', function (exec, next) {
+        let skip = false
+        try {
+          // Resolve the current service, even after Model Switch is reloaded.
+          // If it is absent or unreadable, the original gate stays intact.
+          const session = exec.agent?.session
+          if (session !== undefined && exec.name !== 'run_code' && !exec.signal?.aborted
+            && permissionPresetsOf(owner)?.current(session) === AUTO_PRESET) {
+            skip = owner.get('modelSwitch', false)?.skipOfficialReview(exec.name, exec.arguments) === true
+          }
+        } catch { /* delegate unchanged */ }
+        return skip ? next() : listener.call(this, exec, next)
+      }, flags)
+      const report = owner.on('model-switch/official-auto-filter', () => true)
+      return () => { report(); return dispose() }
+    } finally {
+      registering = false
+    }
+  })
+}
+
+export function readOnlyFilterStatus(ctx: Context): 'official' | 'plugin' | 'unavailable' {
+  if (autoReviewStatus.held) return 'plugin'
+  try {
+    if (ctx.bail('model-switch/official-auto-filter') === true) return 'official'
+  } catch { /* older Host with no registration extension */ }
+  return 'unavailable'
+}
 
 /**
  * What one `tools/pre-execute` call carries into the reviewer's async context.
@@ -688,10 +750,7 @@ async function mountReviewer(ctx: Context): Promise<void> {
     } catch {
       return false
     }
-    if (settings?.autoReviewSkipReadOnly !== true) return false
-    const list = settings.autoReviewAllowlist
-    if (!Array.isArray(list) || list.length === 0) return false
-    return isReleasedForCall(tool, args, list)
+    return skipsReadOnly(settings, tool, args)
   }
   const presets = defensivePermissionPresets(
     () => permissionPresetsOf(ctx),

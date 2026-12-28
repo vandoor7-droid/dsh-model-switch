@@ -261,12 +261,11 @@ describe('timelineReportRouteOf', () => {
     expect(timelineReportRouteOf(live, 'ms-wire-a', undefined)).toEqual({ provider: 'apigoto', model: 'gemini-4-argon' })
   })
 
-  it('ignores a stored state that names a group with its own main model', () => {
-    // The stale-state guard: a real provider means the user moved the session by
-    // hand, so a group that pins a main model must not claim it. This is exactly
-    // why passing the SOURCE provider dropped the pin in the lab run.
+  it('applies a stored manual group on a real provider for timeline reports', () => {
+    // Manual groups no longer claim a main model, so a real provider is their
+    // normal state rather than evidence of leaving the group.
     const live = settings({ configGroups: [reportGroup], providerGroups: {}, sessionGroupState: { s1: { groupId: 'wire-a', home: undefined } } })
-    expect(timelineReportRouteOf(live, 'apigoto', 's1')).toBeUndefined()
+    expect(timelineReportRouteOf(live, 'apigoto', 's1')).toEqual({ provider: 'apigoto', model: 'gemini-4-argon' })
   })
 })
 
@@ -288,9 +287,9 @@ describe('sessionGroupOf', () => {
     expect(sessionGroupOf({ providerGroups: groups, configGroups }, 'ms-deep-vision')?.compactModel).toBe('slow')
   })
 
-  it('lets a real provider outrank a stale state', () => {
+  it('lets a stored manual group outrank the provider default group on a real provider', () => {
     const settings = { providerGroups: groups, configGroups, sessionGroupState: { 'session-a': { groupId: 'deep' } } }
-    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('fast')
+    expect(sessionGroupOf(settings, 'codex', 'session-a')?.compactModel).toBe('slow')
   })
 
   it('applies a group that pins no main model from the stored state', () => {
@@ -464,8 +463,8 @@ describe('timeline report route', () => {
       .toEqual({ provider: 'cheap', model: 'tiny' })
   })
 
-  // The group's own route outranks a deployment-wide pair, and a session that has
-  // moved back to a real provider does not keep the pin through stale state.
+  // The group's own route outranks a deployment-wide pair; a session whose stored
+  // home supplier differs from its current provider has left the group.
   it('prefers the group pin over the deployment-wide pair', () => {
     const live = settings({
       timelineReportProvider: 'other',
@@ -477,9 +476,17 @@ describe('timeline report route', () => {
       timelineReportProvider: 'other',
       timelineReportModel: 'other-tiny',
       configGroups: [group as never],
-      sessionGroupState: { 'session-1': { groupId: 'deep', homeProvider: 'apigoto', homeModel: 'big-model' } },
+      sessionGroupState: { 'session-1': { groupId: 'deep', home: { provider: 'magpie', model: 'big-model' } } },
     })
     expect(resolveCapabilityRoute(moved, 'apigoto', 'timelineReport', 'session-1')).toEqual({ provider: 'other', model: 'other-tiny' })
+    // Same supplier as the recorded home keeps the manual group on an ordinary provider.
+    const same = settings({
+      timelineReportProvider: 'other',
+      timelineReportModel: 'other-tiny',
+      configGroups: [group as never],
+      sessionGroupState: { 'session-1': { groupId: 'deep', home: { provider: 'apigoto', model: 'big-model' } } },
+    })
+    expect(resolveCapabilityRoute(same, 'apigoto', 'timelineReport', 'session-1')).toEqual({ provider: 'cheap', model: 'tiny' })
   })
 
   it('resolves through the group route name alone, without a stored session state', () => {

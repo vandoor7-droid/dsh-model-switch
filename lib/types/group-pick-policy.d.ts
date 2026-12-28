@@ -1,5 +1,5 @@
-/** Whether a main-model pick on the ordinary seat must drop this session's group state. */
-import type { ConfigGroup, SessionGroupState } from './config-group.js';
+/** Group selection policy: manual per-session group first, then the live default global group. */
+import { type ConfigGroup, type SessionGroupState } from './config-group.js';
 /**
  * Whether a routes-only group still belongs to the supplier this session runs.
  *
@@ -13,4 +13,14 @@ import type { ConfigGroup, SessionGroupState } from './config-group.js';
  * @returns whether the routes-only group still applies.
  */
 export declare function routesOnlyGroupApplies(state: SessionGroupState | undefined, provider: string | undefined): boolean;
-export declare function shouldReleaseGroupOnPick(state: SessionGroupState | undefined, group: ConfigGroup | undefined, nextProvider: string): boolean;
+export declare function shouldReleaseGroupOnPick(state: SessionGroupState | undefined, _group: ConfigGroup | undefined, nextProvider: string): boolean;
+export interface GroupSelectionSettings {
+    readonly configGroups?: readonly ConfigGroup[] | undefined;
+    readonly configGroupsEnabled?: boolean | undefined;
+    readonly defaultConfigGroupId?: string | undefined;
+    readonly sessionGroupState?: Readonly<Record<string, SessionGroupState>> | undefined;
+}
+/** Automatic selection is resolved on every read and is never persisted per session. */
+export declare function defaultConfigGroup(settings: GroupSelectionSettings | undefined): ConfigGroup | undefined;
+export declare function manualConfigGroup(settings: GroupSelectionSettings | undefined, provider: string | undefined, sessionId: string | undefined): ConfigGroup | undefined;
+export declare function effectiveConfigGroup(settings: GroupSelectionSettings | undefined, provider?: string, sessionId?: string): ConfigGroup | undefined;

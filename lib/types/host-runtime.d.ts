@@ -59,5 +59,7 @@ export declare class ModelSwitchRuntime extends Service {
     private source;
     constructor(ctx: Context, entry: ModelSwitchSettingsConfig);
     [Service.init](): Promise<void>;
+    /** Count only an actual Auto gate skip. Never modify session permissions. */
+    skipOfficialReview(tool: string, args: unknown): boolean;
     currentSettings(): ModelSwitchSettings;
 }

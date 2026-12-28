@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { saveConfigGroupFenced, saveConfigGroupsEnabledFenced, CONFIG_GROUP_SAVE_ATTEMPTS } from '../src/client/config-group-save.js'
+import { saveConfigGroupFenced, saveConfigGroupsEnabledFenced, saveDefaultConfigGroupFenced, CONFIG_GROUP_SAVE_ATTEMPTS } from '../src/client/config-group-save.js'
 import type { ConfigGroup } from '../src/config-group.js'
 
 const DEEP: ConfigGroup = {
@@ -57,8 +57,9 @@ describe('saveConfigGroupFenced', () => {
       value: [{
         groupId: 'deep',
         label: 'Deep',
-        mainProvider: 'apigoto',
-        mainModel: 'gpt-6.1-sol',
+        // A new editor draft never creates a legacy main-model pin.
+        mainProvider: '',
+        mainModel: '',
         mainReasoningEffort: '',
         compactProvider: 'apigoto',
         compactModel: 'probe-memory',
@@ -87,6 +88,57 @@ describe('saveConfigGroupFenced', () => {
     const b = form([{ groupId: 'a', label: 'A' }, { groupId: 'deep', label: 'Old' }, { groupId: 'b', label: 'B' }])
     await saveConfigGroupFenced(b.form, 'deep', { ...DEEP, label: 'New' })
     expect((b.read() as Array<{ groupId: string; label: string }>).map(row => [row.groupId, row.label])).toEqual([['a', 'A'], ['deep', 'New'], ['b', 'B']])
+  })
+
+  it('keeps legacy main fields in storage when editing a group or another group', async () => {
+    const b = form([
+      { groupId: 'deep', label: 'Old', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol', mainReasoningEffort: 'high' },
+      { groupId: 'other', label: 'Other', mainProvider: 'magpie', mainModel: 'legacy-model', mainReasoningEffort: '' },
+    ])
+    await saveConfigGroupFenced(b.form, 'deep', { ...DEEP, label: 'Renamed' })
+    const deepRow = (b.read() as Array<Record<string, string>>).find(row => row['groupId'] === 'deep')
+    expect([deepRow?.['mainProvider'], deepRow?.['mainModel'], deepRow?.['mainReasoningEffort']]).toEqual(['apigoto', 'gpt-6.1-sol', 'high'])
+    await saveConfigGroupFenced(b.form, 'other', { groupId: 'other', label: 'Other2', main: undefined, routes: {} })
+    const otherRow = (b.read() as Array<Record<string, string>>).find(row => row['groupId'] === 'other')
+    expect([otherRow?.['mainProvider'], otherRow?.['mainModel']]).toEqual(['magpie', 'legacy-model'])
+  })
+
+  it('clears defaultConfigGroupId and matching sessionGroupState when the default group is deleted', async () => {
+    let list: unknown[] = [{ groupId: 'deep', label: 'Deep' }, { groupId: 'keep', label: 'Keep' }]
+    let states: unknown[] = [{ session: 's1', groupId: 'deep', homeProvider: '', homeModel: '', homeReasoningEffort: '' }, { session: 's2', groupId: 'keep', homeProvider: '', homeModel: '', homeReasoningEffort: '' }]
+    const mutate = vi.fn(async (ops: Array<{ op: string; path: string[]; value?: unknown }>) => {
+      for (const op of ops) {
+        if (op.path[0] === 'configGroups') list = op.op === 'unset' ? [] : op.value as unknown[]
+        if (op.path[0] === 'defaultConfigGroupId' && op.op === 'unset') defaultId = undefined
+        if (op.path[0] === 'sessionGroupState') states = op.op === 'unset' ? [] : op.value as unknown[]
+      }
+      return true
+    })
+    let defaultId: string | undefined = 'deep'
+    const form = { getSnapshot: () => ({ revision: 4, value: { configGroups: list, defaultConfigGroupId: defaultId, sessionGroupState: states } }), mutate }
+    await saveConfigGroupFenced(form, 'deep', undefined)
+    expect(defaultId).toBeUndefined()
+    expect(states).toEqual([{ session: 's2', groupId: 'keep', homeProvider: '', homeModel: '', homeReasoningEffort: '' }])
+  })
+
+  it('sets and unsets the default global group by id and refuses unknown ids', async () => {
+    let current = ''
+    const mutate = vi.fn(async (ops: Array<{ op: string; value?: unknown }>) => {
+      current = ops[0]?.op === 'unset' ? '' : String(ops[0]?.value ?? '')
+      return true
+    })
+    const form = {
+      getSnapshot: () => ({ revision: 2, value: { configGroups: [{ groupId: 'deep', label: 'Deep' }], defaultConfigGroupId: current } }),
+      mutate,
+    }
+    await saveDefaultConfigGroupFenced(form, 'deep')
+    expect(current).toBe('deep')
+    // Idempotent when already the default.
+    await saveDefaultConfigGroupFenced(form, 'deep')
+    expect(mutate).toHaveBeenCalledTimes(1)
+    await expect(saveDefaultConfigGroupFenced(form, 'missing')).rejects.toThrow('settings-rejected')
+    await saveDefaultConfigGroupFenced(form, '')
+    expect(current).toBe('')
   })
 
   it('removes a group, and unsets the key when the last one goes', async () => {

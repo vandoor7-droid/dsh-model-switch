@@ -1,12 +1,9 @@
 /**
  * Global configuration groups.
  *
- * A group is a complete, deployment-wide route set that no single provider
- * owns: the main model a session runs on plus the capability routes
- * (compaction, auto-review, subagent, naming, memory, vision) that session
- * should use while it runs on that group. Every real provider keeps exactly
- * one group of its own — its flat `providerGroups` default entry — and a
- * session that names no group runs on that one.
+ * A manual choice or a live deployment default supplies the first layer of
+ * capability routes. The ordinary main model is always owned by the session.
+ * Legacy main fields are retained for storage and old alias recovery only.
  *
  * Everything here is pure and browser-safe (no host-only imports), so the
  * settings page, the switcher and the host runtime share one definition.
@@ -73,7 +70,7 @@ export const CONFIG_GROUP_ID_MAX_LENGTH = 32
  */
 const RESERVED_ID_SUFFIX = '-vision'
 
-/** One group's main model; both halves must be present for the group to pin one. */
+/** Legacy data used only to recover previously recorded aliases. */
 export interface ConfigGroupMain {
   readonly provider: string
   readonly model: string
@@ -85,7 +82,7 @@ export interface ConfigGroup {
   readonly groupId: string
   /** Display name; '' falls back to the id. */
   readonly label: string
-  /** Absent when the group pins no main model: entering it keeps the session's current one. */
+  /** Legacy storage. Never authorizes changing the main model on group selection. */
   readonly main: ConfigGroupMain | undefined
   /** Capability routes; absent fields keep each capability's own default. */
   readonly routes: ConfigGroupRoutes
@@ -242,9 +239,28 @@ export function withConfigGroup(storage: unknown, groupId: string, group: Config
   const id = normalizeGroupId(groupId)
   const normalized = normalizeConfigGroups(storage)
   const at = normalized.findIndex(item => item.groupId === id)
-  const rows = normalized.filter(item => item.groupId !== id).map(configGroupEntryOf)
+  // The retired main fields may be incomplete, blank or deliberately left
+  // unchanged by an older editor. Copy each raw field from the same revision,
+  // including on *other* groups. Never create a new pin from an editor draft.
+  const preserved = new Map<string, Record<string, unknown>>()
+  if (Array.isArray(storage)) {
+    for (const raw of storage) {
+      const key = normalizeGroupId(raw?.groupId)
+      if (usableGroupId(key) && !preserved.has(key)) preserved.set(key, raw)
+    }
+  }
+  const stored = (item: ConfigGroup): ConfigGroupEntry => {
+    const row = configGroupEntryOf(item)
+    const old = preserved.get(item.groupId)
+    for (const key of ['mainProvider', 'mainModel', 'mainReasoningEffort'] as const) {
+      const value = old?.[key]
+      row[key] = typeof value === 'string' ? value : ''
+    }
+    return row
+  }
+  const rows = normalized.filter(item => item.groupId !== id).map(stored)
   if (group === undefined || !usableGroupId(group.groupId)) return rows
-  const row = configGroupEntryOf(group)
+  const row = stored(group)
   // Everything before the old position survives the filter, so the index still
   // addresses the replaced group's slot; a new group goes last.
   if (at < 0) rows.push(row)

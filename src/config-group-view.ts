@@ -15,9 +15,9 @@
  */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { configGroupOf, type ConfigGroup } from './config-group.js'
+import { configGroupOf, type ConfigGroup, type SessionGroupHome } from './config-group.js'
 import { groupIdOfTwinRoute } from './twin-route.js'
-import { routesOnlyGroupApplies } from './group-pick-policy.js'
+import { defaultConfigGroup, manualConfigGroup } from './group-pick-policy.js'
 import { sessionProviderOf } from './session-route.js'
 import type { GroupProviderRuntime } from './twin-adapter.js'
 import type { ModelSwitchSettings } from './host-settings.js'
@@ -52,12 +52,16 @@ export interface GroupSwitchView {
   readonly groups: readonly GroupOption[]
   /** Host-priced effective window and trigger for this session, when available. */
   readonly effective?: EffectiveContextPlan | undefined
+  /** Label of the current default global group (shown on the automatic row), '' when none. */
+  readonly autoGroupLabel?: string
 }
 
 /** The settings slice the pure view reads. */
 export interface ConfigGroupSwitchSettings {
   readonly configGroups?: readonly ConfigGroup[] | undefined
-  readonly sessionGroupState?: Readonly<Record<string, { readonly groupId: string }>> | undefined
+  readonly configGroupsEnabled?: boolean | undefined
+  readonly defaultConfigGroupId?: string | undefined
+  readonly sessionGroupState?: Readonly<Record<string, { readonly groupId: string; readonly home?: SessionGroupHome }>> | undefined
 }
 
 /** What a group's route declares, as far as the pure view is concerned. */
@@ -86,27 +90,15 @@ export interface ConfigGroupSwitchInput {
 export function activeGroupId(settings: ConfigGroupSwitchSettings | undefined, provider: string, sessionId?: string): string {
   const twin = groupIdOfTwinRoute(provider)
   if (twin !== undefined) return configGroupOf(settings?.configGroups, twin) === undefined ? '' : twin
-  const state = sessionId === undefined ? undefined : settings?.sessionGroupState?.[sessionId]
-  if (state === undefined || state.groupId === '') return ''
-  const group = configGroupOf(settings?.configGroups, state.groupId)
-  return group !== undefined && group.main === undefined && routesOnlyGroupApplies(state, provider) ? group.groupId : ''
-}
-
-/**
- * The source model a group runs.
- *
- * The group route keeps the source model id, so this is also what the wire
- * sees. The switcher shows it next to the group name: the official model seat
- * cannot resolve a hidden route and falls back to its placeholder.
- */
-function mainOf(group: ConfigGroup): { readonly mainProvider?: string; readonly mainModel?: string } {
-  return group.main === undefined ? {} : { mainProvider: group.main.provider, mainModel: group.main.model }
+  return manualConfigGroup(settings, provider, sessionId)?.groupId ?? ''
 }
 
 /** Build one session's menu. */
 export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | undefined, input: ConfigGroupSwitchInput): GroupSwitchView {
   const activeId = activeGroupId(settings, input.provider, input.sessionId)
-  const groups: GroupOption[] = [{ id: '', label: '', active: activeId === '' }]
+  const defGroup = defaultConfigGroup(settings)
+  const autoGroupLabel = defGroup === undefined ? '' : (defGroup.label === '' ? defGroup.groupId : defGroup.label)
+  const groups: GroupOption[] = [{ id: '', label: '', active: activeId === '', ...(activeId === '' ? { blocked: 'already-active' as const } : {}) }]
   for (const group of settings?.configGroups ?? []) {
     const label = group.label === '' ? group.groupId : group.label
     if (group.groupId === activeId) {
@@ -116,14 +108,13 @@ export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | unde
         label,
         active: true,
         blocked: 'already-active',
-        ...mainOf(group),
         ...(window === undefined ? {} : { windowTokens: window.contextWindow }),
       })
       continue
     }
     const unavailable = input.unavailableOf?.(group.groupId)
     if (unavailable !== undefined) {
-      groups.push({ id: group.groupId, label, active: false, blocked: 'unavailable', detail: unavailable, ...mainOf(group) })
+      groups.push({ id: group.groupId, label, active: false, blocked: 'unavailable', detail: unavailable })
       continue
     }
     const window = input.windowOf?.(group.groupId)
@@ -132,12 +123,11 @@ export function configGroupSwitchView(settings: ConfigGroupSwitchSettings | unde
       id: group.groupId,
       label,
       active: false,
-      ...mainOf(group),
       ...(window === undefined ? {} : { windowTokens: window.contextWindow }),
       ...(over ? { blocked: 'over-threshold' as const } : {}),
     })
   }
-  return { provider: input.provider, activeId, groups }
+  return { provider: input.provider, activeId, groups, autoGroupLabel }
 }
 
 /**
@@ -162,12 +152,11 @@ export function mergeSwitchViews(
   for (const option of host.groups) merged.set(option.id, option)
   for (const option of local.groups) if (!merged.has(option.id)) merged.set(option.id, option)
   return {
-    // A Host that names no provider answered nothing actionable; the local view
-    // still knows which route this Session runs.
     provider: host.provider === '' ? local.provider : host.provider,
     activeId: host.activeId === '' && host.groups.every(option => !option.active) ? local.activeId : host.activeId,
     groups: [...merged.values()],
     ...((host.effective ?? local.effective) === undefined ? {} : { effective: host.effective ?? local.effective }),
+    ...(host.autoGroupLabel !== undefined || local.autoGroupLabel !== undefined ? { autoGroupLabel: host.autoGroupLabel ?? local.autoGroupLabel } : {}),
   }
 }
 
@@ -216,16 +205,6 @@ function usedTokensOf(ctx: Context, session: SessionFace | undefined): number | 
   }
 }
 
-/** Human text for one route-skip reason. */
-const SKIP_TEXT: Readonly<Record<string, string>> = {
-  disabled: '全局配置组已在设置中关闭',
-  'llm-unavailable': '宿主没有 llm 服务',
-  'source-provider-missing': '主模型所属供应商未注册',
-  'adapter-seam-missing': '宿主未暴露适配器注册表',
-  'route-taken': '该路由名已被其他适配器占用',
-  'registration-failed': '注册失败，见宿主日志',
-}
-
 /** What one request body may carry. */
 export interface ConfigGroupSwitchRequest {
   readonly sessionId?: unknown
@@ -257,16 +236,14 @@ export async function answerConfigGroupView(
   const windows = new Map<string, GroupWindow | undefined>()
   const unavailable = new Map<string, string | undefined>()
   for (const group of settings?.configGroups ?? []) {
-    const status = runtime.statusOf(group.groupId)
-    if (group.main !== undefined && status?.registered !== true) {
-      unavailable.set(group.groupId, SKIP_TEXT[status?.reason ?? 'registration-failed'] ?? '路由不可用')
-      continue
-    }
-    const capacity = await runtime.capacityOf(group.groupId)
-    windows.set(group.groupId, capacity.kind === 'narrowed'
-      ? { contextWindow: capacity.capacity.contextWindow, thresholdTokens: capacity.capacity.thresholdTokens }
-      : undefined)
+    try {
+      const capacity = await runtime.capacityOf(group.groupId)
+      windows.set(group.groupId, capacity.kind === 'narrowed'
+        ? { contextWindow: capacity.capacity.contextWindow, thresholdTokens: capacity.capacity.thresholdTokens }
+        : undefined)
+    } catch { /* capacity hints are best-effort; capability routes still resolve per call */ }
   }
+  void unavailable
   return configGroupSwitchView(settings, {
     provider,
     sessionId,

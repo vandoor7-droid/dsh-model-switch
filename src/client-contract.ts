@@ -59,10 +59,12 @@ export interface ModelSwitchSettingsView {
   sessionGroupPins?: readonly SessionGroupPinEntry[]
   /** Global configuration groups, stored form; edited through the global-groups card. */
   configGroups?: readonly ConfigGroupEntry[]
-  /** Session → desired group plus the main model to restore when it leaves; the switcher writes this. */
+  /** Session → manual group and supplier ownership when entering; the switcher writes this. */
   sessionGroupState?: readonly SessionGroupStateEntry[]
   /** Whether global groups and their routes are active; absent/true keeps them on. */
   configGroupsEnabled?: boolean
+  /** An existing group chosen live for sessions without an explicit group. */
+  defaultConfigGroupId?: string
 }
 
 /**
@@ -188,6 +190,7 @@ export interface ReviewStatusView {
   readonly held: boolean
   readonly allowedCalls: number
   readonly skippedReadOnly: number
+  readonly readOnlyFilter?: 'official' | 'plugin' | 'unavailable'
   /** Third-party `@log.li/dsh-automode` row this Host adapted, when present. */
   readonly automode?: {
     readonly route?: string | undefined
@@ -233,7 +236,7 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
   const raw = (value as { status?: unknown }).status
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const status = raw as { held?: unknown; allowedCalls?: unknown; skippedReadOnly?: unknown; automode?: unknown; primeMemory?: unknown; visionRouter?: unknown; timelineReport?: unknown }
+  const status = raw as { held?: unknown; allowedCalls?: unknown; skippedReadOnly?: unknown; readOnlyFilter?: unknown; automode?: unknown; primeMemory?: unknown; visionRouter?: unknown; timelineReport?: unknown }
   const statusWithCompaction = status as typeof status & { compaction?: unknown }
   const count = (input: unknown): number => (typeof input === 'number' && Number.isFinite(input) && input >= 0 ? input : 0)
   const route = (input: unknown): string | undefined => (typeof input === 'string' && input.trim() !== '' ? input.trim() : undefined)
@@ -254,6 +257,7 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
     held: status.held === true,
     allowedCalls: count(status.allowedCalls),
     skippedReadOnly: count(status.skippedReadOnly),
+    ...(status.readOnlyFilter === 'official' || status.readOnlyFilter === 'plugin' || status.readOnlyFilter === 'unavailable' ? { readOnlyFilter: status.readOnlyFilter } : {}),
     automode,
     primeMemory: adapterRow(status.primeMemory),
     visionRouter: adapterRow(status.visionRouter),
@@ -382,5 +386,9 @@ export function decodeGroupSwitchView(value: unknown): GroupSwitchView | undefin
       }
     }
   }
-  return effective === undefined ? { provider, activeId, groups } : { provider, activeId, groups, effective }
+  return {
+    provider, activeId, groups,
+    ...(typeof record['autoGroupLabel'] === 'string' && record['autoGroupLabel'] !== '' ? { autoGroupLabel: record['autoGroupLabel'] } : {}),
+    ...(effective === undefined ? {} : { effective }),
+  }
 }

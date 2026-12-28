@@ -63,10 +63,12 @@ export interface ModelSwitchSettingsView {
     sessionGroupPins?: readonly SessionGroupPinEntry[];
     /** Global configuration groups, stored form; edited through the global-groups card. */
     configGroups?: readonly ConfigGroupEntry[];
-    /** Session → desired group plus the main model to restore when it leaves; the switcher writes this. */
+    /** Session → manual group and supplier ownership when entering; the switcher writes this. */
     sessionGroupState?: readonly SessionGroupStateEntry[];
     /** Whether global groups and their routes are active; absent/true keeps them on. */
     configGroupsEnabled?: boolean;
+    /** An existing group chosen live for sessions without an explicit group. */
+    defaultConfigGroupId?: string;
 }
 /**
  * One extra (non-default) group as the settings card edits it.
@@ -211,6 +213,7 @@ export interface ReviewStatusView {
     readonly held: boolean;
     readonly allowedCalls: number;
     readonly skippedReadOnly: number;
+    readonly readOnlyFilter?: 'official' | 'plugin' | 'unavailable';
     /** Third-party `@log.li/dsh-automode` row this Host adapted, when present. */
     readonly automode?: {
         readonly route?: string | undefined;

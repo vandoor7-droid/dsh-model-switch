@@ -230,18 +230,18 @@ describe('GroupSwitcher', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('shows the active group label and its window', async () => {
+  it('shows the automatic label and its window', async () => {
     const load = vi.fn(async () => view([
       { id: '', label: 'Default', active: true, windowTokens: 128_000, blocked: 'already-active' },
       { id: 'deep', label: 'Deep', active: false },
     ]))
     const { container } = await mount(load)
     const rendered = container.innerHTML
-    expect(rendered).toContain('Default')
+    expect(rendered).toContain('menu.default')
     expect(rendered).toContain('128k')
   })
 
-  it('shows the source model of the active group next to its window', async () => {
+  it('shows the active group label and window without its legacy main model', async () => {
     const load = vi.fn(async () => view([
       { id: '', label: 'Default', active: false },
       { id: 'deep', label: 'Deep', active: true, blocked: 'already-active', windowTokens: 128_000, mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' },
@@ -250,8 +250,8 @@ describe('GroupSwitcher', () => {
     const trigger = triggerOf(buttons())
     expect(trigger.textContent).toContain('Deep')
     expect(trigger.textContent).toContain('128k')
-    expect(trigger.textContent).toContain('gpt-6.1-sol')
-    expect(trigger.title).toBe('trigger.titleModel:Deep')
+    expect(trigger.textContent).not.toContain('gpt-6.1-sol')
+    expect(trigger.title).toBe('trigger.title')
   })
 
   it('keeps the plain title for a default row that names no model', async () => {
@@ -265,7 +265,7 @@ describe('GroupSwitcher', () => {
     expect(trigger.textContent).not.toContain('gpt-6.1-sol')
   })
 
-  it('lists the source model of every group in the menu', async () => {
+  it('lists every group in the menu without its legacy main model', async () => {
     const load = vi.fn(async () => view([
       { id: '', label: 'Default', active: true, blocked: 'already-active' },
       { id: 'deep', label: 'Deep', active: false, mainModel: 'gpt-6.1-sol' },
@@ -274,8 +274,21 @@ describe('GroupSwitcher', () => {
     const { buttons } = await mount(load)
     await open(buttons)
     const rows = buttons().map(row => row.textContent ?? '')
-    expect(rows.some(row => row.includes('Deep') && row.includes('gpt-6.1-sol'))).toBe(true)
-    expect(rows.some(row => row.includes('Gate') && row.includes('mimo-v2.6-pro') && row.includes('64k'))).toBe(true)
+    expect(rows.some(row => row.includes('Deep'))).toBe(true)
+    expect(rows.some(row => row.includes('Gate') && row.includes('64k'))).toBe(true)
+    expect(rows.some(row => row.includes('gpt-6.1-sol') || row.includes('mimo-v2.6-pro'))).toBe(false)
+  })
+
+  it('labels the automatic row with the current default group name and distinguishes manual groups', async () => {
+    const load = vi.fn(async () => ({ ...view([
+      { id: '', label: '', active: false },
+      { id: 'deep', label: 'Deep', active: true, blocked: 'already-active' },
+    ]), autoGroupLabel: 'Night Shift' }))
+    const { buttons } = await mount(load)
+    await open(buttons)
+    const rows = buttons().map(row => row.textContent ?? '')
+    expect(rows.some(row => row.includes('menu.autoGroup:Night Shift'))).toBe(true)
+    expect(rows.some(row => row.includes('Deep') && row.includes('menu.active'))).toBe(true)
   })
 
   it('records the model the Session leaves behind when it enters a group', async () => {
@@ -459,7 +472,7 @@ describe('GroupSwitcher', () => {
     await act(async () => { for (const listener of settingsListeners) listener() })
     // The settings write re-runs the Host read instead of waiting for a remount.
     expect(load).toHaveBeenCalledTimes(2)
-    expect(container.innerHTML).toContain('Default')
+    expect(container.innerHTML).toContain('menu.default')
     expect(subscribe).toHaveBeenCalledOnce()
   })
 

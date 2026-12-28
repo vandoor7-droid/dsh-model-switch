@@ -1,20 +1,12 @@
 /**
  * Settings card for global configuration groups.
  *
- * A group is a complete route set no provider owns: the main model a session
- * runs on plus the capability routes it resolves while it runs on that group.
- * Each provider keeps exactly one group of its own (the per-provider card
- * below), and a session that names no group runs on that one.
- *
- * The card edits the stored list only; what a group's route actually declares
- * is derived by the Host from the live capacities, and the preview here shows
- * the same derivation from the catalog so the user sees the window before
- * saving.
+ * A group sets capability routes and optional limits. The session keeps
+ * its model, so only explicit limits can be displayed outside a session.
  */
 import { type ReactNode } from 'react';
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types';
 import { type ConfigGroup } from '../config-group.js';
-import { type EnginePressurePolicy } from '../context-window-sync.js';
 import type { ModelSwitchLocaleKey } from './locales.js';
 /** One editable capability route pair. */
 export interface RouteSpec {
@@ -57,12 +49,8 @@ export interface ConfigGroupsCardProps {
      * absent row, because it looks like a setting that took effect.
      */
     delegated?: boolean;
-    /**
-     * The engine policy this deployment prices with, so a preview's threshold matches
-     * the engine. Absent prices the official defaults.
-     */
-    policy?: EnginePressurePolicy;
-    autoHeadroom?: boolean;
+    defaultGroupId: string;
+    onDefault: (groupId: string) => Promise<void>;
 }
 /** Render the global-groups card. */
-export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy, autoHeadroom, delegated }: ConfigGroupsCardProps): ReactNode;
+export declare function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, defaultGroupId, onDefault, delegated }: ConfigGroupsCardProps): ReactNode;

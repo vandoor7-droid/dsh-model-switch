@@ -14,7 +14,7 @@
  * @module
  */
 import type { Context } from '@deepseek-ai/cordis';
-import { type ConfigGroup } from './config-group.js';
+import { type ConfigGroup, type SessionGroupHome } from './config-group.js';
 import type { GroupProviderRuntime } from './twin-adapter.js';
 import type { ModelSwitchSettings } from './host-settings.js';
 import type { EffectiveContextPlan } from './context-window-sync.js';
@@ -45,12 +45,17 @@ export interface GroupSwitchView {
     readonly groups: readonly GroupOption[];
     /** Host-priced effective window and trigger for this session, when available. */
     readonly effective?: EffectiveContextPlan | undefined;
+    /** Label of the current default global group (shown on the automatic row), '' when none. */
+    readonly autoGroupLabel?: string;
 }
 /** The settings slice the pure view reads. */
 export interface ConfigGroupSwitchSettings {
     readonly configGroups?: readonly ConfigGroup[] | undefined;
+    readonly configGroupsEnabled?: boolean | undefined;
+    readonly defaultConfigGroupId?: string | undefined;
     readonly sessionGroupState?: Readonly<Record<string, {
         readonly groupId: string;
+        readonly home?: SessionGroupHome;
     }>> | undefined;
 }
 /** What a group's route declares, as far as the pure view is concerned. */

@@ -2,9 +2,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import { clientRequestSchema, type ConnectionRpcHandler, type ConnectionRpcHandlerResult } from '@deepseek-ai/dsh-client-connection'
 import type { ModelSwitchAdapterRegistry } from './adapter-registry.js'
 import type { RuntimeCapabilities } from './runtime-capabilities.js'
-import { readToolCatalog, type ToolCatalogSnapshot } from './tool-catalog.js'
+import { readToolCatalogResult, type ToolCatalogSnapshot } from './tool-catalog.js'
 import { DEFAULT_READ_ONLY_TOOLS } from './tool-allowlist.js'
-import { autoReviewStatus } from './auto-review.js'
+import { autoReviewStatus, readOnlyFilterStatus } from './auto-review.js'
 import { automodeCompatView } from './automode-compat.js'
 import { subagentDiscoveryHintStatus } from './subagent-runtime.js'
 import { reviewTimeoutStatus } from './review-timeout.js'
@@ -32,6 +32,7 @@ export interface ReviewStatus {
   readonly held: boolean
   readonly allowedCalls: number
   readonly skippedReadOnly: number
+  readonly readOnlyFilter?: 'official' | 'plugin' | 'unavailable'
   /** Third-party `@log.li/dsh-automode` row, when this Host mounts one. */
   readonly automode?: {
     readonly installed: boolean
@@ -248,11 +249,15 @@ export function installCapabilitiesRpc(
       registry,
       snapshot,
       lifetime.signal,
-      () => ({ tools: readToolCatalog(ctx), recommended: [...DEFAULT_READ_ONLY_TOOLS] }),
+      () => {
+        const result = readToolCatalogResult(ctx, currentSettings(ctx)?.autoReviewAllowlist)
+        return { tools: result.tools, recommended: [...DEFAULT_READ_ONLY_TOOLS], catalogView: result.view }
+      },
       () => ({
         held: autoReviewStatus.held,
         allowedCalls: autoReviewStatus.allowedCalls,
         skippedReadOnly: autoReviewStatus.skippedReadOnly,
+        readOnlyFilter: readOnlyFilterStatus(ctx),
         automode: automodeCompatView(),
         primeMemory: {
           installed: primeMemoryCompatStatus.installed,

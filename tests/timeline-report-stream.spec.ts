@@ -85,11 +85,13 @@ describe('timelineReportRouteOf', () => {
     expect(timelineReportRouteOf(realMachineShape(), 'magpie', 'session-A')).toEqual({ provider: 'ark', model: 'ark-code-latest' })
   })
 
-  it('lets a real provider outrank a stale group state that pins a main model', () => {
-    expect(timelineReportRouteOf(settings({
+  it('applies a manual group on its home supplier and ignores it on another supplier', () => {
+    const value = settings({
       configGroups: [{ groupId: 'deep', label: 'Deep', main: { provider: 'apigoto', model: 'gpt-big' }, routes: { timelineReportProvider: 'cheap', timelineReportModel: 'tiny' } }],
-      sessionGroupState: { 'session-1': { groupId: 'deep' } },
-    }), 'deepseek', 'session-1')).toBeUndefined()
+      sessionGroupState: { 'session-1': { groupId: 'deep', home: { provider: 'apigoto', model: 'gpt-big' } } },
+    })
+    expect(timelineReportRouteOf(value, 'apigoto', 'session-1')).toEqual({ provider: 'cheap', model: 'tiny' })
+    expect(timelineReportRouteOf(value, 'deepseek', 'session-1')).toBeUndefined()
   })
 })
 

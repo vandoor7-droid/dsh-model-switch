@@ -1,12 +1,9 @@
 /**
  * Global configuration groups.
  *
- * A group is a complete, deployment-wide route set that no single provider
- * owns: the main model a session runs on plus the capability routes
- * (compaction, auto-review, subagent, naming, memory, vision) that session
- * should use while it runs on that group. Every real provider keeps exactly
- * one group of its own — its flat `providerGroups` default entry — and a
- * session that names no group runs on that one.
+ * A manual choice or a live deployment default supplies the first layer of
+ * capability routes. The ordinary main model is always owned by the session.
+ * Legacy main fields are retained for storage and old alias recovery only.
  *
  * Everything here is pure and browser-safe (no host-only imports), so the
  * settings page, the switcher and the host runtime share one definition.
@@ -30,7 +27,7 @@ export type ConfigGroupRouteField = ProviderGroupRouteField | TimelineReportRout
 export type ConfigGroupRoutes = Partial<Record<ConfigGroupRouteField, string>>;
 /** Longest accepted group id; the frozen provider-group rule, restated for the settings editor. */
 export declare const CONFIG_GROUP_ID_MAX_LENGTH = 32;
-/** One group's main model; both halves must be present for the group to pin one. */
+/** Legacy data used only to recover previously recorded aliases. */
 export interface ConfigGroupMain {
     readonly provider: string;
     readonly model: string;
@@ -41,7 +38,7 @@ export interface ConfigGroup {
     readonly groupId: string;
     /** Display name; '' falls back to the id. */
     readonly label: string;
-    /** Absent when the group pins no main model: entering it keeps the session's current one. */
+    /** Legacy storage. Never authorizes changing the main model on group selection. */
     readonly main: ConfigGroupMain | undefined;
     /** Capability routes; absent fields keep each capability's own default. */
     readonly routes: ConfigGroupRoutes;

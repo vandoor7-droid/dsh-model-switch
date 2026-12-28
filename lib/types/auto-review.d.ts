@@ -36,6 +36,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Context } from '@deepseek-ai/cordis';
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { Session } from '@deepseek-ai/dsh-session';
+import type { ModelSwitchSettings } from './host-settings.js';
 import { officialAutoReviewEntry } from './auto-review-takeover.js';
 /** Cordis plugin name used by loader diagnostics. */
 export declare const name = "model-switch-auto-review";
@@ -68,6 +69,22 @@ export declare const autoReviewStatus: {
     allowedCalls: number;
     skippedReadOnly: number;
 };
+/** Read the opt-in at call time. A missing setting is never consent. */
+export declare function skipsReadOnly(settings: ModelSwitchSettings | undefined, tool: string, args: unknown): boolean;
+declare module '@deepseek-ai/cordis' {
+    interface Events {
+        'model-switch/official-auto-filter'(): boolean;
+    }
+}
+/**
+ * The auxiliary-model Host owns its single Auto contribution, slot, model
+ * and verdict. Cordis exposes a registration extension on Context.on. Scope
+ * it to the official row's prepended gate, preserving its owner and disposer.
+ * Calling next() here still runs every other policy and the final tool guards.
+ * Never catch a gate rejection, replace a permission service or re-mount Auto.
+ */
+export declare function installOfficialReadOnlyFilter(ctx: Context): void;
+export declare function readOnlyFilterStatus(ctx: Context): 'official' | 'plugin' | 'unavailable';
 /**
  * What one `tools/pre-execute` call carries into the reviewer's async context.
  *

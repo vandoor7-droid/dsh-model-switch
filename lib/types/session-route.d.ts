@@ -74,7 +74,9 @@ export interface RouteBearingSettings {
     }>>;
     /** Global configuration groups; a group route or the session state selects one. */
     readonly configGroups?: readonly ConfigGroup[];
-    /** Session → desired group; absent means the provider's default group. */
+    readonly configGroupsEnabled?: boolean;
+    readonly defaultConfigGroupId?: string;
+    /** Session → manual group. Absent means resolve the live default. */
     readonly sessionGroupState?: Readonly<Record<string, SessionGroupState>>;
 }
 /**
@@ -147,40 +149,30 @@ export interface SubagentRoute extends CapabilityRoute {
  * @returns The complete route, or undefined for official inherit.
  */
 export declare function subagentRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): SubagentRoute | undefined;
+/** A complete pair and the single layer that supplied it, including effort. */
+export interface GroupRouteSource {
+    readonly route: CapabilityRoute;
+    readonly fields: ProviderGroupConfig;
+    /** Absent for a provider default. */
+    readonly groupId?: string;
+}
 /**
- * One provider's saved route for one capability.
- * @param settings - live Model Switch settings carrying the group table.
- * @param provider - the session's provider; blank or unknown resolves to undefined.
- * @param capability - capability whose group pin is read.
- * @returns The complete group pair, or undefined when the group pins nothing here.
+ * Resolve one capability independently. An incomplete pair never masks a lower
+ * layer, and an explicit complete pair is never retried on another model.
+ * During old session recovery an ms- alias still identifies its own group.
  */
+export declare function groupRouteSource(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): GroupRouteSource | undefined;
 export declare function groupRoute(settings: RouteBearingSettings | undefined, provider: string | undefined, capability: CapabilityId, sessionId?: string): CapabilityRoute | undefined;
 /**
- * Title routing may observe only the real supplier when an older host folds a
- * twin selection into its logged request header. The stored full group's main
- * supplier is then additional public evidence that this session still runs it.
- * Routes-only groups keep the stricter ownership rule in sessionGroupOf.
+ * The capability route fields of the group layer a session uses (manual first,
+ * then live default global group, then the provider's own default group).
+ * Legacy twin provider ids still resolve their group by name.
  */
+export declare function sessionGroupOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): ProviderGroupConfig | undefined;
 export declare function titleGroupRouteOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): {
     readonly route: CapabilityRoute;
     readonly groupId: string;
 } | undefined;
-/**
- * The group a session actually runs.
- *
- * The session's provider decides it: a group route (`ms-<groupId>`) names its
- * global group, and any real provider resolves that provider's single default
- * group. The stored state only fills the two cases the provider cannot answer:
- * a caller that knows the session but not its provider (the reviewer request
- * carries only the session id), and a group that pins no main model at all —
- * entering such a group swaps capability routes and leaves the main model
- * where it is.
- * @param settings - live Model Switch settings.
- * @param provider - the session's provider; blank means "not known".
- * @param sessionId - the session whose stored state is read.
- * @returns the resolved group, or undefined when nothing names one.
- */
-export declare function sessionGroupOf(settings: RouteBearingSettings | undefined, provider: string | undefined, sessionId?: string): ProviderGroupConfig | undefined;
 /**
  * One provider group's pin for one capability, as the settings page shows it.
  */
@@ -206,9 +198,7 @@ export declare function capabilityGroupPins(groups: ProviderGroups | undefined, 
 /**
  * The route one capability should use for one session.
  *
- * A saved provider group for the session's provider wins; otherwise the flat
- * deployment default applies. An unknown session provider skips every group, so
- * a session Model Switch cannot attribute keeps the deployment default.
+ * Check the selected global group, provider default and flat settings in order.
  * @param settings - live Model Switch settings.
  * @param provider - the session's provider, when one is observable.
  * @param capability - capability being resolved.

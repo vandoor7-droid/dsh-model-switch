@@ -5,7 +5,7 @@ import type { SubagentStartRequest } from '@deepseek-ai/dsh-subagent'
 
 import type { ModelSwitchSettings } from './host-settings.js'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { groupRoute, sessionProviderOf, sessionSubagentRouteOf, type SubagentRoute } from './session-route.js'
+import { groupRouteSource, sessionProviderOf, sessionSubagentRouteOf, type SubagentRoute } from './session-route.js'
 
 // Keep the previously published startup helpers and subclass importable. The
 // bundle no longer mounts the subclass; only the official service owns Typert.
@@ -266,17 +266,17 @@ function sessionOfExec(exec: unknown): Session | undefined {
  * @param pinnedByGroup - whether a provider group (not the flat card) pinned it.
  * @returns the footer line; undefined routes are stated as official inherit.
  */
-export function subagentDiscoveryFooter(route: SubagentRoute | undefined, pinnedByGroup: boolean): string {
+export function subagentDiscoveryFooter(route: SubagentRoute | undefined, pinnedByGroup: boolean | string): string {
   if (route === undefined) {
     return 'Default route for spawns that name no provider/model (Model Switch): official inherit (nothing pinned).'
   }
-  const source = pinnedByGroup ? 'provider group pin' : 'fixed card'
+  const source = typeof pinnedByGroup === 'string' ? 'global group ' + pinnedByGroup : pinnedByGroup ? 'provider group pin' : 'fixed card'
   const effort = route.reasoningEffort === undefined ? '' : `, effort ${route.reasoningEffort}`
   return `Default route for spawns that name no provider/model (Model Switch, ${source}): ${route.provider}/${route.model}${effort}`
 }
 
 /** Read the effective route and its source for one discovery execution. */
-function discoveryRouteOf(ctx: Context, exec: unknown): { route: SubagentRoute | undefined; pinnedByGroup: boolean } {
+function discoveryRouteOf(ctx: Context, exec: unknown): { route: SubagentRoute | undefined; pinnedByGroup: boolean | string } {
   const session = sessionOfExec(exec)
   let settings: ModelSwitchSettings | undefined
   try {
@@ -284,8 +284,8 @@ function discoveryRouteOf(ctx: Context, exec: unknown): { route: SubagentRoute |
     settings = typeof modelSwitch?.currentSettings === 'function' ? modelSwitch.currentSettings() : undefined
   } catch { settings = undefined }
   const route = sessionSubagentRouteOf(ctx, session, settings)
-  const pinnedByGroup = route !== undefined
-    && groupRoute(settings, sessionProviderOf(ctx, session), 'subagent') !== undefined
+  const pin = groupRouteSource(settings, sessionProviderOf(ctx, session), 'subagent', session?.id)
+  const pinnedByGroup = pin?.groupId ?? (pin !== undefined)
   return { route, pinnedByGroup }
 }
 

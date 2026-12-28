@@ -26,8 +26,8 @@ describe('activeGroupId', () => {
   it('names a routes-only group from the stored state', () => {
     const settings = { ...SETTINGS, sessionGroupState: { s1: { groupId: 'routes' } } } as ModelSwitchSettings
     expect(activeGroupId(settings, 'apigoto', 's1')).toBe('routes')
-    // A stale state for a main-model group does not make the session "in" it.
-    expect(activeGroupId({ ...SETTINGS, sessionGroupState: { s1: { groupId: 'deep' } } } as ModelSwitchSettings, 'apigoto', 's1')).toBe('')
+    // A manual group with legacy main fields still counts as the stored group on its supplier.
+    expect(activeGroupId({ ...SETTINGS, sessionGroupState: { s1: { groupId: 'deep' } } } as ModelSwitchSettings, 'apigoto', 's1')).toBe('deep')
     expect(activeGroupId(SETTINGS, 'apigoto', 's1')).toBe('')
   })
 
@@ -46,20 +46,21 @@ describe('configGroupSwitchView', () => {
     const view = configGroupSwitchView(SETTINGS, { provider: 'apigoto', sessionId: 's1' })
     expect(view.activeId).toBe('')
     expect(view.groups.map(row => row.id)).toEqual(['', 'deep', 'wide', 'routes'])
-    expect(view.groups[0]).toEqual({ id: '', label: '', active: true })
+    expect(view.groups[0]).toEqual({ id: '', label: '', active: true, blocked: 'already-active' })
     expect(view.groups[2]?.label).toBe('wide')
-    expect(view.groups.every(row => row.blocked === undefined)).toBe(true)
+    expect(view.groups.slice(1).every(row => row.blocked === undefined)).toBe(true)
+    expect(view.autoGroupLabel).toBe('')
   })
 
-  it('names the source model each group runs', () => {
+  it('never advertises the legacy main model in the switcher menu', () => {
     const view = configGroupSwitchView(SETTINGS, { provider: 'ms-deep' })
     expect(view.groups[0]?.mainProvider).toBeUndefined()
     expect(view.groups[0]?.mainModel).toBeUndefined()
-    expect(view.groups[1]).toMatchObject({ id: 'deep', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
-    expect(view.groups[2]).toMatchObject({ id: 'wide', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
-    // A group that pins no main model names no source model.
-    expect(view.groups[3]?.mainProvider).toBeUndefined()
-    expect(view.groups[3]?.mainModel).toBeUndefined()
+    expect(view.groups[1]).toMatchObject({ id: 'deep', label: 'Deep' })
+    expect(view.groups[1]?.mainProvider).toBeUndefined()
+    expect(view.groups[1]?.mainModel).toBeUndefined()
+    expect(view.groups[2]?.mainProvider).toBeUndefined()
+    expect(view.groups[2]?.mainModel).toBeUndefined()
   })
 
   it('marks the active group and shows its declared window', () => {
@@ -69,7 +70,7 @@ describe('configGroupSwitchView', () => {
     })
     expect(view.activeId).toBe('deep')
     expect(view.groups[0]?.active).toBe(false)
-    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: true, blocked: 'already-active', windowTokens: 256_000, mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
+    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: true, blocked: 'already-active', windowTokens: 256_000 })
   })
 
   it('blocks a group whose window the session already exceeds', () => {
@@ -92,11 +93,11 @@ describe('configGroupSwitchView', () => {
       provider: 'apigoto',
       unavailableOf: groupId => (groupId === 'deep' ? '主模型所属供应商未注册' : undefined),
     })
-    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: false, blocked: 'unavailable', detail: '主模型所属供应商未注册', mainProvider: 'apigoto', mainModel: 'gpt-6.1-sol' })
+    expect(view.groups[1]).toEqual({ id: 'deep', label: 'Deep', active: false, blocked: 'unavailable', detail: '主模型所属供应商未注册' })
   })
 
   it('offers the default alone when no group is configured', () => {
-    expect(configGroupSwitchView(undefined, { provider: 'apigoto' }).groups).toEqual([{ id: '', label: '', active: true }])
+    expect(configGroupSwitchView(undefined, { provider: 'apigoto' }).groups).toEqual([{ id: '', label: '', active: true, blocked: 'already-active' }])
   })
 })
 
@@ -144,10 +145,10 @@ describe('answerConfigGroupView', () => {
     expect(view.groups[1]).toMatchObject({ blocked: 'over-threshold', windowTokens: 128_000 })
   })
 
-  it('explains a route that is not registered', async () => {
+  it('keeps a capability group selectable even when its legacy twin route is unregistered', async () => {
     const h = host({ registered: false })
     const view = await answerConfigGroupView(h.ctx, SETTINGS, h.runtime, { sessionId: 'session-1' })
-    expect(view.groups[1]).toMatchObject({ blocked: 'unavailable', detail: '主模型所属供应商未注册' })
+    expect(view.groups[1]?.blocked).toBeUndefined()
   })
 
   it('reports the pending supplier instead of a stale request header and falls back to default', async () => {

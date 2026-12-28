@@ -333,6 +333,14 @@
   margin: 2px 0 4px;
 }
 
+
+.groupChoice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
 .groupRow {
   display: flex;
   align-items: center;

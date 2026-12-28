@@ -1,24 +1,15 @@
 /**
  * Settings card for global configuration groups.
  *
- * A group is a complete route set no provider owns: the main model a session
- * runs on plus the capability routes it resolves while it runs on that group.
- * Each provider keeps exactly one group of its own (the per-provider card
- * below), and a session that names no group runs on that one.
- *
- * The card edits the stored list only; what a group's route actually declares
- * is derived by the Host from the live capacities, and the preview here shows
- * the same derivation from the catalog so the user sees the window before
- * saving.
+ * A group sets capability routes and optional limits. The session keeps
+ * its model, so only explicit limits can be displayed outside a session.
  */
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
-import { validateConfigGroupId, type ConfigGroup, type ConfigGroupIdRejection, type ConfigGroupMain } from '../config-group.js'
-import { DEFAULT_ENGINE_POLICY, type EnginePressurePolicy } from '../context-window-sync.js'
-import { deriveAdaptiveTwinCapacity } from '../twin-route.js'
+import { validateConfigGroupId, type ConfigGroup, type ConfigGroupIdRejection } from '../config-group.js'
 import type { ModelSwitchLocaleKey } from './locales.js'
-import { deriveRouteChoices, selectRouteModel, type Choice } from './main-row-controller.js'
+import { deriveRouteChoices, type Choice } from './main-row-controller.js'
 import css from './ModelSwitchSettings.module.css'
 
 /** One editable capability route pair. */
@@ -78,23 +69,11 @@ export interface ConfigGroupsCardProps {
    * absent row, because it looks like a setting that took effect.
    */
   delegated?: boolean
-  /**
-   * The engine policy this deployment prices with, so a preview's threshold matches
-   * the engine. Absent prices the official defaults.
-   */
-  policy?: EnginePressurePolicy
-  autoHeadroom?: boolean
+  defaultGroupId: string
+  onDefault: (groupId: string) => Promise<void>
 }
 
 function cx(...values: Array<string | undefined | false>): string { return values.filter(Boolean).join(' ') }
-
-/** The catalog's context window for one model, when it publishes one. */
-function windowOf(catalog: readonly ModelProviderGroup[], provider: string, model: string): number | undefined {
-  const entry = catalog.find(group => group.id === provider)?.models.find(item => item.id === model) as
-    { contextWindow?: unknown; context?: { contextWindow?: unknown } } | undefined
-  const raw = typeof entry?.contextWindow === 'number' ? entry.contextWindow : entry?.context?.contextWindow
-  return typeof raw === 'number' && Number.isSafeInteger(raw) && raw > 0 ? raw : undefined
-}
 
 /** The reasoning efforts one model publishes, plus the stored one when it is not listed. */
 function effortsOf(catalog: readonly ModelProviderGroup[], provider: string, model: string, stored: string): Choice[] {
@@ -124,18 +103,6 @@ function Select({ label, value, disabled, choices, empty, onChange }: {
   </label>
 }
 
-/**
- * The window one group row advertises: its own explicit override when it has
- * one, else the catalog window of its main model. Nothing is invented — a group
- * with neither shows no badge, and the preview line below already explains the
- * value the Host actually prices from.
- */
-function declaredWindow(catalog: readonly ModelProviderGroup[], group: ConfigGroup): number | undefined {
-  if (group.contextWindow !== undefined) return group.contextWindow
-  if (group.main === undefined) return undefined
-  return windowOf(catalog, group.main.provider, group.main.model)
-}
-
 /** Compact token label, matching the composer switcher: 128k, 1.5M, or the raw count. */
 function formatWindow(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return ''
@@ -160,31 +127,6 @@ function parsePositive(text: string): number | undefined {
   return Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
-/** The derived window line for one draft. */
-function previewLine(t: ConfigGroupsCardProps['t'], catalog: readonly ModelProviderGroup[], draft: ConfigGroup, windowText: string, outputText: string, policy: EnginePressurePolicy, autoHeadroom: boolean): string {
-  const mainWindow = draft.main === undefined ? undefined : windowOf(catalog, draft.main.provider, draft.main.model)
-  const compactWindow = draft.routes.compactProvider === undefined || draft.routes.compactModel === undefined
-    ? undefined
-    : windowOf(catalog, draft.routes.compactProvider, draft.routes.compactModel)
-  const override = parsePositive(windowText)
-  const outputOverride = parsePositive(outputText)
-  if (mainWindow === undefined && override === undefined) return t('configGroupsPreviewUnknown')
-  const result = deriveAdaptiveTwinCapacity({
-    main: mainWindow === undefined ? undefined : { contextWindow: mainWindow },
-    compact: compactWindow === undefined ? undefined : { contextWindow: compactWindow },
-    ...(override === undefined ? {} : { contextWindow: override }),
-    ...(outputOverride === undefined ? {} : { maxOutputTokens: outputOverride }),
-    policy,
-  }, autoHeadroom)
-  if (result.kind === 'narrowed') {
-    return t('configGroupsPreviewNarrowed')
-      .replace('{window}', String(result.capacity.contextWindow))
-      .replace('{output}', String(result.capacity.maxOutput))
-      .replace('{threshold}', String(result.capacity.thresholdTokens))
-  }
-  return t('configGroupsPreviewKept').replace('{reason}', result.reason)
-}
-
 /** Locale key for one refused group id. */
 function rejectionKey(reason: ConfigGroupIdRejection): ModelSwitchLocaleKey {
   if (reason === 'blank') return 'providerGroupIdBlank'
@@ -195,7 +137,7 @@ function rejectionKey(reason: ConfigGroupIdRejection): ModelSwitchLocaleKey {
 }
 
 /** Render the global-groups card. */
-export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, policy = DEFAULT_ENGINE_POLICY, autoHeadroom = false, delegated = false }: ConfigGroupsCardProps): ReactNode {
+export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, message, onSave, onToggleEnabled, onDraftDropped, defaultGroupId, onDefault, delegated = false }: ConfigGroupsCardProps): ReactNode {
   const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
   const [draft, setDraft] = useState<ConfigGroup | undefined>(undefined)
   const [creating, setCreating] = useState(false)
@@ -323,11 +265,6 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
     setDraft(current => current === undefined ? current : { ...current, routes: { ...current.routes, [field]: value === '' ? undefined : value } })
   }
 
-  const setMain = (main: ConfigGroupMain | undefined): void => {
-    markEdited()
-    setDraft(current => current === undefined ? current : { ...current, main })
-  }
-
   // A provider whose catalog failed to load still appears, with no models. Seeding
   // from `catalog[0]` would then switch the route on with an empty model, which the
   // card reads as off: the report was a control that flipped straight back.
@@ -358,21 +295,26 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
         {groups.length === 0 ? <p className={css.hint}>{t('configGroupsEmpty')}</p> : null}
         <div className={css.groupList}>
           {groups.map(group => (
-            <button key={group.groupId} type="button"
+            <div className={css.groupChoice} key={group.groupId}>
+            <button type="button"
               className={cx(css.groupRow, selectedId === group.groupId && css.groupRowActive)}
               disabled={controlsDisabled}
               aria-pressed={selectedId === group.groupId}
               onClick={() => { open(group) }}>
               <span className={css.groupRowName}>{group.label === '' ? group.groupId : group.label}</span>
-              <span className={css.groupRowMeta}>
-                {group.main === undefined ? t('configGroupsNoMain') : group.main.provider + ' · ' + group.main.model}
-              </span>
-              {((): ReactNode => {
-                const tokens = declaredWindow(catalog, group)
-                return tokens === undefined ? null : <i className={css.badge}>{formatWindow(tokens)}</i>
-              })()}
+              <span className={css.groupRowMeta}>{group.label === '' ? '' : group.groupId}</span>
+              {group.groupId === defaultGroupId ? <i className={css.badge}>{t('configGroupDefault')}</i> : null}
+              {group.contextWindow === undefined ? null : <i className={css.badge}>{formatWindow(group.contextWindow)}</i>}
               <svg className={css.groupRowGo} width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="m5 3 4 4-4 4" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
+            <button type="button" className={cx(css.button, css.secondaryButton)}
+              disabled={controlsDisabled}
+              aria-pressed={group.groupId === defaultGroupId}
+              data-action="default-group"
+              onClick={() => { void onDefault(group.groupId === defaultGroupId ? '' : group.groupId) }}>
+              {t(group.groupId === defaultGroupId ? 'configGroupUnsetDefault' : 'configGroupSetDefault')}
+            </button>
+            </div>
           ))}
           {creating ? (
             <div className={css.createPanel}>
@@ -403,33 +345,6 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
             <label className={css.field}><span className={css.fieldLabel}>{t('providerGroupLabel')}</span>
               <input className={cx(css.input, css.textInput)} value={draft.label} disabled={controlsDisabled} placeholder={draft.groupId}
                 onChange={event => { markEdited(); const label = event.target.value; setDraft(current => current === undefined ? current : { ...current, label }) }} /></label>
-          </div>
-          <div className={css.rowCard}><div className={css.rowCopy}>
-            <span className={css.rowTitle}>{t('configGroupsMain')}</span>
-            <p className={css.hint}>{t('configGroupsMainHint')}</p>
-          </div></div>
-          <div className={css.formGrid}>
-            <Select label={t('provider')} value={draft.main?.provider ?? ''} disabled={routeDisabled} empty={t('configGroupsNoMain')}
-              choices={deriveRouteChoices(catalog, draft.main === undefined ? undefined : { provider: draft.main.provider }).providers}
-              onChange={provider => {
-                if (provider === '') { setMain(undefined); return }
-                const first = catalog.find(group => group.id === provider)?.models[0]
-                const routed = selectRouteModel(catalog, provider, first?.id ?? '')
-                setMain(routed.reasoningEffort === undefined ? { provider, model: routed.model } : { provider, model: routed.model, reasoningEffort: routed.reasoningEffort })
-              }} />
-            <Select label={t('model')} value={draft.main?.model ?? ''} disabled={routeDisabled || draft.main === undefined} empty="—"
-              choices={deriveRouteChoices(catalog, draft.main === undefined ? undefined : { provider: draft.main.provider, model: draft.main.model }).models}
-              onChange={model => {
-                if (draft.main === undefined) return
-                const routed = selectRouteModel(catalog, draft.main.provider, model)
-                setMain(routed.reasoningEffort === undefined ? { provider: draft.main.provider, model } : { provider: draft.main.provider, model, reasoningEffort: routed.reasoningEffort })
-              }} />
-            <Select label={t('effort')} value={draft.main?.reasoningEffort ?? ''} disabled={routeDisabled || draft.main === undefined} empty={t('providerDefault')}
-              choices={draft.main === undefined ? [] : effortsOf(catalog, draft.main.provider, draft.main.model, draft.main.reasoningEffort ?? '')}
-              onChange={effort => {
-                if (draft.main === undefined) return
-                setMain(effort === '' ? { provider: draft.main.provider, model: draft.main.model } : { provider: draft.main.provider, model: draft.main.model, reasoningEffort: effort })
-              }} />
           </div>
           <p className={css.hint}>{t('configGroupsRoutes')}</p>
           {catalogReady ? null : <p className={cx(css.hint, css.message)}>{t('catalogUnavailableHint')}</p>}
@@ -473,7 +388,7 @@ export function ConfigGroupsCard({ t, catalog, groups, enabled, disabled, busy, 
               <input className={cx(css.input, css.textInput)} inputMode="numeric" value={outputText} disabled={controlsDisabled} placeholder="32K / 64K / 128K"
                 onChange={event => { markEdited(); setOutputText(event.target.value) }} /></label>
           </div>
-          <p className={css.hint}>{t('configGroupsPreview')}：{previewLine(t, catalog, draft, windowText, outputText, policy, autoHeadroom)}</p>
+          <p className={css.hint}>{t('configGroupsPreviewUnknown')}</p>
           <div className={css.cardFooter}>
             {message === undefined ? null : <p className={cx(css.hint, css.message)}>{message}</p>}
             <button type="button" className={cx(css.button, css.secondaryButton)} disabled={controlsDisabled} onClick={() => { void onSave(draft.groupId, undefined) }}>{t('configGroupsDelete')}</button>

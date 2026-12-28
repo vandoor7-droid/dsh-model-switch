@@ -1,0 +1,64 @@
+{
+  "version": "0.4.0-rc.1",
+  "plane": "0.4.0-rc.1",
+  "headless": true,
+  "virtual": true,
+  "zeroRealQuota": true,
+  "isolation": {
+    "userDataDir": "<临时目录>/ms-edge-iso-52604-1798485158388",
+    "cdpPort": 60699,
+    "webPort": 60697,
+    "explicitTarget": true
+  },
+  "browser": "msedge --headless=new --incognito --disable-sync --disable-extensions via CDP (windowsHide)",
+  "checks": {
+    "nodeWebStatus": 303,
+    "browserVersion": "Edg/159.0.4402.78",
+    "navClicked": "模型切换",
+    "renderFacts": {
+      "found": true,
+      "hasSummary": true,
+      "hasHelp": true,
+      "hasLegacyMainKey": false,
+      "defaultBadge": true,
+      "defBtnCount": 2
+    },
+    "editorFacts": {
+      "hasRoutes": true,
+      "noLegacyMain": true,
+      "defBtnCount": 2
+    },
+    "clearDefault": true,
+    "alphaLegacyMainAfterOtherEdit": {
+      "provider": "probe",
+      "model": "probe-alt"
+    },
+    "setDefaultSecond": true,
+    "createdTempGroupViaUi": true,
+    "deleteDefaultGroupClearsReference": true,
+    "allowlistEffectText": "名单已配置，当前在官方 Auto 审查下对已命中工具生效（其余权限检查不变）。",
+    "scanPreservesSavedAllowlist": {
+      "count": 261
+    },
+    "newSessionClicked": true,
+    "menuFacts": {
+      "found": true,
+      "text": "自动（Alpha）\n有效窗口 1M（主模型 1M 经压缩模型收窄）\n触发线 900k（90%）\n压缩预留 官方 33k\n当前\nAlpha\nSecond"
+    },
+    "switchedSessionId": "session-a3f30ff6-0c9c-4bd2-ba45-09e354dd5c41",
+    "sessionHome": {
+      "groupId": "alt"
+    },
+    "liveAgentMainAfterSwitch": {
+      "provider": "probe",
+      "model": "probe-main"
+    },
+    "composerSwitchKeepsMainModel": true
+  },
+  "screenshots": [
+    "docs/evidence/v0.24.8/ui-groups-card.png",
+    "docs/evidence/v0.24.8/ui-allowlist-effect.png",
+    "docs/evidence/v0.24.8/ui-composer-switcher.png"
+  ],
+  "pass": true
+}

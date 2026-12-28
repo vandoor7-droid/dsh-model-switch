@@ -1,0 +1,30 @@
+{
+  "version": "0.3.0-rc.5",
+  "mode": "ptc",
+  "allowMode": "empty",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "dir": "<项目目录>/.local/repair-0248/release-lab-0248/0.3.0-rc.5-ptc-empty-1798483658605",
+  "home": "<项目目录>/.local/repair-0248/release-lab-0248/0.3.0-rc.5-ptc-empty-1798483658605\\dsh-home",
+  "webPort": 61478,
+  "probePort": 61479,
+  "probeLog": "<项目目录>/.local/repair-0248/release-lab-0248/0.3.0-rc.5-ptc-empty-1798483658605\\probe.jsonl",
+  "checks": {
+    "filterStatus": "plugin",
+    "officialHeld": true,
+    "controlPassed": true
+  },
+  "calls": [
+    {
+      "tag": "empty-nested-grep",
+      "name": "run_code",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "matches": 0,
+      "secretLeaked": false,
+      "blocked": true,
+      "body": "\"Error: code run failed (exception): ToolCallError: Auto review of tool \\\"grep\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 50"
+    }
+  ],
+  "pass": true
+}

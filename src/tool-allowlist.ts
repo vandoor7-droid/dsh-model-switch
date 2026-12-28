@@ -85,6 +85,18 @@ export const SOURCE_CATALOG: readonly SourceCatalogEntry[] = [
     repo: 'https://github.com/DDDMUC/dsh-free-search',
   },
   {
+    id: 'dsh-archive-manager',
+    kind: 'plugin',
+    label: '插件 · @michengai/dsh-archive-manager',
+    repo: 'https://github.com/MichengAI/dsh-archive-manager',
+  },
+  {
+    id: 'dsh-agent-bridge',
+    kind: 'plugin',
+    label: '插件 · @agents-anywhere/dsh-agent-bridge',
+    repo: 'https://github.com/anywhere-labs/dsh-agent-bridge',
+  },
+  {
     id: 'dsh-mcp-connector',
     kind: 'plugin',
     label: '插件 · dsh-mcp-connector',
@@ -266,6 +278,16 @@ const PLUGIN_PREFIXES: readonly (readonly [string, string])[] = [
  */
 const PLUGIN_TOOLS: ReadonlyMap<string, string> = new Map([
 
+  // 2026-12-29 read-only calibration: local text search, archive queries,
+  // connector inventory and scholar full-text/citation reads (verified in
+  // each package's tool registration source, repo from its package.json).
+  ['file_search', 'dsh-free-search'],
+  ['scholar_citations', 'dsh-free-search'],
+  ['scholar_fulltext', 'dsh-free-search'],
+  ['archive_list', 'dsh-archive-manager'],
+  ['archive_history', 'dsh-archive-manager'],
+  ['list_connector_agents', 'dsh-agent-bridge'],
+  ['list_connector_sessions', 'dsh-agent-bridge'],
   // dsh-prime-memory (0.26.16): L1/L2/L3 memory, graph and room tools.
   ['memory_add', 'dsh-prime-memory'],
   ['memory_conflicts', 'dsh-prime-memory'],
@@ -431,6 +453,12 @@ export const DEFAULT_READ_ONLY_TOOLS: readonly string[] = [
   'exit_plan_mode',
   // DSH core — background job / terminal output.
   'job_list', 'job_output', 'terminal_list', 'terminal_read',
+  // Local text search and archive inspection (2026-12-29 read-only calibration).
+  'file_search', 'archive_list', 'archive_history',
+  // Local connector inventory (read-only; session create/send excluded).
+  'list_connector_agents', 'list_connector_sessions',
+  // Scholar citation and open-access full-text reads (no external write).
+  'scholar_citations', 'scholar_fulltext',
   // DSH core — team and goal inspection.
   'list_agents', 'team_task_list', 'team_task_get', 'get_goal', 'schedule_list',
   // DSH core — coordination that only dispatches or waits; the callee keeps its own

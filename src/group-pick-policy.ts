@@ -1,5 +1,5 @@
-/** Whether a main-model pick on the ordinary seat must drop this session's group state. */
-import type { ConfigGroup, SessionGroupState } from './config-group.js'
+/** Group selection policy: manual per-session group first, then the live default global group. */
+import { configGroupOf, type ConfigGroup, type SessionGroupState } from './config-group.js'
 
 /**
  * Whether a routes-only group still belongs to the supplier this session runs.
@@ -19,13 +19,38 @@ export function routesOnlyGroupApplies(state: SessionGroupState | undefined, pro
   return home === '' || current === '' || home === current
 }
 
-export function shouldReleaseGroupOnPick(state: SessionGroupState | undefined, group: ConfigGroup | undefined, nextProvider: string): boolean {
-  if (state === undefined || state.groupId === '') return false
-  // A main-pinned group owns its twin route: picking an ordinary model leaves it.
-  if (group !== undefined && group.main !== undefined) return true
-  // Routes-only groups stay selected across model changes of the same supplier.
-  // Switching supplier (homeProvider is what the session ran before entering the group) returns to default.
-  const home = state.home?.provider ?? ''
-  const next = nextProvider.trim()
-  return home !== '' && next !== '' && next !== home
+export function shouldReleaseGroupOnPick(state: SessionGroupState | undefined, _group: ConfigGroup | undefined, nextProvider: string): boolean {
+  return !!state?.groupId && !routesOnlyGroupApplies(state, nextProvider)
+}
+
+export interface GroupSelectionSettings {
+  readonly configGroups?: readonly ConfigGroup[] | undefined
+  readonly configGroupsEnabled?: boolean | undefined
+  readonly defaultConfigGroupId?: string | undefined
+  readonly sessionGroupState?: Readonly<Record<string, SessionGroupState>> | undefined
+}
+
+/** Automatic selection is resolved on every read and is never persisted per session. */
+export function defaultConfigGroup(settings: GroupSelectionSettings | undefined): ConfigGroup | undefined {
+  if (settings?.configGroupsEnabled === false) return undefined
+  return configGroupOf(settings?.configGroups, settings?.defaultConfigGroupId ?? '')
+}
+
+export function manualConfigGroup(
+  settings: GroupSelectionSettings | undefined,
+  provider: string | undefined,
+  sessionId: string | undefined,
+): ConfigGroup | undefined {
+  if (settings?.configGroupsEnabled === false || !sessionId) return undefined
+  const state = settings?.sessionGroupState?.[sessionId]
+  if (!state?.groupId || !routesOnlyGroupApplies(state, provider)) return undefined
+  return configGroupOf(settings?.configGroups, state.groupId.trim())
+}
+
+export function effectiveConfigGroup(
+  settings: GroupSelectionSettings | undefined,
+  provider?: string,
+  sessionId?: string,
+): ConfigGroup | undefined {
+  return manualConfigGroup(settings, provider, sessionId) ?? defaultConfigGroup(settings)
 }
