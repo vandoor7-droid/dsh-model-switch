@@ -1,0 +1,759 @@
+{
+  "version": "0.4.0-rc.1",
+  "plane": "0.4.0-rc.1",
+  "headless": true,
+  "virtual": true,
+  "zeroRealQuota": true,
+  "isolation": {
+    "userDataDir": "<tmp>",
+    "cdpPort": 50916,
+    "webPort": 3082,
+    "explicitTarget": true,
+    "DSH_HOME": "<dsh-lab>",
+    "profileName": "ms0249-my8ppe2m",
+    "freshProfile": true,
+    "freshEdgeUserDataDir": true
+  },
+  "browser": "msedge --headless=new --incognito --disable-sync --disable-extensions via CDP (windowsHide)",
+  "checks": {
+    "nodeWebStatus": 303,
+    "bootSettings": {
+      "defaultConfigGroupId": "alt",
+      "configGroups": [
+        {
+          "groupId": "alt",
+          "label": "Alpha"
+        },
+        {
+          "groupId": "second",
+          "label": "Second"
+        }
+      ]
+    },
+    "browserVersion": "Edg/159.0.4402.78",
+    "navClicked": "模型切换",
+    "renderFacts": {
+      "found": true,
+      "hasSummary": true,
+      "hasHelp": true,
+      "hasLegacyMainKey": false,
+      "defaultBadge": true,
+      "defBtnCount": 2
+    },
+    "newSessionClicked": true,
+    "newSessionId": "session-bf14042e-5a07-4faa-8b67-1ce11eeb9b31",
+    "composerTrigger": {
+      "aria": "切换配置组，当前 自动（Alpha）",
+      "text": "自动（Alpha）1M"
+    },
+    "bootstrapDone": true,
+    "planModeOnAfterSlashPlan": true,
+    "card1": {
+      "key": "question:c5ddef408e3fc6337d79649f8ec4d2f2:1",
+      "text": "计划待审\n查看完整计划\n自动（Alpha）\nAlpha\nSecond\nprobe-main · Off\n虚拟计划：验证卡片组选择\n\n这是无头 lab 的虚拟计划正文。\n\n去聊天里说\n拒绝\n设置为目标并执行\n确认执行",
+      "hasSelect": true,
+      "selected": "",
+      "options": [
+        {
+          "value": "",
+          "text": "自动（Alpha）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "Alpha",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "Second",
+          "disabled": false
+        }
+      ],
+      "buttons": [
+        "查看完整计划",
+        "probe-main · Off",
+        "去聊天里说",
+        "拒绝",
+        "设置为目标并执行",
+        "确认执行"
+      ]
+    },
+    "layout1500": {
+      "viewport": {
+        "w": 1500,
+        "h": 1100
+      },
+      "card": {
+        "x": 312,
+        "y": 872,
+        "w": 474,
+        "h": 218,
+        "right": 786,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 313,
+        "y": 873,
+        "w": 472,
+        "h": 52,
+        "right": 785,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 495.4,
+        "y": 883,
+        "w": 273.6,
+        "h": 32,
+        "right": 769,
+        "bottom": 915
+      },
+      "select": {
+        "x": 495.4,
+        "y": 886,
+        "w": 113,
+        "h": 26,
+        "right": 608.4,
+        "bottom": 912
+      },
+      "modelBtn": {
+        "x": 614.4,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 769,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（Alpha）",
+      "selectedText": "自动（Alpha）",
+      "selectTextWidth": 78.6,
+      "selectContentWidth": 99,
+      "selectClientWidth": 111,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "closedPreviewTabs": 1,
+    "previewClosedLayout1500": {
+      "viewport": {
+        "w": 1500,
+        "h": 1100
+      },
+      "card": {
+        "x": 364.2,
+        "y": 872,
+        "w": 780.8,
+        "h": 218,
+        "right": 1145,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 365.2,
+        "y": 873,
+        "w": 778.8,
+        "h": 52,
+        "right": 1144,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 854.4,
+        "y": 883,
+        "w": 273.6,
+        "h": 32,
+        "right": 1128,
+        "bottom": 915
+      },
+      "select": {
+        "x": 854.4,
+        "y": 886,
+        "w": 113,
+        "h": 26,
+        "right": 967.4,
+        "bottom": 912
+      },
+      "modelBtn": {
+        "x": 973.4,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 1128,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（Alpha）",
+      "selectedText": "自动（Alpha）",
+      "selectTextWidth": 78.6,
+      "selectContentWidth": 99,
+      "selectClientWidth": 111,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "layout720": {
+      "viewport": {
+        "w": 720,
+        "h": 1100
+      },
+      "card": {
+        "x": 16.5,
+        "y": 848,
+        "w": 680,
+        "h": 242,
+        "right": 696.5,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 17.5,
+        "y": 849,
+        "w": 678,
+        "h": 76,
+        "right": 695.5,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 29.5,
+        "y": 883,
+        "w": 654,
+        "h": 32,
+        "right": 683.5,
+        "bottom": 915
+      },
+      "select": {
+        "x": 29.5,
+        "y": 886,
+        "w": 113,
+        "h": 26,
+        "right": 142.5,
+        "bottom": 912
+      },
+      "modelBtn": {
+        "x": 148.5,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 303.1,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（Alpha）",
+      "selectedText": "自动（Alpha）",
+      "selectTextWidth": 78.6,
+      "selectContentWidth": 99,
+      "selectClientWidth": 111,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "layout420": {
+      "viewport": {
+        "w": 420,
+        "h": 1100
+      },
+      "card": {
+        "x": 10,
+        "y": 848,
+        "w": 393,
+        "h": 242,
+        "right": 403,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 11,
+        "y": 849,
+        "w": 391,
+        "h": 76,
+        "right": 402,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 23,
+        "y": 883,
+        "w": 367,
+        "h": 32,
+        "right": 390,
+        "bottom": 915
+      },
+      "select": {
+        "x": 23,
+        "y": 886,
+        "w": 113,
+        "h": 26,
+        "right": 136,
+        "bottom": 912
+      },
+      "modelBtn": {
+        "x": 142,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 296.6,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（Alpha）",
+      "selectedText": "自动（Alpha）",
+      "selectTextWidth": 78.6,
+      "selectContentWidth": 99,
+      "selectClientWidth": 111,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "layout1500Restored": {
+      "viewport": {
+        "w": 1500,
+        "h": 1100
+      },
+      "card": {
+        "x": 364.2,
+        "y": 872,
+        "w": 780.8,
+        "h": 218,
+        "right": 1145,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 365.2,
+        "y": 873,
+        "w": 778.8,
+        "h": 52,
+        "right": 1144,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 854.4,
+        "y": 883,
+        "w": 273.6,
+        "h": 32,
+        "right": 1128,
+        "bottom": 915
+      },
+      "select": {
+        "x": 854.4,
+        "y": 886,
+        "w": 113,
+        "h": 26,
+        "right": 967.4,
+        "bottom": 912
+      },
+      "modelBtn": {
+        "x": 973.4,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 1128,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（Alpha）",
+      "selectedText": "自动（Alpha）",
+      "selectTextWidth": 78.6,
+      "selectContentWidth": 99,
+      "selectClientWidth": 111,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "approve1Clicked": "clicked",
+    "afterApprove1": {
+      "sessionState": null,
+      "requests": [
+        {
+          "seq": 3,
+          "phase": "approve-1",
+          "model": "probe-main",
+          "purpose": null,
+          "isReview": false,
+          "hasExit": true,
+          "wantsExit": false,
+          "toolCount": 33,
+          "stream": true
+        }
+      ]
+    },
+    "capabilityRouteAfterApprove1": {
+      "provider": "probe",
+      "model": "probe-compact-alt"
+    },
+    "card2": {
+      "selected": "",
+      "hasSelect": true,
+      "options": [
+        {
+          "value": "",
+          "text": "自动（Alpha）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "Alpha",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "Second",
+          "disabled": false
+        }
+      ]
+    },
+    "chooseGroupResult": "second",
+    "card2AfterSelect": {
+      "selected": "second",
+      "options": [
+        {
+          "value": "",
+          "text": "自动（Alpha）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "Alpha",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "Second",
+          "disabled": false
+        }
+      ]
+    },
+    "approve2Clicked": "clicked",
+    "afterApprove2": {
+      "sessionState": {
+        "groupId": "second",
+        "home": "<dsh-lab>"
+      },
+      "requests": [
+        {
+          "seq": 5,
+          "phase": "approve-2",
+          "model": "probe-main",
+          "purpose": null,
+          "isReview": false,
+          "hasExit": true,
+          "wantsExit": false,
+          "toolCount": 33,
+          "stream": true
+        }
+      ]
+    },
+    "capabilityRouteAfterApprove2": {
+      "provider": "probe",
+      "model": "probe-compact-2"
+    },
+    "chooseAutoResult": "",
+    "card3AfterSelect": {
+      "selected": "",
+      "options": [
+        {
+          "value": "",
+          "text": "自动（Alpha）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "Alpha",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "Second",
+          "disabled": false
+        }
+      ]
+    },
+    "approve3Clicked": "clicked",
+    "afterApprove3": {
+      "sessionState": {
+        "groupId": "",
+        "home": "<dsh-lab>"
+      },
+      "requests": [
+        {
+          "seq": 7,
+          "phase": "approve-3",
+          "model": "probe-main",
+          "purpose": null,
+          "isReview": false,
+          "hasExit": true,
+          "wantsExit": false,
+          "toolCount": 33,
+          "stream": true
+        }
+      ]
+    },
+    "capabilityRouteAfterApprove3": {
+      "provider": "probe",
+      "model": "probe-compact-alt"
+    },
+    "manualMainModel": {
+      "chosen": "probe-user",
+      "deploymentDefault": "probe-main",
+      "legacyAlphaGroupMain": "probe-alt"
+    },
+    "composerModelAriaBefore": "选择模型，当前 probe-main，推理等级 Off",
+    "composerModelTriggerClick": "选择模型，当前 probe-main，推理等级 Off",
+    "officialModelPaneCell": "模型probe-main",
+    "chosenModelRow": "probe-user",
+    "composerModelAriaAfter": "选择模型，当前 probe-user，推理等级 Off",
+    "card4": {
+      "selected": "",
+      "hasSelect": true,
+      "options": [
+        {
+          "value": "",
+          "text": "自动（Alpha）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "Alpha",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "Second",
+          "disabled": false
+        }
+      ],
+      "text": "计划待审\n查看完整计划\n自动（Alpha）\nAlpha\nSecond\nprobe-user · Off\n虚拟计划：验证卡片组选择\n\n这是无头 lab 的虚拟计划正文。\n\n去聊天里说\n拒绝\n设置为目标并执行\n确认执行",
+      "buttons": [
+        "查看完整计划",
+        "probe-user · Off",
+        "去聊天里说",
+        "拒绝",
+        "设置为目标并执行",
+        "确认执行"
+      ],
+      "modelAria": "选择模型，当前 probe-user · Off",
+      "selectedText": "自动（Alpha）"
+    },
+    "approve4Clicked": "clicked",
+    "afterApprove4": {
+      "sessionState": {
+        "groupId": "",
+        "home": "<dsh-lab>"
+      },
+      "requests": [
+        {
+          "seq": 9,
+          "phase": "approve-4",
+          "model": "probe-user",
+          "purpose": null,
+          "isReview": false,
+          "hasExit": true,
+          "wantsExit": false,
+          "toolCount": 33,
+          "stream": true
+        }
+      ]
+    },
+    "capabilityRouteAfterApprove4": {
+      "provider": "probe",
+      "model": "probe-compact-alt"
+    },
+    "composerModelAriaFinal": "选择模型，当前 probe-user，推理等级 Off",
+    "probeRecords": [
+      {
+        "seq": 0,
+        "phase": "bootstrap",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": false,
+        "wantsExit": false,
+        "toolCount": 32,
+        "stream": true
+      },
+      {
+        "seq": 1,
+        "phase": "bootstrap",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": false,
+        "wantsExit": false,
+        "toolCount": 0,
+        "stream": true
+      },
+      {
+        "seq": 2,
+        "phase": "plan-1",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": true,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 3,
+        "phase": "approve-1",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": false,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 4,
+        "phase": "plan-2",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": true,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 5,
+        "phase": "approve-2",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": false,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 6,
+        "phase": "plan-3",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": true,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 7,
+        "phase": "approve-3",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": false,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 8,
+        "phase": "plan-4",
+        "model": "probe-user",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": true,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 9,
+        "phase": "approve-4",
+        "model": "probe-user",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": false,
+        "toolCount": 33,
+        "stream": true
+      }
+    ]
+  },
+  "screenshots": [
+    "docs/evidence/v0.24.10/ui-groups-card.png",
+    "docs/evidence/v0.24.10/ui-plan-card.png",
+    "docs/evidence/v0.24.10/ui-plan-card-narrow-720.png",
+    "docs/evidence/v0.24.10/ui-plan-card-narrow-420.png",
+    "docs/evidence/v0.24.10/ui-plan-card-manual-group.png",
+    "docs/evidence/v0.24.10/ui-plan-card-manual-main-model.png"
+  ],
+  "pass": true
+}

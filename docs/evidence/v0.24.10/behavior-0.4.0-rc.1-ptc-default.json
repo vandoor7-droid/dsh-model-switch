@@ -1,0 +1,99 @@
+{
+  "version": "0.4.0-rc.1",
+  "mode": "ptc",
+  "allowMode": "default",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "dir": "<tmp>",
+  "home": "<dsh-lab>",
+  "webPort": 3082,
+  "probePort": 51467,
+  "probeLog": "<tmp>",
+  "checks": {
+    "webPort": 3082,
+    "listeningStatus": 401,
+    "filterStatus": "official",
+    "officialHeld": false,
+    "skippedTotalAfterExemptions": 5,
+    "catalog": {
+      "view": "program-only",
+      "count": 26,
+      "hasGrep": true
+    },
+    "initialMain": {
+      "provider": "probe",
+      "model": "probe-main"
+    },
+    "afterCrossSupplier": {
+      "groupId": null,
+      "main": {
+        "provider": "probe2",
+        "model": "probe2-main"
+      }
+    },
+    "groupsPassed": true
+  },
+  "calls": [
+    {
+      "tag": "nested-grep-1",
+      "name": "run_code",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 1,
+      "secretLeaked": false,
+      "blocked": false,
+      "body": "\"Found 1 match\\n\\nexample.txt\\nLine 1: MATCH-0248 verified\\n\""
+    },
+    {
+      "tag": "nested-grep-2",
+      "name": "run_code",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 1,
+      "secretLeaked": false,
+      "blocked": false,
+      "body": "\"Found 1 match\\n\\nexample.txt\\nLine 1: MATCH-0248 verified\\n\""
+    },
+    {
+      "tag": "nested-grep-3",
+      "name": "run_code",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 1,
+      "secretLeaked": false,
+      "blocked": false,
+      "body": "\"Found 1 match\\n\\nexample.txt\\nLine 1: MATCH-0248 verified\\n\""
+    },
+    {
+      "tag": "nested-grep-4",
+      "name": "run_code",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 1,
+      "secretLeaked": false,
+      "blocked": false,
+      "body": "\"Found 1 match\\n\\nexample.txt\\nLine 1: MATCH-0248 verified\\n\""
+    },
+    {
+      "tag": "nested-read",
+      "name": "run_code",
+      "reviewReqs": 0,
+      "skippedDelta": 1,
+      "matches": 1,
+      "secretLeaked": false,
+      "blocked": false,
+      "body": "\"<path><tmp></path>\\n<type>file</type>\\n<content>\\n1: MATCH-0248 verified\\n\\n(End of file - total 1 lines)\\n</content>\\n\""
+    },
+    {
+      "tag": "nested-write-nonwl",
+      "name": "run_code",
+      "reviewReqs": 1,
+      "skippedDelta": 0,
+      "matches": 0,
+      "secretLeaked": false,
+      "blocked": true,
+      "body": "\"Error: code run failed (exception): ToolCallError: Auto review of tool \\\"write\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 5"
+    }
+  ],
+  "pass": true
+}

@@ -1,0 +1,10 @@
+{"phase":"direct-read-1","model":"probe-main","isReview":false,"code":200}
+{"phase":"direct-read-1","model":"probe-main","isReview":false,"code":200}
+{"phase":"direct-read-1","model":"probe-main","isReview":false,"code":200}
+{"phase":"direct-grep-2","model":"probe-main","isReview":false,"code":200}
+{"phase":"direct-grep-2","model":"probe-main","isReview":false,"code":200}
+{"phase":"policy-deny-read-3","model":"probe-main","isReview":false,"code":200}
+{"phase":"policy-deny-read-3","model":"probe-main","isReview":false,"code":200}
+{"phase":"non-allowlisted-write-4","model":"probe-main","isReview":false,"code":200}
+{"phase":"non-allowlisted-write-4","model":"probe-main","isReview":true,"code":502}
+{"phase":"non-allowlisted-write-4","model":"probe-main","isReview":false,"code":200}

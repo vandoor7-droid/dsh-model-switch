@@ -52,7 +52,7 @@ import type {
 import type { ResolvedSessionTitleLlmConfig } from '@deepseek-ai/dsh-session-title-llm'
 import type { ModelSwitchSettings } from './host-settings.js'
 import { titleSettingsReaderOf } from './title-settings-reader.js'
-import { delegationOf, migratePinFor } from './auxiliary-model-compat.js'
+import { delegationOf, hasOfficialAuxiliaryRow, migratePinFor } from './auxiliary-model-compat.js'
 import { recordTitleRoute, titleRoutingStatus } from './title-routing-diagnostics.js'
 import {
   deploymentRoute,
@@ -750,6 +750,17 @@ function providerOf(
   }
 }
 
+/**
+ * Whether the official auxiliary-model plane owns session naming right now or is
+ * declared to own it once its service finishes loading.
+ * @param ctx - this row's context.
+ * @returns true when this row must not take the naming provider slot.
+ */
+function officialNamingActive(ctx: Context): boolean {
+  if (hasOfficialAuxiliaryRow(ctx)) return true
+  return delegationOf(ctx, 'auto').state === 'official'
+}
+
 /** Timing knobs for the takeover choreography (exported for tests). */
 export const TAKEOVER_RETRY_DELAY_MS = 10
 /** How many times the takeover re-checks after disabling the official row. */
@@ -898,13 +909,29 @@ function enabledOfficialRows(ctx: Context): Entry[] {
  * @param ctx - this row's context.
  * @param module - the auxiliary-LLM package.
  * @param seam - the slot owner.
- * @returns Nothing; the listeners are effects of this row's fiber.
+ * @returns The takeover disposer and the official rows it displaced.
  */
-function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam): void {
+function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam): { dispose: () => void; displaced: ReadonlySet<Entry> } {
   /** Entries already handled, so a repeated patch-context does not loop. */
   const handled = new Set<Entry>()
+  /** Official rows this takeover disabled; re-enabled if the official plane arrives late. */
+  const displaced = new Set<Entry>()
   /** Entries with a reclaim cycle in flight, so two triggers cannot race. */
   const reclaiming = new Set<Entry>()
+  /** False once this takeover is disposed (row unload or official plane release). */
+  let live = true
+
+  /** Restore one row this takeover disabled, without touching a row the user disabled. */
+  const restoreDisplaced = async (entry: Entry): Promise<void> => {
+    try {
+      await entry.update({ disabled: false })
+    } catch {
+      /* composition may refuse the restore */
+    }
+  }
+
+  /** True when this takeover may still touch the loader and claim the slot. */
+  const stillActive = (): boolean => live && rowStillActive(ctx) && !officialNamingActive(ctx)
 
   /** After the yield, disable the official row and take the slot back. */
   const reclaim = async (entry: Entry, plan: NamingPlan): Promise<void> => {
@@ -918,19 +945,55 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
       ctx.logger.info(`model-switch: skipped a naming-row candidate without an official cadence package (${String(leafId(entry) ?? 'unknown')})`)
       return
     }
+    // A row the user already disabled is not ours to touch (or to re-enable later).
+    if ((entry as { readonly disabled?: unknown }).disabled === true) return
     if (reclaiming.has(entry)) return
+    if (!stillActive()) {
+      seam.yieldSlot()
+      titleRoutingStatus.active = false
+      return
+    }
     reclaiming.add(entry)
     try {
       for (let attempt = 0; attempt < TAKEOVER_MAX_ATTEMPTS; attempt += 1) {
         await new Promise(resolve => setTimeout(resolve, attempt === 0 ? 0 : TAKEOVER_RETRY_DELAY_MS))
+        // The timer is an await: the official plane may have arrived, or this
+        // row may have been disposed, while it ran. Never touch the loader or
+        // claim the slot after that.
+        if (!stillActive()) {
+          seam.yieldSlot()
+          titleRoutingStatus.active = false
+          return
+        }
+        let updateFailed = false
         try {
           await entry.update({ disabled: true })
-          ctx.logger.info(`model-switch: disabled the official naming row ${String(leafId(entry) ?? 'unknown')} (${pkg}) so the naming provider slot stays configurable`)
         } catch (cause) {
           // A profile layer may refuse the write; the in-memory disable stands and
           // the next startup simply repeats this takeover.
+          updateFailed = true
           ctx.logger.info('model-switch: the displaced naming row could not be persisted as disabled; the takeover repeats next startup')
           ctx.logger.info(String(cause))
+        }
+        // `Entry.update` merges `options` into the entry before its first await
+        // (`Entry.merge` then fiber disposal / patch-context), so a rejection can
+        // still leave this row disabled in memory. Ownership is read from the
+        // same row: it was enabled before this call and is disabled now; a row
+        // the user had already disabled returned above and is never restored.
+        const disabledByUs = (entry as { readonly disabled?: unknown }).disabled === true
+        // `entry.update` is an await too. If the official service went live (or
+        // this row was unloaded) while the disable was in flight, the release
+        // path ran before this entry reached `displaced`: undo our disable and
+        // leave the slot to the official plane instead of claiming it back.
+        if (!stillActive()) {
+          if (disabledByUs) await restoreDisplaced(entry)
+          seam.yieldSlot()
+          titleRoutingStatus.active = false
+          return
+        }
+        if (disabledByUs) {
+          displaced.add(entry)
+          if (!updateFailed) ctx.logger.info(`model-switch: disabled the official naming row ${String(leafId(entry) ?? 'unknown')} (${pkg}) so the naming provider slot stays configurable`)
         }
         if (seam.claim(plan)) {
           ctx.logger.info(`model-switch: displaced the official naming row ${String(leafId(entry) ?? 'unknown')}; its ${plan.cadence.automatic} cadence and policy are mirrored by the configurable naming route`)
@@ -983,6 +1046,12 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
     // The plan is resolved synchronously and the slot is yielded before `next()`
     // returns, because the loader runs this entry's plugin `apply` - and with it
     // the official `register()` - immediately after the waterfall completes.
+    if (officialNamingActive(ctx)) {
+      seam.yieldSlot()
+      titleRoutingStatus.active = false
+      handled.add(entry)
+      return nextFn()
+    }
     const plan = planFor(ctx, module, entry)
     if (plan !== undefined) {
       seam.yieldSlot()
@@ -998,6 +1067,11 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
   listen('loader/entry-init', function (this: unknown, first?: unknown) {
     const entry = entryOfEvent(this, first)
     if (entry === undefined || !isOfficialTitleRow(entry) || handled.has(entry)) return
+    if (officialNamingActive(ctx)) {
+      seam.yieldSlot()
+      titleRoutingStatus.active = false
+      return
+    }
     const plan = planFor(ctx, module, entry)
     if (plan === undefined) return
     handled.add(entry)
@@ -1019,6 +1093,7 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
     seam.yieldSlot()
     handled.delete(entry)
     if (seam.claimed) return
+    if (officialNamingActive(ctx)) return
     const plan = planFor(ctx, module, officialTitleEntry(ctx.get('loader', false)))
     if (plan !== undefined) seam.claim(plan)
   })
@@ -1039,20 +1114,24 @@ function installTakeover(ctx: Context, module: TitleLlmModule, seam: NamingSeam)
     }
     // Nothing to displace (the row carries no resolvable cadence): the slot is
     // free, so this row serves its own plan rather than leaving naming fallback.
-    if (!swept && !seam.claimed) seam.claim()
+    if (!swept && !seam.claimed && !officialNamingActive(ctx)) seam.claim()
   }
   // The listeners are effects of this row's fiber on a real Host, so unloading
   // the profile unregisters them; a structural context keeps the same lifetime.
   const disposable = (): void => {
+    live = false
     titleRoutingStatus.active = false
     for (const dispose of listeners.splice(0)) dispose()
+    seam.yieldSlot()
   }
   const effect = (ctx as unknown as { effect?: (body: () => unknown, label: string) => unknown }).effect
-  if (effect === undefined) return
-  const registration = effect(function* () {
-    yield disposable
-  }, 'model-switch: session-title takeover')
-  if (typeof registration === 'function') listeners.push(registration as () => void)
+  if (effect !== undefined) {
+    const registration = effect(function* () {
+      yield disposable
+    }, 'model-switch: session-title takeover')
+    if (typeof registration === 'function') listeners.push(registration as () => void)
+  }
+  return { dispose: disposable, displaced: displaced as ReadonlySet<Entry> }
 }
 
 /**
@@ -1084,11 +1163,14 @@ function rowStillActive(ctx: Context): boolean {
 }
 
 export async function apply(ctx: Context): Promise<void> {
-  // The official auxiliary-model plane owns this task once it declares it.
-  // Registering a second provider would double-own `session-title` and break
-  // both sides, so this row withdraws completely instead of competing.
+  // The official auxiliary-model plane owns this task once it declares its row
+  // or its service: the row can be declared before the service is live, and the
+  // loader may run this row before that service registers. Registering a second
+  // provider would double-own `session-title` and break both sides, so this row
+  // withdraws completely instead of competing.
   const delegation = delegationOf(ctx, 'auto')
-  if (delegation.state === 'official') {
+  const officialDeclared = hasOfficialAuxiliaryRow(ctx)
+  const migrateLegacyTitle = (): void => {
     // Hand the pinned naming choice over once: the official plane reads its own
     // preference row, so a legacy pin would otherwise be silently lost.
     const legacy = titleSettingsReaderOf(ctx)()
@@ -1096,6 +1178,18 @@ export async function apply(ctx: Context): Promise<void> {
       titleProvider: legacy?.titleProvider,
       titleModel: legacy?.titleModel,
     })
+  }
+  if (delegation.state === 'official' || officialDeclared) {
+    if (delegation.state === 'official') migrateLegacyTitle()
+    else {
+      // The declaration is ahead of its service: migrate once the service is live.
+      const injectLater = (ctx as unknown as { inject?: (deps: string[], cb: () => void) => unknown }).inject
+      if (typeof injectLater === 'function') {
+        injectLater.call(ctx, ['auxiliaryModel'], () => {
+          if (delegationOf(ctx, 'auto').state === 'official') migrateLegacyTitle()
+        })
+      }
+    }
     ctx.logger.info('model-switch: the official auxiliary-model plane owns session naming; this row withdraws')
     return
   }
@@ -1131,6 +1225,11 @@ export async function apply(ctx: Context): Promise<void> {
     ctx.logger.info('model-switch: this session-title row was unloaded while its naming package loaded; not registering')
     return
   }
+  if (officialNamingActive(ctx)) {
+    titleRoutingStatus.active = false
+    ctx.logger.info('model-switch: the official auxiliary-model plane owns session naming; this row withdraws')
+    return
+  }
   const plan = planFor(ctx, module, entry)
   if (plan === undefined) {
     titleRoutingStatus.active = false
@@ -1152,5 +1251,24 @@ export async function apply(ctx: Context): Promise<void> {
     // succeed when the official row is removed.
     ctx.logger.info('model-switch: another session-title provider already owns the seam; naming follows it while it is active')
   }
-  installTakeover(ctx, module, seam)
+  const takeover = installTakeover(ctx, module, seam)
+  let released = false
+  const releaseForOfficial = (): void => {
+    if (released) return
+    released = true
+    takeover.dispose()
+    seam.yieldSlot()
+    titleRoutingStatus.active = false
+    for (const displaced of takeover.displaced) {
+      try { void Promise.resolve(displaced.update({ disabled: false })).catch(() => { /* composition may refuse the restore */ }) } catch { /* best effort */ }
+    }
+    if (delegationOf(ctx, 'auto').state === 'official') migrateLegacyTitle()
+    ctx.logger.info('model-switch: the official auxiliary-model plane became available; the plugin session-title row released the naming slot')
+  }
+  const injectService = (ctx as unknown as { inject?: (deps: string[], cb: () => void) => unknown }).inject
+  if (typeof injectService === 'function') {
+    injectService.call(ctx, ['auxiliaryModel'], () => {
+      if (delegationOf(ctx, 'auto').state === 'official') releaseForOfficial()
+    })
+  }
 }

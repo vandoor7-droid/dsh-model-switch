@@ -142,8 +142,8 @@
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",
     "watched": "dsh-client-ui-model-selection seat children declaration + options owner contract + ModelSelect root-pane renderSlot keys",
-    "lastCheck": "2026-12-29T11:25:00.000Z",
-    "lastHost": "desktop shell host D:/Program Files (x86)/DeepSeek Harness/resources/app/dsh (v0.24.9 release gate)",
+    "lastCheck": "2026-12-29T13:09:34.731Z",
+    "lastHost": "desktop shell host D:/Program Files (x86)/DeepSeek Harness/resources/app/dsh (v0.24.10 release gate)",
     "result": "NOT APPLICABLE — this plugin no longer takes over conversation.input.model (removed in c4b8905); official children [label, teamIcon, options, pane], owner [locked, dismiss, reportFailure, openPane], rendered [label, teamIcon, teamIcon, options, pane]; --self-test 10/10 green, formal watch exit 0",
     "knownExemptions": [
       "conversation.input.model.label (deliberate: ComposerPicker paints its own trigger label)"

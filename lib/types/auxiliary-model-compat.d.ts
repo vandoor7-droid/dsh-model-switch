@@ -150,6 +150,18 @@ export declare function noteDelegation(decision: {
     missing: string[];
 }): void;
 /**
+ * Whether the official auxiliary-model row is declared and enabled in the loader tree.
+ *
+ * The row can be declared before its service is live (the RC.1 loader may finish
+ * service registration after plugin rows run, and a hot bundle enable/disable
+ * rewrites the tree). A row that delegates to the official plane must check both
+ * the live service and this declaration so it never claims a naming slot the
+ * official plane already owns or is about to own.
+ * @param ctx - host context exposing the optional loader service.
+ * @returns true when the official auxiliary-model row is present and enabled.
+ */
+export declare function hasOfficialAuxiliaryRow(ctx: Context): boolean;
+/**
  * Convenience wrapper: read the service off a live context and decide.
  * @param ctx - host context.
  * @param override - operator override.

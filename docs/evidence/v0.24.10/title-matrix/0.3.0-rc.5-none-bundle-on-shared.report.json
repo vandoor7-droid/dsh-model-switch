@@ -1,0 +1,605 @@
+{
+  "schema": "dsh-model-switch/title-matrix-evidence/v1",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "version": "0.3.0-rc.5",
+  "mode": "none",
+  "bundleOn": true,
+  "order": "bundle-first",
+  "titleMode": "shared",
+  "webPort": 3082,
+  "pass": true,
+  "checks": {
+    "titleServicePresent": true,
+    "hasAuxiliaryService": false,
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      }
+    ],
+    "providerId": "session-title-all-prompts-llm",
+    "automaticPath": "all-prompts",
+    "titleModels": [
+      "probe-main"
+    ],
+    "probeTitleRequests": [
+      {
+        "phase": "turn1",
+        "model": "probe-main",
+        "titleKind": "initial",
+        "currentTitle": null,
+        "messageSeqs": [
+          8
+        ],
+        "responseTitle": "Initial Parser Title",
+        "held": false,
+        "purpose": null
+      },
+      {
+        "phase": "turn2",
+        "model": "probe-main",
+        "titleKind": "update",
+        "currentTitle": "Initial Parser Title",
+        "messageSeqs": [
+          8,
+          24
+        ],
+        "responseTitle": "Initial Parser Title",
+        "held": false,
+        "purpose": null
+      },
+      {
+        "phase": "turn3",
+        "model": "probe-main",
+        "titleKind": "update",
+        "currentTitle": "Initial Parser Title",
+        "messageSeqs": [
+          8,
+          24,
+          34
+        ],
+        "responseTitle": "New Topic Title",
+        "held": false,
+        "purpose": null
+      },
+      {
+        "phase": "hold-old",
+        "model": "probe-main",
+        "titleKind": "update",
+        "currentTitle": "New Topic Title",
+        "messageSeqs": [
+          8,
+          24,
+          34,
+          44
+        ],
+        "responseTitle": "Stale Old Title",
+        "held": true,
+        "purpose": null
+      },
+      {
+        "phase": "supersede",
+        "model": "probe-main",
+        "titleKind": "update",
+        "currentTitle": "New Topic Title",
+        "messageSeqs": [
+          8,
+          24,
+          34,
+          44,
+          53
+        ],
+        "responseTitle": "Tokyo Trip Title",
+        "held": false,
+        "purpose": null
+      }
+    ],
+    "titleReqEvents": [
+      {
+        "seq": 15,
+        "titleProvider": "session-title-all-prompts-llm",
+        "route": {
+          "provider": "probe",
+          "model": "probe-main"
+        },
+        "anchor": false,
+        "messageSeqs": [
+          8
+        ],
+        "systemHead": "Create a concise title for an AI coding-assistant session from the supplied human messages.\nReturn only the title on one"
+      },
+      {
+        "seq": 25,
+        "titleProvider": "session-title-all-prompts-llm",
+        "route": {
+          "provider": "probe",
+          "model": "probe-main"
+        },
+        "anchor": true,
+        "messageSeqs": [
+          8,
+          24
+        ],
+        "systemHead": "Create a concise title for an AI coding-assistant session from the supplied human messages.\nReturn only the title on one"
+      },
+      {
+        "seq": 35,
+        "titleProvider": "session-title-all-prompts-llm",
+        "route": {
+          "provider": "probe",
+          "model": "probe-main"
+        },
+        "anchor": true,
+        "messageSeqs": [
+          8,
+          24,
+          34
+        ],
+        "systemHead": "Create a concise title for an AI coding-assistant session from the supplied human messages.\nReturn only the title on one"
+      },
+      {
+        "seq": 45,
+        "titleProvider": "session-title-all-prompts-llm",
+        "route": {
+          "provider": "probe",
+          "model": "probe-main"
+        },
+        "anchor": true,
+        "messageSeqs": [
+          8,
+          24,
+          34,
+          44
+        ],
+        "systemHead": "Create a concise title for an AI coding-assistant session from the supplied human messages.\nReturn only the title on one"
+      },
+      {
+        "seq": 54,
+        "titleProvider": "session-title-all-prompts-llm",
+        "route": {
+          "provider": "probe",
+          "model": "probe-main"
+        },
+        "anchor": true,
+        "messageSeqs": [
+          8,
+          24,
+          34,
+          44,
+          53
+        ],
+        "systemHead": "Create a concise title for an AI coding-assistant session from the supplied human messages.\nReturn only the title on one"
+      }
+    ],
+    "providerTitleEvents": [
+      {
+        "seq": 19,
+        "title": "Initial Parser Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8
+        ]
+      },
+      {
+        "seq": 28,
+        "title": "Initial Parser Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8,
+          24
+        ]
+      },
+      {
+        "seq": 38,
+        "title": "New Topic Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8,
+          24,
+          34
+        ]
+      },
+      {
+        "seq": 57,
+        "title": "Tokyo Trip Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8,
+          24,
+          34,
+          44,
+          53
+        ]
+      }
+    ],
+    "titleEvents": [
+      {
+        "seq": 14,
+        "title": "Build a parser for the",
+        "source": {
+          "kind": "fallback"
+        },
+        "messageSeqs": [
+          8
+        ]
+      },
+      {
+        "seq": 19,
+        "title": "Initial Parser Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8
+        ]
+      },
+      {
+        "seq": 28,
+        "title": "Initial Parser Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8,
+          24
+        ]
+      },
+      {
+        "seq": 38,
+        "title": "New Topic Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8,
+          24,
+          34
+        ]
+      },
+      {
+        "seq": 57,
+        "title": "Tokyo Trip Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-all-prompts-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-main"
+          }
+        },
+        "messageSeqs": [
+          8,
+          24,
+          34,
+          44,
+          53
+        ]
+      },
+      {
+        "seq": 59,
+        "title": "Manual Locked Title",
+        "source": {
+          "kind": "user"
+        },
+        "messageSeqs": []
+      }
+    ],
+    "finalTitle": "Manual Locked Title",
+    "snaps": {
+      "turn1": {
+        "probeTitles": [
+          {
+            "phase": "turn1",
+            "model": "probe-main",
+            "titleKind": "initial",
+            "currentTitle": null,
+            "messageSeqs": [
+              8
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          }
+        ]
+      },
+      "turn2": {
+        "newRequestCount": 1,
+        "probeTitles": [
+          {
+            "phase": "turn1",
+            "model": "probe-main",
+            "titleKind": "initial",
+            "currentTitle": null,
+            "messageSeqs": [
+              8
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          },
+          {
+            "phase": "turn2",
+            "model": "probe-main",
+            "titleKind": "update",
+            "currentTitle": "Initial Parser Title",
+            "messageSeqs": [
+              8,
+              24
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          }
+        ]
+      },
+      "turn3": {
+        "newRequestCount": 1,
+        "probeTitles": [
+          {
+            "phase": "turn1",
+            "model": "probe-main",
+            "titleKind": "initial",
+            "currentTitle": null,
+            "messageSeqs": [
+              8
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          },
+          {
+            "phase": "turn2",
+            "model": "probe-main",
+            "titleKind": "update",
+            "currentTitle": "Initial Parser Title",
+            "messageSeqs": [
+              8,
+              24
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          },
+          {
+            "phase": "turn3",
+            "model": "probe-main",
+            "titleKind": "update",
+            "currentTitle": "Initial Parser Title",
+            "messageSeqs": [
+              8,
+              24,
+              34
+            ],
+            "responseTitle": "New Topic Title",
+            "held": false,
+            "purpose": null
+          }
+        ]
+      },
+      "interleave": {
+        "staleReleased": true,
+        "newRequestCount": 2,
+        "titleEvents": [
+          {
+            "seq": 14,
+            "title": "Build a parser for the",
+            "source": {
+              "kind": "fallback"
+            },
+            "messageSeqs": [
+              8
+            ]
+          },
+          {
+            "seq": 19,
+            "title": "Initial Parser Title",
+            "source": {
+              "kind": "provider",
+              "provider": "session-title-all-prompts-llm",
+              "model": {
+                "provider": "probe",
+                "model": "probe-main"
+              }
+            },
+            "messageSeqs": [
+              8
+            ]
+          },
+          {
+            "seq": 28,
+            "title": "Initial Parser Title",
+            "source": {
+              "kind": "provider",
+              "provider": "session-title-all-prompts-llm",
+              "model": {
+                "provider": "probe",
+                "model": "probe-main"
+              }
+            },
+            "messageSeqs": [
+              8,
+              24
+            ]
+          },
+          {
+            "seq": 38,
+            "title": "New Topic Title",
+            "source": {
+              "kind": "provider",
+              "provider": "session-title-all-prompts-llm",
+              "model": {
+                "provider": "probe",
+                "model": "probe-main"
+              }
+            },
+            "messageSeqs": [
+              8,
+              24,
+              34
+            ]
+          },
+          {
+            "seq": 57,
+            "title": "Tokyo Trip Title",
+            "source": {
+              "kind": "provider",
+              "provider": "session-title-all-prompts-llm",
+              "model": {
+                "provider": "probe",
+                "model": "probe-main"
+              }
+            },
+            "messageSeqs": [
+              8,
+              24,
+              34,
+              44,
+              53
+            ]
+          }
+        ],
+        "probeTitles": [
+          {
+            "phase": "turn1",
+            "model": "probe-main",
+            "titleKind": "initial",
+            "currentTitle": null,
+            "messageSeqs": [
+              8
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          },
+          {
+            "phase": "turn2",
+            "model": "probe-main",
+            "titleKind": "update",
+            "currentTitle": "Initial Parser Title",
+            "messageSeqs": [
+              8,
+              24
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          },
+          {
+            "phase": "turn3",
+            "model": "probe-main",
+            "titleKind": "update",
+            "currentTitle": "Initial Parser Title",
+            "messageSeqs": [
+              8,
+              24,
+              34
+            ],
+            "responseTitle": "New Topic Title",
+            "held": false,
+            "purpose": null
+          },
+          {
+            "phase": "hold-old",
+            "model": "probe-main",
+            "titleKind": "update",
+            "currentTitle": "New Topic Title",
+            "messageSeqs": [
+              8,
+              24,
+              34,
+              44
+            ],
+            "responseTitle": "Stale Old Title",
+            "held": false,
+            "purpose": null
+          },
+          {
+            "phase": "supersede",
+            "model": "probe-main",
+            "titleKind": "update",
+            "currentTitle": "New Topic Title",
+            "messageSeqs": [
+              8,
+              24,
+              34,
+              44,
+              53
+            ],
+            "responseTitle": "Tokyo Trip Title",
+            "held": false,
+            "purpose": null
+          }
+        ]
+      },
+      "manualLock": {
+        "titleAfterRename": "Manual Locked Title",
+        "finalTitle": {
+          "title": "Manual Locked Title",
+          "messageSeqs": [],
+          "source": {
+            "kind": "user"
+          },
+          "eventSeq": 59,
+          "updatedAt": 1798548548647
+        },
+        "newRequestCount": 0,
+        "newEventCount": 0
+      }
+    }
+  }
+}

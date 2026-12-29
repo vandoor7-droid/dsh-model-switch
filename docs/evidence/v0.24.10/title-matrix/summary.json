@@ -1,0 +1,633 @@
+[
+  {
+    "name": "0.4.0-rc.1-none-bundle-on-shared",
+    "version": "0.4.0-rc.1",
+    "mode": "none",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-rc.1-old-v0.24.9-bundle-on-shared",
+    "version": "0.4.0-rc.1",
+    "mode": "old",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-first-prompt-llm",
+    "automatic": "first-prompt",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 1,
+    "providerTitleEvents": 1,
+    "titleReqEvents": 1,
+    "interleaveStaleReleased": null,
+    "interleaveNewRequests": null,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-rc.1-fixed-bundle-on-shared",
+    "version": "0.4.0-rc.1",
+    "mode": "fixed",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-rc.1-fixed-bundle-on-explicit",
+    "version": "0.4.0-rc.1",
+    "mode": "fixed",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "explicit",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-title"
+    ],
+    "probeModels": [
+      "probe-title"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-rc.1-fixed-bundle-on-plugin-first-shared",
+    "version": "0.4.0-rc.1",
+    "mode": "fixed",
+    "bundleOn": true,
+    "order": "plugin-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-rc.1-fixed-bundle-off-shared",
+    "version": "0.4.0-rc.1",
+    "mode": "fixed",
+    "bundleOn": false,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-first-prompt-llm",
+    "automatic": "first-prompt",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 1,
+    "providerTitleEvents": 1,
+    "titleReqEvents": 1,
+    "interleaveStaleReleased": null,
+    "interleaveNewRequests": null,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-alpha.1-none-bundle-on-shared",
+    "version": "0.4.0-alpha.1",
+    "mode": "none",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-alpha.1-fixed-bundle-on-shared",
+    "version": "0.4.0-alpha.1",
+    "mode": "fixed",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-alpha.1-fixed-bundle-on-explicit",
+    "version": "0.4.0-alpha.1",
+    "mode": "fixed",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "explicit",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-title"
+    ],
+    "probeModels": [
+      "probe-title"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.4.0-alpha.1-fixed-bundle-off-shared",
+    "version": "0.4.0-alpha.1",
+    "mode": "fixed",
+    "bundleOn": false,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-first-prompt-llm",
+    "automatic": "first-prompt",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeModels": [
+      "probe-aux"
+    ],
+    "probeRequests": 1,
+    "providerTitleEvents": 1,
+    "titleReqEvents": 1,
+    "interleaveStaleReleased": null,
+    "interleaveNewRequests": null,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.3.0-rc.5-none-bundle-on-shared",
+    "version": "0.3.0-rc.5",
+    "mode": "none",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-main"
+    ],
+    "probeModels": [
+      "probe-main"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.3.0-rc.5-fixed-bundle-on-shared",
+    "version": "0.3.0-rc.5",
+    "mode": "fixed",
+    "bundleOn": true,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-all-prompts-llm",
+    "automatic": "all-prompts",
+    "titleModels": [
+      "probe-title"
+    ],
+    "probeModels": [
+      "probe-title"
+    ],
+    "probeRequests": 5,
+    "providerTitleEvents": 4,
+    "titleReqEvents": 5,
+    "interleaveStaleReleased": true,
+    "interleaveNewRequests": 2,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:optional-session-title-all-prompts",
+        "name": "@deepseek-ai/dsh-session-title-all-prompts-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  },
+  {
+    "name": "0.3.0-rc.5-fixed-bundle-off-shared",
+    "version": "0.3.0-rc.5",
+    "mode": "fixed",
+    "bundleOn": false,
+    "order": "bundle-first",
+    "titleMode": "shared",
+    "pass": true,
+    "providerId": "session-title-first-prompt-llm",
+    "automatic": "first-prompt",
+    "titleModels": [
+      "probe-title"
+    ],
+    "probeModels": [
+      "probe-title"
+    ],
+    "probeRequests": 1,
+    "providerTitleEvents": 1,
+    "titleReqEvents": 1,
+    "interleaveStaleReleased": null,
+    "interleaveNewRequests": null,
+    "manualNewRequests": 0,
+    "manualNewEvents": 0,
+    "finalTitle": "Manual Locked Title",
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": true
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ]
+  }
+]

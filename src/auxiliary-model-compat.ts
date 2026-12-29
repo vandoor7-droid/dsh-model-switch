@@ -284,6 +284,43 @@ export function noteDelegation(decision: { state: AuxiliaryDelegationState; task
 }
 
 /**
+ * Whether the official auxiliary-model row is declared and enabled in the loader tree.
+ *
+ * The row can be declared before its service is live (the RC.1 loader may finish
+ * service registration after plugin rows run, and a hot bundle enable/disable
+ * rewrites the tree). A row that delegates to the official plane must check both
+ * the live service and this declaration so it never claims a naming slot the
+ * official plane already owns or is about to own.
+ * @param ctx - host context exposing the optional loader service.
+ * @returns true when the official auxiliary-model row is present and enabled.
+ */
+export function hasOfficialAuxiliaryRow(ctx: Context): boolean {
+  let loader: unknown
+  try {
+    loader = (ctx as unknown as { get(name: string, strict: false): unknown }).get('loader', false)
+  } catch {
+    return false
+  }
+  if (loader === null || typeof loader !== 'object') return false
+  const entries = (loader as { entries?: unknown }).entries
+  if (typeof entries !== 'function') return false
+  try {
+    for (const entry of (entries as () => Iterable<unknown>).call(loader)) {
+      if (entry === null || typeof entry !== 'object') continue
+      const options = (entry as { options?: unknown }).options
+      if (options === null || typeof options !== 'object') continue
+      if ((options as { name?: unknown }).name !== '@deepseek-ai/dsh-auxiliary-model') continue
+      if ((entry as { disabled?: unknown }).disabled === true) continue
+      if ((options as { disabled?: unknown }).disabled === true) continue
+      return true
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
+/**
  * Convenience wrapper: read the service off a live context and decide.
  * @param ctx - host context.
  * @param override - operator override.

@@ -1,0 +1,197 @@
+{
+  "schema": "dsh-model-switch/title-matrix-evidence/v1",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "version": "0.4.0-rc.1",
+  "mode": "fixed",
+  "bundleOn": false,
+  "order": "bundle-first",
+  "titleMode": "shared",
+  "webPort": 3082,
+  "pass": true,
+  "checks": {
+    "titleServicePresent": true,
+    "hasAuxiliaryService": true,
+    "loaderTitleRows": [
+      {
+        "id": "include:session-title",
+        "name": "@deepseek-ai/dsh-session-title",
+        "disabled": false
+      },
+      {
+        "id": "include:auxiliary-model-session-title",
+        "name": "@deepseek-ai/dsh-auxiliary-model/slot",
+        "disabled": false
+      },
+      {
+        "id": "include:session-title-llm",
+        "name": "@deepseek-ai/dsh-session-title-first-prompt-llm",
+        "disabled": false
+      },
+      {
+        "id": "include:model-switch-session-title",
+        "name": "dsh-model-switch/session-title",
+        "disabled": false
+      }
+    ],
+    "providerId": "session-title-first-prompt-llm",
+    "automaticPath": "first-prompt",
+    "titleModels": [
+      "probe-aux"
+    ],
+    "probeTitleRequests": [
+      {
+        "phase": "turn1",
+        "model": "probe-aux",
+        "titleKind": "initial",
+        "currentTitle": null,
+        "messageSeqs": [
+          8
+        ],
+        "responseTitle": "Initial Parser Title",
+        "held": false,
+        "purpose": null
+      }
+    ],
+    "titleReqEvents": [
+      {
+        "seq": 15,
+        "titleProvider": "session-title-first-prompt-llm",
+        "route": {
+          "provider": "probe",
+          "model": "probe-aux"
+        },
+        "anchor": false,
+        "messageSeqs": [
+          8
+        ],
+        "systemHead": "Create a concise title for an AI coding-assistant session from the supplied human messages.\nReturn only the title on one"
+      }
+    ],
+    "providerTitleEvents": [
+      {
+        "seq": 19,
+        "title": "Initial Parser Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-first-prompt-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-aux"
+          }
+        },
+        "messageSeqs": [
+          8
+        ]
+      }
+    ],
+    "titleEvents": [
+      {
+        "seq": 14,
+        "title": "Build a parser for the",
+        "source": {
+          "kind": "fallback"
+        },
+        "messageSeqs": [
+          8
+        ]
+      },
+      {
+        "seq": 19,
+        "title": "Initial Parser Title",
+        "source": {
+          "kind": "provider",
+          "provider": "session-title-first-prompt-llm",
+          "model": {
+            "provider": "probe",
+            "model": "probe-aux"
+          }
+        },
+        "messageSeqs": [
+          8
+        ]
+      },
+      {
+        "seq": 36,
+        "title": "Manual Locked Title",
+        "source": {
+          "kind": "user"
+        },
+        "messageSeqs": []
+      }
+    ],
+    "finalTitle": "Manual Locked Title",
+    "snaps": {
+      "turn1": {
+        "probeTitles": [
+          {
+            "phase": "turn1",
+            "model": "probe-aux",
+            "titleKind": "initial",
+            "currentTitle": null,
+            "messageSeqs": [
+              8
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          }
+        ]
+      },
+      "turn2": {
+        "newRequestCount": 0,
+        "probeTitles": [
+          {
+            "phase": "turn1",
+            "model": "probe-aux",
+            "titleKind": "initial",
+            "currentTitle": null,
+            "messageSeqs": [
+              8
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          }
+        ]
+      },
+      "turn3": {
+        "newRequestCount": 0,
+        "probeTitles": [
+          {
+            "phase": "turn1",
+            "model": "probe-aux",
+            "titleKind": "initial",
+            "currentTitle": null,
+            "messageSeqs": [
+              8
+            ],
+            "responseTitle": "Initial Parser Title",
+            "held": false,
+            "purpose": null
+          }
+        ]
+      },
+      "interleave": {
+        "staleReleased": null,
+        "newRequestCount": null,
+        "titleEvents": [],
+        "probeTitles": []
+      },
+      "manualLock": {
+        "titleAfterRename": "Manual Locked Title",
+        "finalTitle": {
+          "title": "Manual Locked Title",
+          "messageSeqs": [],
+          "source": {
+            "kind": "user"
+          },
+          "eventSeq": 36,
+          "updatedAt": 1798548802888
+        },
+        "newRequestCount": 0,
+        "newEventCount": 0
+      }
+    }
+  }
+}

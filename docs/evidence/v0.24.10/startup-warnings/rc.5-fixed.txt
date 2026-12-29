@@ -1,0 +1,5 @@
+dsh: warning: 4 entries did not activate
+workspace (@deepseek-ai/dsh-workspace): StorageError: unit 'workspace': stored version 3 is not accepted by version 2
+session-controller (@deepseek-ai/dsh-api-session-controller): pending (waiting for service: workspaceRegistry)
+workspace-controller (@deepseek-ai/dsh-api-workspace-controller): pending (waiting for service: workspaceRegistry)
+deepseek-chat-import (@deepseek-ai/dsh-deepseek-chat-import): pending (waiting for service: workspaceRegistry)

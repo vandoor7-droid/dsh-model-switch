@@ -24,11 +24,13 @@ it('preserves existing global search and custom fetch pins through real patch co
   expect(composed.find(entry => entry.id === 'web')?.config).toEqual({ searchProvider: 'previous-search', fetchProvider: 'custom-fetch' })
   expect(composed.find(entry => entry.id === 'compaction-basic')?.disabled).toBe(true)
   expect(composed.some(entry => entry.id === 'model-switch-compaction')).toBe(true)
-  // Naming is version-adaptive: the row stays disabled only on hosts without
-  // the official auxiliary-model service, so composition carries an expression.
-  const namingDisabled = composed.find(entry => entry.id === 'session-title-llm')?.disabled
-  expect(String((namingDisabled as { __jsExpr?: string } | undefined)?.__jsExpr ?? '')).toContain('auxiliaryModel')
-  expect(composed.find(entry => entry.id === 'optional-session-title-all-prompts')?.disabled).toBe(true)
+  // The official title cadence stays the official composition's choice: the
+  // patch must not touch either naming row (no enable/disable rewrite of the
+  // first-prompt row, no blind disable of the bundle's all-prompts row).
+  const namingRow = composed.find(entry => entry.id === 'session-title-llm')
+  expect(namingRow?.disabled).toBeUndefined()
+  expect(namingRow?.name).toBe('@deepseek-ai/dsh-session-title-first-prompt-llm')
+  expect(composed.find(entry => entry.id === 'optional-session-title-all-prompts')?.disabled).toBeUndefined()
   expect(composed.some(entry => entry.id === 'model-switch-session-title')).toBe(true)
   // Disabling keeps the original row in the tree, so the replacement's own row
   // id is what carries the configurable route.
@@ -36,4 +38,26 @@ it('preserves existing global search and custom fetch pins through real patch co
   // The third-party adapter rows ride along as plain inserts.
   expect(composed.find(entry => entry.id === 'model-switch-prime-memory-compat')?.name).toBe('dsh-model-switch/prime-memory-compat')
   expect(composed.find(entry => entry.id === 'model-switch-vision-router-compat')?.name).toBe('dsh-model-switch/vision-router-compat')
+})
+
+it('keeps the official all-prompts or first-prompt cadence intact across bundle composition', () => {
+  const patch = parseEntryYaml(readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as PatchOptions[]
+  const rows = [
+    { id: 'auto-review', name: '@deepseek-ai/dsh-experimental-auto-review' },
+    { id: 'compaction-basic', name: '@deepseek-ai/dsh-compaction-basic' },
+    { id: 'session-title-llm', name: '@deepseek-ai/dsh-session-title-first-prompt-llm' },
+    { id: 'optional-session-title-all-prompts', name: '@deepseek-ai/dsh-session-title-all-prompts-llm' },
+  ]
+  // Experimental session-titles bundle on: its patch disabled the first-prompt
+  // row and inserted the all-prompts row. Model Switch must leave both untouched.
+  const bundleOn = rows.map(row => row.id === 'session-title-llm' ? { ...row, disabled: true } : row)
+  const { data: composedOn } = applyEntryPatches(bundleOn, patch, message => { throw new Error(message) })
+  expect(composedOn.find(entry => entry.id === 'session-title-llm')?.disabled).toBe(true)
+  expect(composedOn.find(entry => entry.id === 'optional-session-title-all-prompts')?.disabled).toBeUndefined()
+  // Bundle off: only the base first-prompt row exists, and the patch has no
+  // dangling all-prompts target to warn about or rewrite.
+  const bundleOff = rows.filter(row => row.id !== 'optional-session-title-all-prompts')
+  const { data: composedOff } = applyEntryPatches(bundleOff, patch, message => { throw new Error(message) })
+  expect(composedOff.find(entry => entry.id === 'session-title-llm')?.disabled).toBeUndefined()
+  expect(composedOff.some(entry => entry.id === 'optional-session-title-all-prompts')).toBe(false)
 })

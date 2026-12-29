@@ -21,7 +21,7 @@ function entryOf(id: string, pkg: string, config: Record<string, unknown> = {}):
     updates: [] as unknown[],
     async update(options: Record<string, unknown>) {
       entry.updates.push(options)
-      if (options.disabled === true) entry.disabled = true
+      if (typeof options.disabled === 'boolean') entry.disabled = options.disabled
     },
   }
   return entry as unknown as Entry & { disabled: boolean; updates: unknown[] }
@@ -220,5 +220,134 @@ describe('session-title takeover', () => {
     expect(info.mock.calls.some(call => String(call[0]).includes('owns the seam'))).toBe(true)
     expect(service.current()?.provider.id).toBe('session-title-all-prompts-llm')
     expect(service.registered).toHaveLength(1)
+  })
+
+  it('withdraws when the official auxiliary-model row is declared before its service is live', async () => {
+    const first = entryOf('session-title-llm', FIRST_PROMPT)
+    const auxRow = entryOf('auxiliary-model', '@deepseek-ai/dsh-auxiliary-model')
+    const { ctx, service } = ctxOf([auxRow, first])
+    await apply(ctx)
+    await flush()
+    expect(service.registered).toHaveLength(0)
+    expect(first.updates).not.toContainEqual({ disabled: true })
+  })
+
+  it('withdraws when the official auxiliary-model service is present', async () => {
+    const first = entryOf('session-title-llm', FIRST_PROMPT)
+    const { ctx, service } = ctxOf([first])
+    ctx.provide('auxiliaryModel', { list: () => [{ id: 'session-title' }] } as never)
+    await apply(ctx)
+    await flush()
+    expect(service.registered).toHaveLength(0)
+    expect(first.updates).not.toContainEqual({ disabled: true })
+  })
+
+  it('releases the slot and restores displaced rows when the official auxiliary-model service arrives late', async () => {
+    const first = entryOf('session-title-llm', FIRST_PROMPT)
+    const { ctx, service } = ctxOf([first])
+    await apply(ctx)
+    await vi.waitFor(() => { expect(service.registered).toHaveLength(1) }, { timeout: 5000 })
+    await flush(TAKEOVER_MAX_ATTEMPTS)
+    expect(first.updates).toContainEqual({ disabled: true })
+    expect(first.disabled).toBe(true)
+    ctx.provide('auxiliaryModel', { list: () => [{ id: 'session-title' }] } as never)
+    await vi.waitFor(() => { expect(service.current()?.closing).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(first.disabled).toBe(false) }, { timeout: 5000 })
+    expect(first.updates).toContainEqual({ disabled: false })
+    const officialDispose = service.register({ id: 'session-title-first-prompt-llm', automatic: 'first-prompt' })
+    expect(service.current()?.provider.id).toBe('session-title-first-prompt-llm')
+    await officialDispose()
+  })
+
+  /** Delay the first disable update so a test can interleave an external state change. */
+  function delayedDisable(entry: ReturnType<typeof entryOf>) {
+    const original = entry.update.bind(entry)
+    let release: (() => void) | undefined
+    let startedResolve: (() => void) | undefined
+    const started = new Promise<void>(resolve => { startedResolve = resolve })
+    entry.update = async (options: Record<string, unknown>) => {
+      if (options.disabled === true && release === undefined) {
+        startedResolve?.()
+        await new Promise<void>(resolve => { release = resolve })
+      }
+      return original(options)
+    }
+    return { started, release: () => release?.() }
+  }
+
+  it('does not reclaim when auxiliary-model arrives while a disable update is in flight', async () => {
+    const first = entryOf('session-title-llm', FIRST_PROMPT)
+    const delayed = delayedDisable(first)
+    const { ctx, service } = ctxOf([first])
+    await apply(ctx)
+    await delayed.started
+    // The enabled official row made apply yield the slot before its own claim.
+    expect(service.registered).toHaveLength(0)
+    ctx.provide('auxiliaryModel', { list: () => [{ id: 'session-title' }] } as never)
+    delayed.release()
+    await vi.waitFor(() => { expect(first.updates).toContainEqual({ disabled: false }) }, { timeout: 5000 })
+    expect(first.updates).toEqual([{ disabled: true }, { disabled: false }])
+    expect(first.disabled).toBe(false)
+    // The resumed reclaim must not register on a now-official host.
+    expect(service.registered).toHaveLength(0)
+    expect(service.current()).toBeUndefined()
+    const officialDispose = service.register({ id: 'session-title-first-prompt-llm', automatic: 'first-prompt' })
+    expect(service.current()?.provider.id).toBe('session-title-first-prompt-llm')
+    await officialDispose()
+  })
+
+  it('restores the row and never reclaims when the row is unloaded while disabling', async () => {
+    const first = entryOf('session-title-llm', FIRST_PROMPT)
+    const delayed = delayedDisable(first)
+    const { ctx, service } = ctxOf([first])
+    await apply(ctx)
+    await delayed.started
+    await ctx.fiber.dispose()
+    delayed.release()
+    await vi.waitFor(() => { expect(first.updates).toContainEqual({ disabled: false }) }, { timeout: 5000 })
+    expect(first.updates).toEqual([{ disabled: true }, { disabled: false }])
+    expect(first.disabled).toBe(false)
+    // A disposed row never claims after its in-flight disable resumes.
+    expect(service.registered).toHaveLength(0)
+    expect(service.current()).toBeUndefined()
+  })
+
+  it('leaves a manually disabled official row untouched across release', async () => {
+    const first = entryOf('session-title-llm', FIRST_PROMPT)
+    first.disabled = true
+    const { ctx, service } = ctxOf([first])
+    await apply(ctx)
+    await flush()
+    expect(service.registered).toHaveLength(1)
+    ctx.provide('auxiliaryModel', { list: () => [{ id: 'session-title' }] } as never)
+    await vi.waitFor(() => { expect(service.current()?.closing).toBe(true) }, { timeout: 5000 })
+    expect(first.updates).toEqual([])
+    expect(first.disabled).toBe(true)
+  })
+
+  it('restores a row whose rejecting disable update still left it disabled in memory', async () => {
+    // The real loader merges options before awaiting fiber disposal / patch-context,
+    // so a rejection can follow a successful in-memory disable. The row was enabled
+    // before our call, so the release path still owns restoring it.
+    const first = entryOf('session-title-llm', FIRST_PROMPT)
+    const original = first.update.bind(first)
+    let rejectNextDisable = true
+    first.update = async (options: Record<string, unknown>) => {
+      const result = await original(options)
+      if (options.disabled === true && rejectNextDisable) {
+        rejectNextDisable = false
+        throw new Error('persist refused after the in-memory disable')
+      }
+      return result
+    }
+    const { ctx, service } = ctxOf([first])
+    await apply(ctx)
+    await vi.waitFor(() => { expect(service.registered).toHaveLength(1) }, { timeout: 5000 })
+    expect(first.updates).toContainEqual({ disabled: true })
+    expect(first.disabled).toBe(true)
+    ctx.provide('auxiliaryModel', { list: () => [{ id: 'session-title' }] } as never)
+    await vi.waitFor(() => { expect(service.current()?.closing).toBe(true) }, { timeout: 5000 })
+    await vi.waitFor(() => { expect(first.disabled).toBe(false) }, { timeout: 5000 })
+    expect(first.updates.filter(update => (update as { disabled?: unknown }).disabled === false)).toHaveLength(1)
   })
 })

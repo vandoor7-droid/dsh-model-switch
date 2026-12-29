@@ -6,6 +6,7 @@ import {
   auxiliaryServiceOf,
   declaredTasksOf,
   delegationStateOf,
+  hasOfficialAuxiliaryRow,
   migrationWritesOf,
   resetAuxiliaryDelegationStatus,
 } from '../src/auxiliary-model-compat.js'
@@ -76,5 +77,19 @@ describe('auxiliary-model delegation', () => {
     const ok = await applyMigration(writes, async () => {})
     expect(ok).toBe(true)
     expect(auxiliaryDelegationStatus.migratedAt).not.toBeNull()
+  })
+
+  it('detects an enabled official auxiliary-model row even before its service is live', () => {
+    const row = (name: string, options: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => ({
+      options: { name, ...options }, ...extra,
+    })
+    const ctxWith = (entries: readonly unknown[]) => ({
+      get: (name: string) => name === 'loader' ? { entries: () => entries[Symbol.iterator]() } : undefined,
+    }) as never
+    expect(hasOfficialAuxiliaryRow(ctxWith([row('@deepseek-ai/dsh-auxiliary-model')]))).toBe(true)
+    expect(hasOfficialAuxiliaryRow(ctxWith([row('@deepseek-ai/dsh-auxiliary-model', {}, { disabled: true })]))).toBe(false)
+    expect(hasOfficialAuxiliaryRow(ctxWith([row('@deepseek-ai/dsh-auxiliary-model', { disabled: true })]))).toBe(false)
+    expect(hasOfficialAuxiliaryRow(ctxWith([row('@deepseek-ai/dsh-other')]))).toBe(false)
+    expect(hasOfficialAuxiliaryRow({ get: () => undefined } as never)).toBe(false)
   })
 })

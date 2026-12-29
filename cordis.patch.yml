@@ -24,26 +24,15 @@
   name: '@deepseek-ai/dsh-compaction-basic'
   disabled: true
 
-# The official naming provider derives the session-title route from the
-# session's own logged route; Model Switch replaces it with its own row so the
-# naming model stays configurable (one registered title provider per context).
-# The row id is stable across both cadence packages, and the replacement row
-# mounts whatever package the row declared, so a profile that restated this
-# row as all-prompts keeps its cadence.
-- id: session-title-llm
-  name: '@deepseek-ai/dsh-session-title-first-prompt-llm'
-  # Same split as auto-review: without the service our row owns naming; with it
-  # the official row must stay enabled so it can declare the session-title task.
-  disabled: !!js "!ctx.get('auxiliaryModel')"
-
-# DSH 0.2.1's optional experimental session-titles bundle disables the row above
-# and inserts its own all-prompts provider row. Model Switch owns this seam as
-# well, so that row is disabled by its id too; a profile that never enabled the
-# bundle has no such row and the non-insert target is skipped with a warning,
-# exactly like the optional auto-review row above.
-- id: optional-session-title-all-prompts
-  name: '@deepseek-ai/dsh-session-title-all-prompts-llm'
-  disabled: true
+# Session-title cadence and the official provider row are decided by the official
+# composition, never by static patches here: with the experimental session-titles
+# bundle off the base first-prompt row stays enabled; with it on the bundle
+# disables that row and enables its all-prompts row. A static id patch on either
+# row would override the user's bundle choice (re-enabling first-prompt or
+# disabling all-prompts), so neither row is patched. On hosts without the
+# official auxiliary-model plane the model-switch-session-title row below takes
+# the single provider slot at runtime (auxiliary-model-compat delegation and the
+# session-title takeover), which also handles official seats that arrive late.
 
 # The Web surface runs session compaction inside each agent preset's isolated
 # compaction group, and the Loader patch index cannot address rows inside a

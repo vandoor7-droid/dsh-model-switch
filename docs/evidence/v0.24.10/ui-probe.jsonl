@@ -1,0 +1,10 @@
+{"seq":0,"phase":"bootstrap","model":"probe-main","purpose":null,"isReview":false,"hasExit":false,"wantsExit":false,"toolCount":32,"stream":true}
+{"seq":1,"phase":"bootstrap","model":"probe-main","purpose":null,"isReview":false,"hasExit":false,"wantsExit":false,"toolCount":0,"stream":true}
+{"seq":2,"phase":"plan-1","model":"probe-main","purpose":null,"isReview":false,"hasExit":true,"wantsExit":true,"toolCount":33,"stream":true}
+{"seq":3,"phase":"approve-1","model":"probe-main","purpose":null,"isReview":false,"hasExit":true,"wantsExit":false,"toolCount":33,"stream":true}
+{"seq":4,"phase":"plan-2","model":"probe-main","purpose":null,"isReview":false,"hasExit":true,"wantsExit":true,"toolCount":33,"stream":true}
+{"seq":5,"phase":"approve-2","model":"probe-main","purpose":null,"isReview":false,"hasExit":true,"wantsExit":false,"toolCount":33,"stream":true}
+{"seq":6,"phase":"plan-3","model":"probe-main","purpose":null,"isReview":false,"hasExit":true,"wantsExit":true,"toolCount":33,"stream":true}
+{"seq":7,"phase":"approve-3","model":"probe-main","purpose":null,"isReview":false,"hasExit":true,"wantsExit":false,"toolCount":33,"stream":true}
+{"seq":8,"phase":"plan-4","model":"probe-user","purpose":null,"isReview":false,"hasExit":true,"wantsExit":true,"toolCount":33,"stream":true}
+{"seq":9,"phase":"approve-4","model":"probe-user","purpose":null,"isReview":false,"hasExit":true,"wantsExit":false,"toolCount":33,"stream":true}
