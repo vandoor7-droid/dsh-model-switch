@@ -991,6 +991,11 @@ export function ModelSwitchSettings(props: ModelSwitchSettingsProps): ReactNode 
             : reviewStatus.readOnlyFilter === 'official' ? props.t('reviewAllowlistEffectiveOfficial')
               : props.t('reviewAllowlistEffectiveUnavailable')
         }</p>}
+        {reviewStatus === undefined || reviewStatus.ptcState === undefined ? null : <p className={css.hint} data-field="ptcExemptionStatus">{
+          reviewStatus.ptcState === 'active'
+            ? (allowlistEnabled ? props.t('reviewPtcStatusActive') : props.t('reviewPtcStatusOff')).replace('{reason}', reviewStatus.ptcReason ?? 'disabled-by-switch').replace('{skipped}', String(reviewStatus.skippedPtc ?? 0)).replace('{blocked}', String(reviewStatus.ptcBlockedInner ?? 0)).replace('{resets}', String(reviewStatus.ptcTrustResets ?? 0))
+            : props.t('reviewPtcStatusUnsupported').replace('{reason}', reviewStatus.ptcReason ?? 'unsupported').replace('{skipped}', String(reviewStatus.skippedPtc ?? 0))
+        }</p>}
         {reviewStatus?.automode === undefined ? null : <p className={css.hint}>{props.t('reviewAutomodeLinked')
           .replace('{route}', reviewStatus.automode.route ?? (reviewStatus.automode.routeSkipped === 'user-set' ? props.t('reviewAutomodeRouteOwn') : props.t('reviewAutomodeRouteUnset')))
           .replace('{added}', String(reviewStatus.automode.added))

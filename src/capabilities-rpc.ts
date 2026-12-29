@@ -4,7 +4,7 @@ import type { ModelSwitchAdapterRegistry } from './adapter-registry.js'
 import type { RuntimeCapabilities } from './runtime-capabilities.js'
 import { readToolCatalogResult, type ToolCatalogSnapshot } from './tool-catalog.js'
 import { DEFAULT_READ_ONLY_TOOLS } from './tool-allowlist.js'
-import { autoReviewStatus, readOnlyFilterStatus } from './auto-review.js'
+import { autoReviewStatus, ptcExemptionStatus, readOnlyFilterStatus } from './auto-review.js'
 import { automodeCompatView } from './automode-compat.js'
 import { subagentDiscoveryHintStatus } from './subagent-runtime.js'
 import { reviewTimeoutStatus } from './review-timeout.js'
@@ -32,6 +32,11 @@ export interface ReviewStatus {
   readonly held: boolean
   readonly allowedCalls: number
   readonly skippedReadOnly: number
+  readonly skippedPtc?: number
+  readonly ptcBlockedInner?: number
+  readonly ptcTrustResets?: number
+  readonly ptcState?: string
+  readonly ptcReason?: string
   readonly readOnlyFilter?: 'official' | 'plugin' | 'unavailable'
   /** Third-party `@log.li/dsh-automode` row, when this Host mounts one. */
   readonly automode?: {
@@ -257,6 +262,11 @@ export function installCapabilitiesRpc(
         held: autoReviewStatus.held,
         allowedCalls: autoReviewStatus.allowedCalls,
         skippedReadOnly: autoReviewStatus.skippedReadOnly,
+        skippedPtc: autoReviewStatus.skippedPtc,
+        ptcBlockedInner: autoReviewStatus.ptcBlockedInner,
+        ptcTrustResets: autoReviewStatus.ptcTrustResets,
+        ptcState: ptcExemptionStatus.active ? 'active' : 'inactive',
+        ptcReason: ptcExemptionStatus.reason,
         readOnlyFilter: readOnlyFilterStatus(ctx),
         automode: automodeCompatView(),
         primeMemory: {

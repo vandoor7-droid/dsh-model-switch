@@ -161,6 +161,9 @@ export declare const zh: {
     readonly reviewAllowlistEffectivePlugin: "名单已配置，当前在插件接管审查下生效。";
     readonly reviewAllowlistEffectiveOfficial: "名单已配置，当前在官方 Auto 审查下对已命中工具生效（其余权限检查不变）。";
     readonly reviewAllowlistEffectiveUnavailable: "名单已保存，但当前审查平面未接管：名单暂不生效，所有工具继续按原规则送审。";
+    readonly reviewPtcStatusActive: "PTC 代码免审：逐回复审查下对已豁免的只读/纯计算代码段生效。已豁免 {skipped} 段，内层拦截 {blocked} 次，跨轮信任重置 {resets} 次。";
+    readonly reviewPtcStatusOff: "PTC 代码免审：当前未启用（沿用上方总开关与名单；原因 {reason}）。已豁免 {skipped} 段。";
+    readonly reviewPtcStatusUnsupported: "PTC 代码免审：当前宿主不是逐回复审查代际或解析组件不可用（{reason}），PTC 根 run_code 仍按官方规则送审。";
     readonly reviewAutomodeLinked: "Auto mode 已接入：审查路由 {route}，直通 +{added} 个纯读工具（{skipped} 条通配未同步）。";
     readonly reviewAutomodeRouteOwn: "沿用其自身配置";
     readonly reviewAutomodeRouteUnset: "未配置（沿用会话模型）";

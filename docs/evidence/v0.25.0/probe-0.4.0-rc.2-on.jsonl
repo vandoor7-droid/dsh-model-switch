@@ -1,0 +1,2 @@
+{"phase":"read-plus-write","model":"probe-review","isReview":true,"perCall":true,"verdictObj":{"risk":"high","decision":"deny","reason":"virtual deny rule"}}
+{"phase":"dual-read-write","model":"probe-review","isReview":true,"perCall":true,"verdictObj":{"risk":"high","decision":"deny","reason":"virtual deny rule"}}

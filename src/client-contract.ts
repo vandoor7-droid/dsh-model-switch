@@ -190,6 +190,11 @@ export interface ReviewStatusView {
   readonly held: boolean
   readonly allowedCalls: number
   readonly skippedReadOnly: number
+  readonly skippedPtc?: number
+  readonly ptcBlockedInner?: number
+  readonly ptcTrustResets?: number
+  readonly ptcState?: string
+  readonly ptcReason?: string
   readonly readOnlyFilter?: 'official' | 'plugin' | 'unavailable'
   /** Third-party `@log.li/dsh-automode` row this Host adapted, when present. */
   readonly automode?: {
@@ -236,7 +241,7 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
   const raw = (value as { status?: unknown }).status
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return undefined
-  const status = raw as { held?: unknown; allowedCalls?: unknown; skippedReadOnly?: unknown; readOnlyFilter?: unknown; automode?: unknown; primeMemory?: unknown; visionRouter?: unknown; timelineReport?: unknown }
+  const status = raw as { held?: unknown; allowedCalls?: unknown; skippedReadOnly?: unknown; skippedPtc?: unknown; ptcBlockedInner?: unknown; ptcTrustResets?: unknown; ptcState?: unknown; ptcReason?: unknown; readOnlyFilter?: unknown; automode?: unknown; primeMemory?: unknown; visionRouter?: unknown; timelineReport?: unknown }
   const statusWithCompaction = status as typeof status & { compaction?: unknown }
   const count = (input: unknown): number => (typeof input === 'number' && Number.isFinite(input) && input >= 0 ? input : 0)
   const route = (input: unknown): string | undefined => (typeof input === 'string' && input.trim() !== '' ? input.trim() : undefined)
@@ -257,6 +262,11 @@ export function decodeReviewStatus(value: unknown): ReviewStatusView | undefined
     held: status.held === true,
     allowedCalls: count(status.allowedCalls),
     skippedReadOnly: count(status.skippedReadOnly),
+    ...(status.skippedPtc !== undefined ? { skippedPtc: count(status.skippedPtc) } : {}),
+    ...(status.ptcBlockedInner !== undefined ? { ptcBlockedInner: count(status.ptcBlockedInner) } : {}),
+    ...(status.ptcTrustResets !== undefined ? { ptcTrustResets: count(status.ptcTrustResets) } : {}),
+    ...(typeof status.ptcState === 'string' && status.ptcState !== '' ? { ptcState: status.ptcState } : {}),
+    ...(typeof status.ptcReason === 'string' && status.ptcReason !== '' ? { ptcReason: status.ptcReason } : {}),
     ...(status.readOnlyFilter === 'official' || status.readOnlyFilter === 'plugin' || status.readOnlyFilter === 'unavailable' ? { readOnlyFilter: status.readOnlyFilter } : {}),
     automode,
     primeMemory: adapterRow(status.primeMemory),

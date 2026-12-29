@@ -1576,6 +1576,7 @@ as `memory.latestVerified`. No code change was needed — this entry is document
 - **旧版“PTC 内部只读工具豁免节省审查请求”的功能在 `0.4.1-alpha.1` 不再有效。** Dot 云端真实宿主 6/6 纯算术 `run_code` 对照实测：`0.4.0-rc.1`/`rc.2` 的 stock 与 0.24.10 均 `reviewer = 0`；`0.4.1-alpha.1` 的 stock 与 0.24.10 均 `reviewer = 1` 且 reviewer 只看到根 `run_code`、插件 counter 为 0。本地混合内写场景同样测得 reviewer 收到且只收到 `run_code` 一次（`tags=["run_code"]`、`sk=0`）。
 - 官方源码根因：`0.4.0` 官方 gate 对根 `run_code` 直接放行、审查内部调用（因此插件可豁免内部只读工具）；`0.4.1-alpha.1` 官方 gate 改为对根 `run_code` 做 per-response 审查，并对 `exec.parent !== undefined` 的内部调用直接 `next()`（不再逐个送审），且官方 `safeCalls` 只读名单不含 `run_code`。
 - 插件直接顶层 `read`/`grep` 的 opt-in 豁免在 Alpha.1 仍正常生效（见上表）；本轮不修改插件对根 `run_code` 的审查策略，不宣称 PTC 内部豁免在 Alpha.1 仍可用，后续是否单独做 PTC Alpha 适配由用户决定。
+- 后续状态（2026-12-30，v0.25.0）：根 `run_code` 只读/纯计算豁免**已适配**逐回复审查代际（设计定稿 `docs/plans/2026-12-30-ptc-alpha-exemption.md`；以官方审查模块导出 `Config` 作为能力门，0.4.0-rc.1/rc.2 不满足门条件时保持原逐调用语义）。lab 证据见 `docs/evidence/v0.25.0/summary.md`（virtual / 零真实额度）。
 
 ### 5. 0.4.1 新权限确认契约与启动 warning 归因
 

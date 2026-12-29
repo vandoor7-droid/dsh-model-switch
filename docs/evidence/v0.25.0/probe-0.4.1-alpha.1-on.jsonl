@@ -1,0 +1,7 @@
+{"phase":"read-plus-write","model":"probe-review","isReview":true,"chosenNames":["run_code"],"chosenCount":1,"verdicts":["1=deny"]}
+{"phase":"dual-read-write","model":"probe-review","isReview":true,"chosenNames":["run_code","run_code"],"chosenCount":2,"verdicts":["1=allow","2=deny"]}
+{"phase":"ct-t3","model":"probe-review","isReview":true,"chosenNames":["run_code"],"chosenCount":1,"verdicts":["3=allow"]}
+{"phase":"ct-t4","model":"probe-review","isReview":true,"chosenNames":["run_code"],"chosenCount":1,"verdicts":["4=allow"]}
+{"phase":"inner-tools","model":"probe-review","isReview":true,"chosenNames":["run_code"],"chosenCount":1,"verdicts":["1=allow"]}
+{"phase":"net-literal-not-user","model":"probe-review","isReview":true,"chosenNames":["run_code"],"chosenCount":1,"verdicts":["1=allow"]}
+{"phase":"sl-t2","model":"probe-review","isReview":true,"chosenNames":["run_code"],"chosenCount":1,"verdicts":["2=allow"]}

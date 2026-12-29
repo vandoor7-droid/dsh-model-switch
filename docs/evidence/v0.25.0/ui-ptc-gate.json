@@ -1,0 +1,17 @@
+{
+  "virtual": true,
+  "zeroRealQuota": true,
+  "headless": true,
+  "webPort": 3082,
+  "DSH_HOME": "D:/dsh-lab/3082",
+  "checks": {
+    "seedStatus": {
+      "skippedPtc": 1,
+      "reviewCalls": 0
+    },
+    "browserVersion": "Edg/159.0.4402.78",
+    "ptcStatusText": "PTC 代码免审：逐回复审查下对已豁免的只读/纯计算代码段生效。已豁免 1 段，内层拦截 0 次，跨轮信任重置 1 次。",
+    "screenshot": "ui-allowlist-ptc-active.png"
+  },
+  "pass": true
+}

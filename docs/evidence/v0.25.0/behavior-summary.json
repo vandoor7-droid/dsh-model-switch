@@ -1,0 +1,31 @@
+{
+  "virtual": true,
+  "zeroRealQuota": true,
+  "pass": true,
+  "legs": [
+    {
+      "leg": "0.4.1-alpha.1-stock",
+      "exit": 0,
+      "pass": true,
+      "errors": []
+    },
+    {
+      "leg": "0.4.1-alpha.1-off",
+      "exit": 0,
+      "pass": true,
+      "errors": []
+    },
+    {
+      "leg": "0.4.1-alpha.1-on",
+      "exit": 0,
+      "pass": true,
+      "errors": []
+    },
+    {
+      "leg": "0.4.0-rc.2-on",
+      "exit": 0,
+      "pass": true,
+      "errors": []
+    }
+  ]
+}

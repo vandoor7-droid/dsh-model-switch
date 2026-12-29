@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-switch",
-  "version": "0.24.10",
+  "version": "0.25.0",
   "description": "Explicit model routing plus composer/Plan picker for DeepSeek Harness",
   "repository": {
     "type": "git",
@@ -291,6 +291,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "~19.3",
     "@types/react-dom": "~19.3",
+    "acorn": "^8.19.2",
     "dsh-llm-providers-ui": "https://github.com/NOirBRight/dsh-llm-providers-ui/releases/download/v0.2.14/dsh-llm-providers-ui-0.2.14.tgz",
     "happy-dom": "^20.14.5",
     "js-yaml": "^4.1.1",

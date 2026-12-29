@@ -213,6 +213,11 @@ export interface ReviewStatusView {
     readonly held: boolean;
     readonly allowedCalls: number;
     readonly skippedReadOnly: number;
+    readonly skippedPtc?: number;
+    readonly ptcBlockedInner?: number;
+    readonly ptcTrustResets?: number;
+    readonly ptcState?: string;
+    readonly ptcReason?: string;
     readonly readOnlyFilter?: 'official' | 'plugin' | 'unavailable';
     /** Third-party `@log.li/dsh-automode` row this Host adapted, when present. */
     readonly automode?: {

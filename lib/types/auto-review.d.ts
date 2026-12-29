@@ -36,8 +36,10 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Context } from '@deepseek-ai/cordis';
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm';
 import type { Session } from '@deepseek-ai/dsh-session';
+import type { ToolExecution } from '@deepseek-ai/dsh-tools';
 import type { ModelSwitchSettings } from './host-settings.js';
 import { officialAutoReviewEntry } from './auto-review-takeover.js';
+import { PtcTrustStore } from './ptc-trust.js';
 /** Cordis plugin name used by loader diagnostics. */
 export declare const name = "model-switch-auto-review";
 /**
@@ -68,12 +70,57 @@ export declare const autoReviewStatus: {
     held: boolean;
     allowedCalls: number;
     skippedReadOnly: number;
+    skippedPtc: number;
+    ptcBlockedInner: number;
+    ptcTrustResets: number;
+};
+/** Live capability state for root `run_code` exemption on per-response review Hosts. */
+export declare const ptcExemptionStatus: {
+    active: boolean;
+    reason: string;
 };
 /** Read the opt-in at call time. A missing setting is never consent. */
 export declare function skipsReadOnly(settings: ModelSwitchSettings | undefined, tool: string, args: unknown): boolean;
+/** Extract verbatim user-message texts used to confirm public network queries. */
+export declare function userTextsOf(session: Session): string[];
+/**
+ * Owns root `run_code` exemption decisions, inner-call defense-in-depth and
+ * cross-turn trust bookkeeping. Pure over the `isPerResponse` capability probe so
+ * unit tests can drive it without a Host.
+ */
+export declare class PtcExemptionCoordinator {
+    private readonly isPerResponse;
+    readonly trust: PtcTrustStore;
+    private readonly exemptedRoots;
+    constructor(isPerResponse: () => boolean, trust?: PtcTrustStore);
+    private rememberRoot;
+    isExemptedInner(exec: ToolExecution): boolean;
+    decideRoot(exec: ToolExecution, settings: ModelSwitchSettings | undefined, currentPreset: string | undefined): boolean;
+    /** Inner-call guard decision for calls belonging to a plugin-exempted root; undefined = delegate unchanged. */
+    innerDecision(exec: ToolExecution, settings: ModelSwitchSettings | undefined): {
+        kind: 'deny';
+        reason: string;
+    } | undefined;
+    settleResult(exec: ToolExecution, result: {
+        isError?: unknown;
+    }): void;
+    stateLost(sessionId: string | undefined): void;
+    disposeSession(sessionId: string | undefined): void;
+}
+/** Shared coordinator for runtime listeners across path A (official gate) and path B (plugin gate). */
+export declare const defaultPtcCoordinator: PtcExemptionCoordinator;
 declare module '@deepseek-ai/cordis' {
     interface Events {
         'model-switch/official-auto-filter'(): boolean;
+        'ptc-runtime/state-lost'(payload: {
+            runtime: unknown;
+            owner: {
+                id?: unknown;
+                session?: {
+                    id?: unknown;
+                };
+            };
+        }): void;
     }
 }
 /**
@@ -99,13 +146,15 @@ export interface AutoCallContext {
     readonly tool: string;
     /** Lossless JSON arguments of this call, when the Host exposes them. */
     readonly arguments?: unknown;
+    /** Full execution object when bypass needs `exec.parent` / `exec.agent` (PTC root exemption). */
+    readonly exec?: ToolExecution;
 }
 /** The read-only skip: which tools, and whether the switch is on. */
 export interface ReadOnlyBypass {
     /** The call currently executing in this async context, if any. */
     ambient(): AutoCallContext | undefined;
     /** Whether this tool name is on the allowlist. */
-    allows(tool: string, args?: unknown): boolean;
+    allows(tool: string, args?: unknown, exec?: ToolExecution): boolean;
 }
 /** Pinned reviewer route; both identifiers are non-empty. */
 export interface AutoReviewRoute {
