@@ -1,5 +1,5 @@
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client';
-import { type SessionGroupHome, type SessionGroupStateEntry } from '../config-group.js';
+import { type SessionGroupHome, type SessionGroupState, type SessionGroupStateEntry } from '../config-group.js';
 /** The revision-fenced settings form one session-state write goes through. */
 export interface SessionGroupStateForm {
     getSnapshot(): {
@@ -33,3 +33,22 @@ export declare const SESSION_GROUP_STATE_ATTEMPTS = 3;
  * @returns nothing; rejects with `settings-rejected` after every attempt is refused.
  */
 export declare function saveSessionGroupStateFenced(form: SessionGroupStateForm, session: string, groupId: string, home?: SessionGroupHome, write?: SessionGroupStateWrite): Promise<void>;
+/** Whether one conditional write may still change this session's stored state. */
+export type SessionGroupStateGuard = (current: SessionGroupState | undefined) => boolean;
+/**
+ * Record one session's group only while its stored state still matches the guard.
+ *
+ * Every attempt re-reads the snapshot and re-applies the guard, so a retry
+ * after a fence refusal (another write moved the revision) never overwrites a
+ * newer write to this session: a changed value makes the guard refuse and the
+ * call returns false without writing. A missing answered document still
+ * recovers first, exactly like the unconditional write.
+ * @param form - the settings form the states live in.
+ * @param session - the session id being switched.
+ * @param groupId - the group to enter; blank leaves the group.
+ * @param home - the main model to restore when leaving; omit to keep the stored one.
+ * @param guard - admits the session's current state after each re-read.
+ * @param write - `drop` removes the session's entry instead of replacing it.
+ * @returns whether the stored state is now the requested one (written, or already there).
+ */
+export declare function saveSessionGroupStateGuarded(form: SessionGroupStateForm, session: string, groupId: string, home: SessionGroupHome | undefined, guard: SessionGroupStateGuard, write?: SessionGroupStateWrite): Promise<boolean>;

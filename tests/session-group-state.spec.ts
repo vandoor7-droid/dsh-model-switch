@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { saveSessionGroupStateFenced, SESSION_GROUP_STATE_ATTEMPTS } from '../src/client/session-group-state.js'
+import { saveSessionGroupStateFenced, saveSessionGroupStateGuarded, SESSION_GROUP_STATE_ATTEMPTS } from '../src/client/session-group-state.js'
 
 /** A settings form whose stored value the test can move between attempts. */
 function form(current?: unknown) {
@@ -77,5 +77,75 @@ describe('saveSessionGroupStateFenced', () => {
     b.mutate.mockResolvedValue(false)
     await expect(saveSessionGroupStateFenced(b.form, 's1', 'deep')).rejects.toThrow('settings-rejected')
     expect(b.mutate).toHaveBeenCalledTimes(SESSION_GROUP_STATE_ATTEMPTS)
+  })
+})
+
+describe('saveSessionGroupStateGuarded', () => {
+  it('writes when the guard still admits the stored state', async () => {
+    const b = form([{ session: 's1', groupId: 'old' }])
+    const seen: Array<unknown> = []
+    const wrote = await saveSessionGroupStateGuarded(b.form, 's1', 'deep', { provider: 'codex', model: 'gpt-main' }, current => {
+      seen.push(current)
+      return current?.groupId === 'old'
+    })
+    expect(wrote).toBe(true)
+    expect(seen).toEqual([{ groupId: 'old' }])
+    expect(b.read()).toEqual([{ session: 's1', groupId: 'deep', homeProvider: 'codex', homeModel: 'gpt-main', homeReasoningEffort: '' }])
+  })
+
+  it('refuses to write when the guard sees a concurrent newer value', async () => {
+    const b = form([{ session: 's1', groupId: 'newer' }])
+    const wrote = await saveSessionGroupStateGuarded(b.form, 's1', 'deep', { provider: 'codex', model: 'gpt-main' }, current => current?.groupId === 'old')
+    expect(wrote).toBe(false)
+    expect(b.mutate).not.toHaveBeenCalled()
+    expect(b.read()).toEqual([{ session: 's1', groupId: 'newer' }])
+  })
+
+  it('re-applies the guard on every retry after a fence refusal', async () => {
+    // First attempt reads 'old' and is refused; another writer moves the
+    // session to 'newer' before the retry; the retry must not overwrite it.
+    const snapshots = [
+      { revision: 7, value: { sessionGroupState: [{ session: 's1', groupId: 'old' }] } },
+      { revision: 9, value: { sessionGroupState: [{ session: 's1', groupId: 'newer' }] } },
+    ]
+    let reads = 0
+    const mutate = vi.fn(async () => false)
+    const wrote = await saveSessionGroupStateGuarded(
+      { getSnapshot: () => snapshots[Math.min(reads++, snapshots.length - 1)]!, mutate },
+      's1', 'deep', undefined, current => current?.groupId === 'old',
+    )
+    expect(wrote).toBe(false)
+    expect(mutate).toHaveBeenCalledTimes(1)
+    expect(snapshots[1]!.value.sessionGroupState).toEqual([{ session: 's1', groupId: 'newer' }])
+  })
+
+  it('retries against a newer revision while the guard still admits the state', async () => {
+    // The fence moved because another session's write landed; this session's
+    // entry is unchanged, so the retry may still write it.
+    let value: unknown = [{ session: 's1', groupId: 'old' }, { session: 's2', groupId: 'wide' }]
+    let revision = 7
+    const mutate = vi.fn(async (ops: readonly unknown[]) => {
+      if (revision === 7) { revision = 8; return false }
+      const first = ops[0] as { op: string; value?: unknown }
+      value = first.op === 'unset' ? undefined : first.value
+      return true
+    })
+    const wrote = await saveSessionGroupStateGuarded(
+      { getSnapshot: () => ({ revision, value: { sessionGroupState: value } }), mutate },
+      's1', 'deep', { provider: 'codex', model: 'gpt-main' }, current => current?.groupId === 'old',
+    )
+    expect(wrote).toBe(true)
+    expect(mutate).toHaveBeenCalledTimes(2)
+    expect(value).toEqual([
+      { session: 's2', groupId: 'wide', homeProvider: '', homeModel: '', homeReasoningEffort: '' },
+      { session: 's1', groupId: 'deep', homeProvider: 'codex', homeModel: 'gpt-main', homeReasoningEffort: '' },
+    ])
+  })
+
+  it('drops the entry when the guarded write asks for a release', async () => {
+    const b = form([{ session: 's1', groupId: 'deep', homeProvider: 'ark', homeModel: 'ark-code-latest', homeReasoningEffort: '' }])
+    const wrote = await saveSessionGroupStateGuarded(b.form, 's1', '', undefined, current => current?.groupId === 'deep', { drop: true })
+    expect(wrote).toBe(true)
+    expect(b.mutate).toHaveBeenCalledExactlyOnceWith([{ op: 'unset', path: ['sessionGroupState'] }], 7)
   })
 })

@@ -1,7 +1,7 @@
 import type { SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 // Imported from the schemastery-free module on purpose: a value import of
 // host-settings here would put `@deepseek-ai/schemastery` into the client bundle.
-import { dropSessionGroupState, withSessionGroupState, type SessionGroupHome, type SessionGroupStateEntry } from '../config-group.js'
+import { dropSessionGroupState, normalizeSessionGroupState, withSessionGroupState, type SessionGroupHome, type SessionGroupState, type SessionGroupStateEntry } from '../config-group.js'
 
 /** The revision-fenced settings form one session-state write goes through. */
 export interface SessionGroupStateForm {
@@ -75,6 +75,51 @@ export async function saveSessionGroupStateFenced(
   throw new Error('settings-rejected')
 }
 
+/** Whether one conditional write may still change this session's stored state. */
+export type SessionGroupStateGuard = (current: SessionGroupState | undefined) => boolean
+
+/**
+ * Record one session's group only while its stored state still matches the guard.
+ *
+ * Every attempt re-reads the snapshot and re-applies the guard, so a retry
+ * after a fence refusal (another write moved the revision) never overwrites a
+ * newer write to this session: a changed value makes the guard refuse and the
+ * call returns false without writing. A missing answered document still
+ * recovers first, exactly like the unconditional write.
+ * @param form - the settings form the states live in.
+ * @param session - the session id being switched.
+ * @param groupId - the group to enter; blank leaves the group.
+ * @param home - the main model to restore when leaving; omit to keep the stored one.
+ * @param guard - admits the session's current state after each re-read.
+ * @param write - `drop` removes the session's entry instead of replacing it.
+ * @returns whether the stored state is now the requested one (written, or already there).
+ */
+export async function saveSessionGroupStateGuarded(
+  form: SessionGroupStateForm,
+  session: string,
+  groupId: string,
+  home: SessionGroupHome | undefined,
+  guard: SessionGroupStateGuard,
+  write?: SessionGroupStateWrite,
+): Promise<boolean> {
+  for (let attempt = 0; attempt < SESSION_GROUP_STATE_ATTEMPTS; attempt += 1) {
+    const snapshot = form.getSnapshot()
+    if (snapshot.value === undefined || snapshot.revision === undefined) {
+      if (await recoverSessionGroupState(form)) continue
+      throw new Error('settings-rejected')
+    }
+    const current = snapshot.value?.sessionGroupState
+    if (!guard(normalizeSessionGroupState(current)[session])) return false
+    const next = write?.drop === true ? dropSessionGroupState(current, session) : withSessionGroupState(current, session, groupId, home)
+    if (next.length === 0) {
+      if (current === undefined) return true
+      if (await mutateFenced(form, [{ op: 'unset', path: ['sessionGroupState'] }], snapshot.revision)) return true
+      continue
+    }
+    if (await mutateFenced(form, [{ op: 'set', path: ['sessionGroupState'], value: next as unknown as SettingsPathOpValue }], snapshot.revision)) return true
+  }
+  throw new Error('settings-rejected')
+}
 /**
  * Ask the form to re-read the document, then let the caller retry.
  * @param form - the settings form the session states live in.

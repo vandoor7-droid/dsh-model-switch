@@ -803,9 +803,13 @@ describe('Plan Review group picker', () => {
       composerStub.onDraftChange?.({ provider: 'codex', model: 'gpt-5.6-luna' })
     })
     await settle()
+    // The model change discarded the cached Host view, so the select can remount
+    // while the refreshed view lands; drive the live node instead of the stale one.
+    const livePicker = container.querySelector('select[aria-label="plan.groupAria"]') as HTMLSelectElement | null
+    expect(livePicker).not.toBeNull()
     await act(async () => {
-      picker!.value = 'free'
-      picker!.dispatchEvent(new Event('change', { bubbles: true }))
+      livePicker!.value = 'free'
+      livePicker!.dispatchEvent(new Event('change', { bubbles: true }))
     })
     await actClick(() => { buttonWithText(container, 'plan.approve').click() })
     expect(select).toHaveBeenCalledTimes(1)

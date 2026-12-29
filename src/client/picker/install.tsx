@@ -29,10 +29,10 @@ import {
 import { isAgentRole, readProviderRole } from '../antigravity-catalog.ts'
 import { readCatalogRoutes, readNativeBindings, type ProviderDirectoryFace } from '../provider-directory.ts'
 import { en, zh, type PickerKey } from './locales.ts'
-import { normalizeConfigGroups, normalizeSessionGroupState } from '../../config-group.js'
+import { normalizeConfigGroups, normalizeSessionGroupState, type SessionGroupHome, type SessionGroupState } from '../../config-group.js'
 import { configGroupSwitchView, type GroupSwitchView } from '../../config-group-view.js'
 import { callPluginRpc, type PluginRpcClient } from '../plugin-rpc.ts'
-import { saveSessionGroupStateFenced } from '../session-group-state.js'
+import { saveSessionGroupStateGuarded } from '../session-group-state.js'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -56,6 +56,19 @@ function interactionOperationsFrom(ctx: ClientContext): PickerInteractionOperati
 }
 
 const EMPTY_ORDER: readonly string[] = []
+
+/** Whether two home selections name the same model choice. */
+function sameHome(left: SessionGroupHome | undefined, right: SessionGroupHome | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  return left.provider === right.provider && left.model === right.model
+    && (left.reasoningEffort ?? '') === (right.reasoningEffort ?? '')
+}
+
+/** Whether two stored session group states are the same choice. */
+function sameGroupState(left: SessionGroupState | undefined, right: SessionGroupState | undefined): boolean {
+  if (left === undefined || right === undefined) return left === right
+  return left.groupId === right.groupId && sameHome(left.home, right.home)
+}
 
 /**
  * Resolve the released goal remote without hard-depending on it.
@@ -142,6 +155,8 @@ interface DirectoryFace extends PickerDirectoryFace {
   loadGroups?: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>
   loadLocalGroups?: (sessionId: string, provider: string) => GroupSwitchView | undefined
   switchGroup?: (sessionId: string, provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => Promise<void>
+  /** Settings subscription the plan card refreshes its group rows from. */
+  subscribeGroups: (listener: () => void) => () => void
 }
 
 function readSessionState(sessions: unknown, sessionId: unknown): { blank?: boolean; active: boolean } | undefined {
@@ -203,17 +218,55 @@ export function installComposerPicker(ctx: ClientContext): void {
     const loadLocalGroups = (sessionId: string, provider: string): GroupSwitchView | undefined => {
       const value = groupSettings.getSnapshot().value
       if ((value?.configGroups ?? []).length === 0) return undefined
-      return configGroupSwitchView({ configGroups: normalizeConfigGroups(value?.configGroups), sessionGroupState: normalizeSessionGroupState(value?.sessionGroupState) }, { provider, sessionId })
+      // The same slice the composer switcher reads: the default group and the
+      // enabled flag decide the automatic row's label, so both must travel.
+      return configGroupSwitchView({
+        configGroups: normalizeConfigGroups(value?.configGroups),
+        sessionGroupState: normalizeSessionGroupState(value?.sessionGroupState),
+        defaultConfigGroupId: value?.defaultConfigGroupId,
+        configGroupsEnabled: value?.configGroupsEnabled,
+      }, { provider, sessionId })
     }
     const switchGroup = async (sessionId: string, _provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }): Promise<void> => {
-      await saveSessionGroupStateFenced(groupSettings, sessionId, groupId, home)
-      const rpc = pluginRpc()
-      if (rpc === undefined) return
-      const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'switch-group', { sessionId, groupId })
-      if (!response.ok) throw new Error('switch-rejected')
-      const result = response.value as { status?: unknown } | undefined
-      if (result?.status === 'blocked') throw new Error('switch-blocked')
-      if (result?.status === 'unavailable' || result?.status === 'unknown-group') throw new Error('switch-unavailable')
+      // The stored entry is written first because the Host applies the same rule
+      // right after; a refused switch must therefore roll the entry back, exactly
+      // like the composer switcher, or the next reconcile would re-apply a group
+      // the Host just refused. Both directions are conditional: the write lands
+      // only while the entry still equals what this card read, and the rollback
+      // only runs while the entry is still exactly this attempt's write — a
+      // concurrent newer choice (another window, a release, a reconcile) is never
+      // overwritten. A save that itself fails writes nothing back.
+      const previous = normalizeSessionGroupState(groupSettings.getSnapshot().value?.sessionGroupState)[sessionId]
+      const previousHome = previous?.home
+      const written: SessionGroupState = home !== undefined
+        ? { groupId, home }
+        : previousHome !== undefined ? { groupId, home: previousHome } : { groupId }
+      let saved = false
+      try {
+        saved = await saveSessionGroupStateGuarded(groupSettings, sessionId, groupId, home, current => sameGroupState(current, previous))
+        if (!saved) throw new Error('switch-conflict')
+        const rpc = pluginRpc()
+        if (rpc === undefined) return
+        const response = await callPluginRpc(rpc, 'plugin-rpc/model-switch', 'switch-group', { sessionId, groupId })
+        if (!response.ok) throw new Error('switch-rejected')
+        const result = response.value as { status?: unknown } | undefined
+        if (result?.status === 'blocked') throw new Error('switch-blocked')
+        if (result?.status === 'unavailable' || result?.status === 'unknown-group') throw new Error('switch-unavailable')
+      } catch (cause) {
+        if (saved) {
+          // A rollback that itself fails must not replace the reason the human
+          // needs; a concurrent newer value is preserved by the guard refusing.
+          await saveSessionGroupStateGuarded(
+            groupSettings,
+            sessionId,
+            previous?.groupId ?? '',
+            previous?.home,
+            current => sameGroupState(current, written),
+            previous === undefined ? { drop: true } : undefined,
+          ).catch(() => undefined)
+        }
+        throw cause
+      }
     }
     // ui-plan owns the review-preview address; the takeover card drives its opener.
     const planPreview = createPlanPreviewBinding(scope.slots)
@@ -253,6 +306,7 @@ export function installComposerPicker(ctx: ClientContext): void {
         loadGroups,
         loadLocalGroups,
         switchGroup,
+        subscribeGroups: (listener: () => void) => groupSettings.subscribe(listener),
         roleOf,
         catalogRoutes: () => readCatalogRoutes(directoryService),
         providerLockStore,

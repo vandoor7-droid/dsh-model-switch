@@ -1,3 +1,4 @@
+import type { ModelSelection } from '@deepseek-ai/dsh-api-session-controller/types';
 import type { PendingQuestion } from '@deepseek-ai/dsh-client-ui-user-questions/client';
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
 import { type CancelTurn } from '../../picker/discuss-plan.ts';
@@ -6,7 +7,7 @@ import type { PlanEventPointer } from '../../plan-pointer.js';
 import type { PlanPreviewBinding } from './plan-preview.ts';
 import { type PickerDirectoryFace } from './PickerDirectory.ts';
 import type { PickerInteractionOperations } from './popup-dismissal.ts';
-import type { GroupSwitchView } from '../../config-group-view.ts';
+import { type GroupSwitchView } from '../../config-group-view.ts';
 import { type RuntimeProviderLock } from '../runtime-lock.ts';
 export interface PlanReviewFace extends PickerDirectoryFace {
     available: boolean;
@@ -51,10 +52,43 @@ export interface PlanReviewFace extends PickerDirectoryFace {
         model: string;
         reasoningEffort?: string;
     }) => Promise<void>;
+    /** Listen to the settings the group menu is built from; the card refreshes its rows on every write. */
+    subscribeGroups?: (listener: () => void) => () => void;
 }
 export type PlanReviewCardProps = PropsRuntime<'conversation.composer'> & PropsLocale<'composer-picker'> & InjectFace<PlanReviewFace> & {
     matched: PendingQuestion;
 };
+/** Which of the card's draft items stopped following the session's live selection. */
+export interface DraftTouched {
+    /** The provider/model pair the picker changed; both follow the session until then. */
+    readonly model: boolean;
+    /** The reasoning effort the picker changed; it follows the session until then. */
+    readonly effort: boolean;
+}
+/**
+ * The execution selection the card shows and commits.
+ *
+ * Until the human changes an item it follows the session's latest committed
+ * selection, so a card opened before a switch keeps naming what the next
+ * request will actually run. Once an item is changed it keeps the draft, so a
+ * concurrent session switch cannot silently overwrite the human's pick.
+ * @param draft - the picker's latest emission; undefined until the picker emits.
+ * @param latest - the session's committed selection, when the directory holds one.
+ * @param touched - which items stopped following the session.
+ * @returns the selection to display and commit.
+ */
+export declare function followSessionSelection(draft: ModelSelection | undefined, latest: ModelSelection | null, touched: DraftTouched): ModelSelection | undefined;
+/**
+ * Record which items one picker emission changed.
+ *
+ * The provider and the model move together: a different provider is a
+ * different model even with the same model id, so both stop following together.
+ * @param previous - the selection the card showed before this emission.
+ * @param next - the picker's new selection.
+ * @param touched - the flags before this emission.
+ * @returns the flags after it.
+ */
+export declare function markDraftTouched(previous: ModelSelection | undefined, next: ModelSelection, touched: DraftTouched): DraftTouched;
 /** Inline failed lock-read status; history and log reading stay unaffected. */
 export declare function ProviderLockHint(props: {
     t: PlanReviewCardProps['t'];

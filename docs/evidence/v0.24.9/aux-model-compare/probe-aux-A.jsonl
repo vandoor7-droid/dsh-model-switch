@@ -1,0 +1,10 @@
+{"phase":"round1-auto-new-agent","model":"probe-main","purpose":null,"isReview":false,"policySystem":false,"stream":true,"code":200,"decision":null}
+{"phase":"round1-auto-new-agent","model":"probe-aux","purpose":null,"isReview":false,"policySystem":false,"stream":true,"code":200,"decision":null}
+{"phase":"round1-auto-new-agent","model":"probe-main","purpose":null,"isReview":true,"policySystem":false,"stream":true,"code":200,"decision":"allow-low"}
+{"phase":"round1-auto-new-agent","model":"probe-main","purpose":null,"isReview":false,"policySystem":false,"stream":true,"code":200,"decision":null}
+{"phase":"round2-explicit-set-auto","model":"probe-main","purpose":null,"isReview":false,"policySystem":false,"stream":true,"code":200,"decision":null}
+{"phase":"round2-explicit-set-auto","model":"probe-main","purpose":null,"isReview":true,"policySystem":false,"stream":true,"code":200,"decision":"allow-low"}
+{"phase":"round2-explicit-set-auto","model":"probe-main","purpose":null,"isReview":false,"policySystem":false,"stream":true,"code":200,"decision":null}
+{"phase":"round3-control-502","model":"probe-main","purpose":null,"isReview":false,"policySystem":false,"stream":true,"code":200,"decision":null}
+{"phase":"round3-control-502","model":"probe-main","purpose":null,"isReview":true,"policySystem":false,"stream":true,"code":502,"decision":"http-502"}
+{"phase":"round3-control-502","model":"probe-main","purpose":null,"isReview":false,"policySystem":false,"stream":true,"code":200,"decision":null}

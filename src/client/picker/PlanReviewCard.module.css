@@ -76,15 +76,29 @@
 
 .headerPicker {
   margin-left: auto;
+  /* The group select keeps its label; the model picker follows it. When the
+     card gets narrow the two controls wrap instead of squeezing the group
+     name down to a few characters. */
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 55%;
+  max-width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .headerPicker > * {
   min-width: 0;
+  max-width: 100%;
+}
+
+.modelPicker {
+  flex: 0 1 auto;
+  /* Keeps the model control usable (trigger + chevron) even while the group
+     name is very long, without pushing the row past the card edge. */
+  min-width: min(100%, 8rem);
   max-width: 100%;
 }
 
@@ -275,6 +289,7 @@
     flex: 1 1 100%;
     max-width: 100%;
     margin-left: 0;
+    justify-content: flex-start;
   }
 
   .bar {
@@ -310,10 +325,12 @@
 }
 
 .groupSelect {
-  flex: 0 1 auto;
+  /* Do not shrink the selected group behind the user's eyes at normal
+     widths; long names cap and ellipsize, with the full label in title. */
+  flex: 0 0 auto;
   min-width: 0;
-  max-width: 160px;
-  margin-right: 6px;
+  max-width: min(100%, 16rem);
+  margin-right: 0;
   padding: 3px 6px;
   border: 1px solid currentColor;
   border-radius: 10px;
@@ -321,4 +338,7 @@
   color: inherit;
   font: inherit;
   font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -1,0 +1,667 @@
+{
+  "version": "0.4.0-rc.1",
+  "plane": "0.4.0-rc.1",
+  "headless": true,
+  "virtual": true,
+  "zeroRealQuota": true,
+  "isolation": {
+    "userDataDir": "D:\\tmp\\ms-0249\\edge-my8nk9ff",
+    "cdpPort": 59585,
+    "webPort": 3082,
+    "explicitTarget": true,
+    "DSH_HOME": "D:/dsh-lab",
+    "profileName": "ms0249l-my8nk9ff",
+    "freshProfile": true,
+    "freshEdgeUserDataDir": true
+  },
+  "browser": "msedge --headless=new --incognito --disable-sync --disable-extensions via CDP (windowsHide)",
+  "checks": {
+    "nodeWebStatus": 303,
+    "bootSettings": {
+      "defaultConfigGroupId": "alt",
+      "configGroups": [
+        {
+          "groupId": "alt",
+          "label": "free-01_1m"
+        },
+        {
+          "groupId": "second",
+          "label": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name"
+        }
+      ]
+    },
+    "browserVersion": "Edg/159.0.4402.78",
+    "navClicked": "模型切换",
+    "renderFacts": {
+      "found": true,
+      "hasSummary": true,
+      "hasHelp": true,
+      "hasLegacyMainKey": false,
+      "defaultBadge": true,
+      "defBtnCount": 2
+    },
+    "newSessionClicked": true,
+    "newSessionId": "session-3ee954dd-9478-43d9-aa04-83084a797c54",
+    "composerTrigger": {
+      "aria": "切换配置组，当前 自动（free-01_1m）",
+      "text": "自动（free-01_1m）1M"
+    },
+    "bootstrapDone": true,
+    "planModeOnAfterSlashPlan": true,
+    "card1": {
+      "key": "question:283f0502a1e1e060738980b80e92ff5e:1",
+      "text": "计划待审\n查看完整计划\n自动（free-01_1m）\nfree-01_1m\nfree-01_1m-with-an-exceptionally-long-configuration-group-display-name\nprobe-main · Off\n虚拟计划：验证卡片组选择\n\n这是无头 lab 的虚拟计划正文。\n\n去聊天里说\n拒绝\n设置为目标并执行\n确认执行",
+      "hasSelect": true,
+      "selected": "",
+      "options": [
+        {
+          "value": "",
+          "text": "自动（free-01_1m）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "free-01_1m",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name",
+          "disabled": false
+        }
+      ],
+      "buttons": [
+        "查看完整计划",
+        "probe-main · Off",
+        "去聊天里说",
+        "拒绝",
+        "设置为目标并执行",
+        "确认执行"
+      ]
+    },
+    "layout1500": {
+      "viewport": {
+        "w": 1500,
+        "h": 1100
+      },
+      "card": {
+        "x": 312,
+        "y": 840,
+        "w": 527.4,
+        "h": 250,
+        "right": 839.4,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 313,
+        "y": 841,
+        "w": 525.4,
+        "h": 84,
+        "right": 838.4,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 487.5,
+        "y": 851,
+        "w": 334.9,
+        "h": 64,
+        "right": 822.4,
+        "bottom": 915
+      },
+      "select": {
+        "x": 566.4,
+        "y": 851,
+        "w": 256,
+        "h": 26,
+        "right": 822.4,
+        "bottom": 877
+      },
+      "modelBtn": {
+        "x": 667.8,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 822.4,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（free-01_1m）",
+      "selectedText": "自动（free-01_1m）",
+      "selectTextWidth": 108,
+      "selectContentWidth": 242,
+      "selectClientWidth": 254,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "closedPreviewTabsBeforeAutoNarrow": 1,
+    "layout720": {
+      "viewport": {
+        "w": 720,
+        "h": 1100
+      },
+      "card": {
+        "x": 16.5,
+        "y": 848,
+        "w": 680,
+        "h": 242,
+        "right": 696.5,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 17.5,
+        "y": 849,
+        "w": 678,
+        "h": 76,
+        "right": 695.5,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 29.5,
+        "y": 883,
+        "w": 654,
+        "h": 32,
+        "right": 683.5,
+        "bottom": 915
+      },
+      "select": {
+        "x": 29.5,
+        "y": 886,
+        "w": 256,
+        "h": 26,
+        "right": 285.5,
+        "bottom": 912
+      },
+      "modelBtn": {
+        "x": 291.5,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 446.1,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（free-01_1m）",
+      "selectedText": "自动（free-01_1m）",
+      "selectTextWidth": 108,
+      "selectContentWidth": 242,
+      "selectClientWidth": 254,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "layout420": {
+      "viewport": {
+        "w": 420,
+        "h": 1100
+      },
+      "card": {
+        "x": 10,
+        "y": 816,
+        "w": 393,
+        "h": 274,
+        "right": 403,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 11,
+        "y": 817,
+        "w": 391,
+        "h": 108,
+        "right": 402,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 23,
+        "y": 851,
+        "w": 367,
+        "h": 64,
+        "right": 390,
+        "bottom": 915
+      },
+      "select": {
+        "x": 23,
+        "y": 851,
+        "w": 256,
+        "h": 26,
+        "right": 279,
+        "bottom": 877
+      },
+      "modelBtn": {
+        "x": 23,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 177.6,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（free-01_1m）",
+      "selectedText": "自动（free-01_1m）",
+      "selectTextWidth": 108,
+      "selectContentWidth": 242,
+      "selectClientWidth": 254,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "layout1500Restored": {
+      "viewport": {
+        "w": 1500,
+        "h": 1100
+      },
+      "card": {
+        "x": 364.2,
+        "y": 872,
+        "w": 780.8,
+        "h": 218,
+        "right": 1145,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 365.2,
+        "y": 873,
+        "w": 778.8,
+        "h": 52,
+        "right": 1144,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 543.1,
+        "y": 883,
+        "w": 584.9,
+        "h": 32,
+        "right": 1128,
+        "bottom": 915
+      },
+      "select": {
+        "x": 711.4,
+        "y": 886,
+        "w": 256,
+        "h": 26,
+        "right": 967.4,
+        "bottom": 912
+      },
+      "modelBtn": {
+        "x": 973.4,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 1128,
+        "bottom": 915
+      },
+      "selectValue": "",
+      "selectTitle": "自动（free-01_1m）",
+      "selectedText": "自动（free-01_1m）",
+      "selectTextWidth": 108,
+      "selectContentWidth": 242,
+      "selectClientWidth": 254,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": true,
+      "selectTextUnclipped": true,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "approve1Clicked": "clicked",
+    "afterApprove1": {
+      "sessionState": null,
+      "requests": [
+        {
+          "seq": 3,
+          "phase": "approve-1",
+          "model": "probe-main",
+          "purpose": null,
+          "isReview": false,
+          "hasExit": true,
+          "wantsExit": false,
+          "toolCount": 33,
+          "stream": true
+        }
+      ]
+    },
+    "capabilityRouteAfterApprove1": {
+      "provider": "probe",
+      "model": "probe-compact-alt"
+    },
+    "cardLongStart": {
+      "selected": "",
+      "hasSelect": true,
+      "options": [
+        {
+          "value": "",
+          "text": "自动（free-01_1m）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "free-01_1m",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name",
+          "disabled": false
+        }
+      ]
+    },
+    "chooseLongResult": "second",
+    "cardLongAfterSelect": {
+      "selected": "second",
+      "options": [
+        {
+          "value": "",
+          "text": "自动（free-01_1m）",
+          "disabled": false
+        },
+        {
+          "value": "alt",
+          "text": "free-01_1m",
+          "disabled": false
+        },
+        {
+          "value": "second",
+          "text": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name",
+          "disabled": false
+        }
+      ]
+    },
+    "layoutLongName": {
+      "viewport": {
+        "w": 1500,
+        "h": 1100
+      },
+      "card": {
+        "x": 312,
+        "y": 840,
+        "w": 474,
+        "h": 250,
+        "right": 786,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 313,
+        "y": 841,
+        "w": 472,
+        "h": 84,
+        "right": 785,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 486.8,
+        "y": 851,
+        "w": 282.2,
+        "h": 64,
+        "right": 769,
+        "bottom": 915
+      },
+      "select": {
+        "x": 513,
+        "y": 851,
+        "w": 256,
+        "h": 26,
+        "right": 769,
+        "bottom": 877
+      },
+      "modelBtn": {
+        "x": 614.4,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 769,
+        "bottom": 915
+      },
+      "selectValue": "second",
+      "selectTitle": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name",
+      "selectedText": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name",
+      "selectTextWidth": 396.2,
+      "selectContentWidth": 242,
+      "selectClientWidth": 254,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": false,
+      "selectTextUnclipped": false,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "closedPreviewTabsBeforeLongNarrow": 1,
+    "layoutLongName420": {
+      "viewport": {
+        "w": 420,
+        "h": 1100
+      },
+      "card": {
+        "x": 10,
+        "y": 816,
+        "w": 393,
+        "h": 274,
+        "right": 403,
+        "bottom": 1090
+      },
+      "strip": {
+        "x": 11,
+        "y": 817,
+        "w": 391,
+        "h": 108,
+        "right": 402,
+        "bottom": 925
+      },
+      "headerPicker": {
+        "x": 23,
+        "y": 851,
+        "w": 367,
+        "h": 64,
+        "right": 390,
+        "bottom": 915
+      },
+      "select": {
+        "x": 23,
+        "y": 851,
+        "w": 256,
+        "h": 26,
+        "right": 279,
+        "bottom": 877
+      },
+      "modelBtn": {
+        "x": 23,
+        "y": 883,
+        "w": 154.6,
+        "h": 32,
+        "right": 177.6,
+        "bottom": 915
+      },
+      "selectValue": "second",
+      "selectTitle": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name",
+      "selectedText": "free-01_1m-with-an-exceptionally-long-configuration-group-display-name",
+      "selectTextWidth": 396.2,
+      "selectContentWidth": 242,
+      "selectClientWidth": 254,
+      "selectPadding": {
+        "l": 6,
+        "r": 6
+      },
+      "selectTextFits": false,
+      "selectTextUnclipped": false,
+      "modelText": "probe-main · Off",
+      "modelAria": "选择模型，当前 probe-main · Off",
+      "modelTextWidth": 98.6,
+      "modelContentWidth": 135,
+      "modelTextFits": true,
+      "modelBtnInCard": true,
+      "modelBtnUsable": true,
+      "selectInCard": true,
+      "overlap": false,
+      "cardOverflow": 0,
+      "stripOverflow": 0,
+      "docOverflow": 0,
+      "titleMatchesSelected": true
+    },
+    "approveLongClicked": "clicked",
+    "afterApproveLong": {
+      "requests": [
+        {
+          "seq": 5,
+          "phase": "approve-2",
+          "model": "probe-main",
+          "purpose": null,
+          "isReview": false,
+          "hasExit": true,
+          "wantsExit": false,
+          "toolCount": 33,
+          "stream": true
+        }
+      ]
+    },
+    "probeRecords": [
+      {
+        "seq": 0,
+        "phase": "bootstrap",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": false,
+        "wantsExit": false,
+        "toolCount": 32,
+        "stream": true
+      },
+      {
+        "seq": 1,
+        "phase": "bootstrap",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": false,
+        "wantsExit": false,
+        "toolCount": 0,
+        "stream": true
+      },
+      {
+        "seq": 2,
+        "phase": "plan-1",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": true,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 3,
+        "phase": "approve-1",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": false,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 4,
+        "phase": "plan-2",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": true,
+        "toolCount": 33,
+        "stream": true
+      },
+      {
+        "seq": 5,
+        "phase": "approve-2",
+        "model": "probe-main",
+        "purpose": null,
+        "isReview": false,
+        "hasExit": true,
+        "wantsExit": false,
+        "toolCount": 33,
+        "stream": true
+      }
+    ]
+  },
+  "screenshots": [
+    "docs/evidence/v0.24.9/ui-layout-groups-card.png",
+    "docs/evidence/v0.24.9/ui-layout-auto-1500.png",
+    "docs/evidence/v0.24.9/ui-layout-auto-720.png",
+    "docs/evidence/v0.24.9/ui-layout-auto-420.png",
+    "docs/evidence/v0.24.9/ui-layout-long-name.png",
+    "docs/evidence/v0.24.9/ui-layout-long-name-420.png"
+  ],
+  "pass": true
+}

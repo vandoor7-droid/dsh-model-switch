@@ -36,6 +36,7 @@ export declare const zh: {
     'plan.group': string;
     'plan.groupAria': string;
     'plan.groupDefault': string;
+    'plan.groupAuto': string;
     'plan.groupOver': string;
     'plan.groupUnavailable': string;
     'plan.groupFailed': string;
@@ -97,6 +98,7 @@ export declare const en: {
     'plan.group': string;
     'plan.groupAria': string;
     'plan.groupDefault': string;
+    'plan.groupAuto': string;
     'plan.groupOver': string;
     'plan.groupUnavailable': string;
     'plan.groupFailed': string;

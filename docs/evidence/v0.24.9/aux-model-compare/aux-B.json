@@ -1,0 +1,149 @@
+{
+  "version": "0.4.0-rc.1",
+  "variant": "B",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "dir": "D:\\tmp\\ms-0249\\aux-run-aux-B-my8nm7ef",
+  "home": "D:/dsh-lab",
+  "webPort": 3082,
+  "probePort": 57105,
+  "probeLog": "D:\\tmp\\ms-0249\\aux-run-aux-B-my8nm7ef\\probe.jsonl",
+  "checks": {
+    "webPort": 3082,
+    "listeningStatus": 401,
+    "filterStatus": "official",
+    "officialHeld": false,
+    "variant": "B",
+    "mainModel": "probe-main",
+    "sharedAuxModel": "probe-aux",
+    "taskOverride": "auxiliary",
+    "round1Permission": "auto",
+    "round1": {
+      "tag": "round1-auto-new-agent",
+      "tool": "run_code",
+      "phase": "round1-auto-new-agent",
+      "reviewReqs": 1,
+      "reviewModels": [
+        "probe-aux"
+      ],
+      "reviewDecisions": [
+        "allow-low"
+      ],
+      "allModels": [
+        "probe-main",
+        "probe-aux",
+        "probe-aux",
+        "probe-main"
+      ],
+      "matches": 1,
+      "blocked": false,
+      "body": "\"<path>D:\\\\tmp\\\\ms-0249\\\\aux-run-aux-B-my8nm7ef\\\\fixture\\\\example.txt</path>\\n<type>file</type>\\n<content>\\n1: MATCH-AUX-0249 verified\\n\\n(End of file - total 1 lines)\\n</content>\\n\""
+    },
+    "round2Permission": "auto",
+    "round2": {
+      "tag": "round2-explicit-set-auto",
+      "tool": "run_code",
+      "phase": "round2-explicit-set-auto",
+      "reviewReqs": 1,
+      "reviewModels": [
+        "probe-aux"
+      ],
+      "reviewDecisions": [
+        "allow-low"
+      ],
+      "allModels": [
+        "probe-main",
+        "probe-aux",
+        "probe-main"
+      ],
+      "matches": 1,
+      "blocked": false,
+      "body": "\"<path>D:\\\\tmp\\\\ms-0249\\\\aux-run-aux-B-my8nm7ef\\\\fixture\\\\example.txt</path>\\n<type>file</type>\\n<content>\\n1: MATCH-AUX-0249 verified\\n\\n(End of file - total 1 lines)\\n</content>\\n\""
+    },
+    "round3Control": {
+      "tag": "round3-control-502",
+      "tool": "run_code",
+      "phase": "round3-control-502",
+      "reviewReqs": 1,
+      "reviewModels": [
+        "probe-aux"
+      ],
+      "reviewDecisions": [
+        "http-502"
+      ],
+      "allModels": [
+        "probe-main",
+        "probe-aux",
+        "probe-main"
+      ],
+      "matches": 0,
+      "blocked": true,
+      "body": "\"Error: code run failed (exception): ToolCallError: Auto review of tool \\\"read\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\"
+    },
+    "expectedReviewModel": "probe-aux"
+  },
+  "calls": [
+    {
+      "tag": "round1-auto-new-agent",
+      "tool": "run_code",
+      "phase": "round1-auto-new-agent",
+      "reviewReqs": 1,
+      "reviewModels": [
+        "probe-aux"
+      ],
+      "reviewDecisions": [
+        "allow-low"
+      ],
+      "allModels": [
+        "probe-main",
+        "probe-aux",
+        "probe-aux",
+        "probe-main"
+      ],
+      "matches": 1,
+      "blocked": false,
+      "body": "\"<path>D:\\\\tmp\\\\ms-0249\\\\aux-run-aux-B-my8nm7ef\\\\fixture\\\\example.txt</path>\\n<type>file</type>\\n<content>\\n1: MATCH-AUX-0249 verified\\n\\n(End of file - total 1 lines)\\n</content>\\n\""
+    },
+    {
+      "tag": "round2-explicit-set-auto",
+      "tool": "run_code",
+      "phase": "round2-explicit-set-auto",
+      "reviewReqs": 1,
+      "reviewModels": [
+        "probe-aux"
+      ],
+      "reviewDecisions": [
+        "allow-low"
+      ],
+      "allModels": [
+        "probe-main",
+        "probe-aux",
+        "probe-main"
+      ],
+      "matches": 1,
+      "blocked": false,
+      "body": "\"<path>D:\\\\tmp\\\\ms-0249\\\\aux-run-aux-B-my8nm7ef\\\\fixture\\\\example.txt</path>\\n<type>file</type>\\n<content>\\n1: MATCH-AUX-0249 verified\\n\\n(End of file - total 1 lines)\\n</content>\\n\""
+    },
+    {
+      "tag": "round3-control-502",
+      "tool": "run_code",
+      "phase": "round3-control-502",
+      "reviewReqs": 1,
+      "reviewModels": [
+        "probe-aux"
+      ],
+      "reviewDecisions": [
+        "http-502"
+      ],
+      "allModels": [
+        "probe-main",
+        "probe-aux",
+        "probe-main"
+      ],
+      "matches": 0,
+      "blocked": true,
+      "body": "\"Error: code run failed (exception): ToolCallError: Auto review of tool \\\"read\\\" failed; its body was not executed: auto-review: reviewer ended with error SERVER: 502: {\\\"message\\\":\\\"virtual review 502\\\",\\\"type\\\":\\\"server_error\\\",\\\"code\\\":\\"
+    }
+  ],
+  "pass": true
+}

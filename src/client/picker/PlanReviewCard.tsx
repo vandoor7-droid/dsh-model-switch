@@ -14,7 +14,7 @@ import { ComposerPicker } from './ComposerPicker.tsx'
 import type { PlanPreviewBinding } from './plan-preview.ts'
 import { pickerDirectoryViewOrdered, type PickerDirectoryFace, type PickerDirectoryView } from './PickerDirectory.ts'
 import type { PickerInteractionOperations } from './popup-dismissal.ts'
-import type { GroupSwitchView } from '../../config-group-view.ts'
+import { mergeSwitchViews, type GroupSwitchView } from '../../config-group-view.ts'
 import { groupIdOfTwinRoute, isTwinRoute } from '../../twin-route.ts'
 import { RetryBoundary } from './RetryBoundary.tsx'
 import { agentProviderLocked, effectiveProviderLock, runtimeChoiceAllowed, type RuntimeProviderLock } from '../runtime-lock.ts'
@@ -97,6 +97,8 @@ export interface PlanReviewFace extends PickerDirectoryFace {
   loadGroups?: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>
   loadLocalGroups?: (sessionId: string, provider: string) => GroupSwitchView | undefined
   switchGroup?: (sessionId: string, provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => Promise<void>
+  /** Listen to the settings the group menu is built from; the card refreshes its rows on every write. */
+  subscribeGroups?: (listener: () => void) => () => void
 }
 
 export type PlanReviewCardProps = PropsRuntime<'conversation.composer'>
@@ -193,6 +195,65 @@ function sourceProviderOf(provider: string, view: GroupSwitchView | undefined): 
   return view?.groups.find(group => group.id === groupId)?.mainProvider ?? provider
 }
 
+/** Which of the card's draft items stopped following the session's live selection. */
+export interface DraftTouched {
+  /** The provider/model pair the picker changed; both follow the session until then. */
+  readonly model: boolean
+  /** The reasoning effort the picker changed; it follows the session until then. */
+  readonly effort: boolean
+}
+
+/**
+ * The execution selection the card shows and commits.
+ *
+ * Until the human changes an item it follows the session's latest committed
+ * selection, so a card opened before a switch keeps naming what the next
+ * request will actually run. Once an item is changed it keeps the draft, so a
+ * concurrent session switch cannot silently overwrite the human's pick.
+ * @param draft - the picker's latest emission; undefined until the picker emits.
+ * @param latest - the session's committed selection, when the directory holds one.
+ * @param touched - which items stopped following the session.
+ * @returns the selection to display and commit.
+ */
+export function followSessionSelection(
+  draft: ModelSelection | undefined,
+  latest: ModelSelection | null,
+  touched: DraftTouched,
+): ModelSelection | undefined {
+  if (draft === undefined) return latest ?? undefined
+  if (latest === null) return draft
+  if (!touched.model && !touched.effort) return latest
+  if (touched.model && touched.effort) return draft
+  if (touched.model) {
+    const base = { provider: draft.provider, model: draft.model }
+    return latest.reasoningEffort === undefined ? base : { ...base, reasoningEffort: latest.reasoningEffort }
+  }
+  const base = { provider: latest.provider, model: latest.model }
+  return draft.reasoningEffort === undefined ? base : { ...base, reasoningEffort: draft.reasoningEffort }
+}
+
+/**
+ * Record which items one picker emission changed.
+ *
+ * The provider and the model move together: a different provider is a
+ * different model even with the same model id, so both stop following together.
+ * @param previous - the selection the card showed before this emission.
+ * @param next - the picker's new selection.
+ * @param touched - the flags before this emission.
+ * @returns the flags after it.
+ */
+export function markDraftTouched(
+  previous: ModelSelection | undefined,
+  next: ModelSelection,
+  touched: DraftTouched,
+): DraftTouched {
+  if (previous === undefined) return { model: true, effort: true }
+  return {
+    model: touched.model || previous.provider !== next.provider || previous.model !== next.model,
+    effort: touched.effort || previous.reasoningEffort !== next.reasoningEffort,
+  }
+}
+
 interface PlanReviewStateProps {
   matched: PendingQuestion
   review: PlanReview
@@ -216,6 +277,8 @@ interface PlanReviewStateProps {
   loadGroups?: (sessionId: string, provider: string, signal?: AbortSignal, model?: string) => Promise<GroupSwitchView | undefined>
   loadLocalGroups?: (sessionId: string, provider: string) => GroupSwitchView | undefined
   switchGroup?: (sessionId: string, provider: string, groupId: string, home?: { provider: string; model: string; reasoningEffort?: string }) => Promise<void>
+  /** Same settings subscription the composer switcher uses; group writes refresh the card. */
+  subscribeGroups?: (listener: () => void) => () => void
 }
 
 /** Inline failed lock-read status; history and log reading stay unaffected. */
@@ -269,18 +332,42 @@ export function PlanReviewCard(props: PlanReviewCardProps) {
     {...props.loadGroups === undefined ? {} : { loadGroups: props.loadGroups }}
     {...props.loadLocalGroups === undefined ? {} : { loadLocalGroups: props.loadLocalGroups }}
     {...props.switchGroup === undefined ? {} : { switchGroup: props.switchGroup }}
+    {...props.subscribeGroups === undefined ? {} : { subscribeGroups: props.subscribeGroups }}
   />
 }
 
 function PlanReviewState({
-  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planEvent, planWrite, planPreview, resolveInteractionOperations, roleOf, cancelTurn, loadGroups, loadLocalGroups, switchGroup,
+  matched, review, available, providerLock, agentLocked, lockFailed, directory, t, goalRemote, planEvent, planWrite, planPreview, resolveInteractionOperations, roleOf, cancelTurn, loadGroups, loadLocalGroups, switchGroup, subscribeGroups,
 }: PlanReviewStateProps) {
   const { snapshot, getDirectorySnapshot, load, select } = directory
-  const [execution, setExecution] = useState<ModelSelection | undefined>(snapshot.current ?? undefined)
-  const [groupView, setGroupView] = useState<GroupSwitchView | undefined>(undefined)
+  /** The execution draft the picker holds; undefined until the human changes it. */
+  const [draft, setDraft] = useState<ModelSelection | undefined>(undefined)
+  /** Which draft items stopped following the session's committed selection. */
+  const touchedRef = useRef<DraftTouched>({ model: false, effort: false })
+  const execution = followSessionSelection(draft, snapshot.current, touchedRef.current)
+  const onDraftChange = (selection: ModelSelection): void => {
+    touchedRef.current = markDraftTouched(execution, selection, touchedRef.current)
+    setDraft(selection)
+  }
+  // Two sources, kept apart like the composer switcher: the Host prices a
+  // switch, but its snapshot can lag a settings write, while the client
+  // settings already carry the group the user just saved. The menu merges
+  // them, so a stale Host answer can neither hide a configured group nor
+  // overwrite the local facts.
+  const [hostAnswer, setHostAnswer] = useState<{ key: string, view: GroupSwitchView } | undefined>(undefined)
+  const [localView, setLocalView] = useState<GroupSwitchView | undefined>(undefined)
   const [groupChoice, setGroupChoice] = useState<string | undefined>(undefined)
+  // Bumped on every settings write so a renamed, defaulted or deleted group
+  // reaches the card without a remount.
+  const [groupsRevision, setGroupsRevision] = useState(0)
+  // Everything a Host answer is priced against: session, route, model and the
+  // settings revision. An answer whose key is not the current one drops out of
+  // the merge immediately, so a settings write followed by a failed refresh
+  // shows the fresh local view instead of a cached pre-write answer.
+  const groupRouteKey = `${matched.sessionId}\u0000${(execution?.provider ?? '').trim()}\u0000${execution?.model ?? ''}\u0000${groupsRevision}`
+  const hostView = hostAnswer !== undefined && hostAnswer.key === groupRouteKey ? hostAnswer.view : undefined
+  const groupView = mergeSwitchViews(hostView, localView)
   const supplierRef = useRef<string | undefined>(undefined)
-  const skipSupplierReset = useRef(false)
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)
   const [blocked, setBlocked] = useState(false)
@@ -312,30 +399,31 @@ function PlanReviewState({
 
   useEffect(() => { load() }, [load])
   useEffect(() => {
-    if (execution === undefined && snapshot.current !== null) setExecution(snapshot.current)
-  }, [execution, snapshot.current])
-  // Group list follows the execution route; the local settings view answers first when Host is cold.
+    if (subscribeGroups === undefined) return
+    return subscribeGroups(() => { setGroupsRevision(revision => revision + 1) })
+  }, [subscribeGroups])
+  // Group list follows the execution route; the local settings view answers
+  // first when the Host is cold, and a superseded route discards its own reply.
   useEffect(() => {
     const provider = (execution?.provider ?? '').trim()
-    if (provider === '' || loadGroups === undefined) return
+    if (provider === '' || loadGroups === undefined) {
+      setLocalView(undefined)
+      return
+    }
     const controller = new AbortController()
     let alive = true
-    const local = loadLocalGroups?.(matched.sessionId, provider)
-    if (local !== undefined) setGroupView(local)
+    // Assigned even when undefined: a group deleted or disabled in settings
+    // must stop being offered by a view built before that write.
+    setLocalView(loadLocalGroups?.(matched.sessionId, provider))
     void loadGroups(matched.sessionId, provider, controller.signal, execution?.model).then(view => {
-      if (alive && view !== undefined) setGroupView(view)
+      if (alive && view !== undefined) setHostAnswer({ key: groupRouteKey, view })
     }, () => undefined)
     return () => { alive = false; controller.abort() }
-  }, [loadGroups, loadLocalGroups, matched.sessionId, execution?.provider, execution?.model])
+  }, [groupRouteKey, loadGroups, loadLocalGroups, matched.sessionId])
   // A different supplier starts on that supplier's default group; another model of the same supplier keeps the choice.
   useEffect(() => {
     if (execution === undefined) return
     const supplier = sourceProviderOf(execution.provider, groupView)
-    if (skipSupplierReset.current) {
-      skipSupplierReset.current = false
-      supplierRef.current = supplier
-      return
-    }
     const previous = supplierRef.current
     supplierRef.current = supplier
     if (previous === undefined || previous === supplier || isTwinRoute(previous)) return
@@ -434,7 +522,32 @@ function PlanReviewState({
    * @returns nothing; a refused commit throws so the card stays open with the
    *   error, exactly like a refused approval, instead of dropping the choice.
    */
-  const groupDraft = groupChoice ?? groupView?.activeId ?? ''
+  // The row the select shows: the draft when one exists, else the live active
+  // row. A draft naming a group the menu no longer offers falls back to the
+  // live row instead of committing a write the Host would refuse anyway.
+  const groupDraft = groupChoice !== undefined && groupChoice !== '' && groupView !== undefined
+    && !groupView.groups.some(group => group.id === groupChoice)
+    ? groupView.activeId
+    : (groupChoice ?? groupView?.activeId ?? '')
+  // One textual source for the option labels and the select's title: a long
+  // group name truncates inside the narrow control, while the title still
+  // names the full selected option on hover.
+  const groupOptions = groupView === undefined
+    ? []
+    : [...groupView.groups]
+      .sort((left, right) => Number(right.id === '') - Number(left.id === ''))
+      .map(group => {
+        const name = group.id === ''
+          ? ((groupView.autoGroupLabel ?? '') !== '' ? t('plan.groupAuto', { group: groupView.autoGroupLabel ?? '' }) : t('plan.groupDefault'))
+          : (group.label === '' ? group.id : group.label)
+        const suffix = group.blocked === 'over-threshold' ? t('plan.groupOver') : group.blocked === 'unavailable' ? t('plan.groupUnavailable') : ''
+        return {
+          value: group.id,
+          label: name + suffix,
+          disabled: group.blocked !== undefined && group.blocked !== 'already-active',
+        }
+      })
+  const selectedGroupLabel = groupOptions.find(option => option.value === groupDraft)?.label ?? ''
   const commitGroupDraft = async (): Promise<void> => {
     if (switchGroup === undefined || groupView === undefined || groupDraft === groupView.activeId) return
     const provider = (execution?.provider ?? groupView.provider).trim()
@@ -446,6 +559,11 @@ function PlanReviewState({
     try {
       await switchGroup(matched.sessionId, provider, groupDraft, home)
     } catch (cause) {
+      // The refused switch rolls the stored state back (the install face),
+      // and the card drops this draft so the select names the group the
+      // session really runs again — unless the human already picked a newer
+      // one while this switch was in flight.
+      setGroupChoice(previous => (previous === groupDraft ? undefined : previous))
       const detail = cause instanceof Error ? cause.message : String(cause)
       throw new Error(`${t('plan.groupFailed')} ${detail}`)
     }
@@ -562,33 +680,26 @@ function PlanReviewState({
             {loadGroups !== undefined && groupView !== undefined && groupView.groups.length >= 2 && (
               <select
                 className={css.groupSelect}
+                data-plan-review-group-select
                 aria-label={t('plan.groupAria')}
-                title={t('plan.group')}
+                title={selectedGroupLabel === '' ? t('plan.group') : selectedGroupLabel}
                 value={groupDraft}
                 disabled={busy || blocked}
-                onChange={event => {
-                  const id = event.target.value
-                  setGroupChoice(id)
-                  const chosen = groupView.groups.find(group => group.id === id)
-                  if (chosen?.mainProvider !== undefined && chosen.mainModel !== undefined && execution !== undefined) {
-                    skipSupplierReset.current = true
-                    setExecution({ ...execution, provider: chosen.mainProvider, model: chosen.mainModel })
-                  }
-                }}
+                onChange={event => { setGroupChoice(event.target.value) }}
               >
-                {[...groupView.groups].sort((left, right) => Number(right.id === '') - Number(left.id === '')).map(group => (
-                  <option key={group.id === '' ? '__default' : group.id} value={group.id} disabled={group.blocked !== undefined && group.blocked !== 'already-active'}>
-                    {(group.id === '' ? t('plan.groupDefault') : (group.label === '' ? group.id : group.label))
-                      + (group.blocked === 'over-threshold' ? t('plan.groupOver') : group.blocked === 'unavailable' ? t('plan.groupUnavailable') : '')}
+                {groupOptions.map(option => (
+                  <option key={option.value === '' ? '__default' : option.value} value={option.value} disabled={option.disabled}>
+                    {option.label}
                   </option>
                 ))}
               </select>
             )}
-            <PickerGuard
-              errorLabel={message => t('plan.pickerCrash', { message })}
-              retryLabel={t('retry')}
-            >
-            <ComposerPicker
+            <div className={css.modelPicker}>
+              <PickerGuard
+                errorLabel={message => t('plan.pickerCrash', { message })}
+                retryLabel={t('retry')}
+              >
+                <ComposerPicker
               locked={busy || blocked}
               providerLock={providerLock}
               agentLocked={agentLocked}
@@ -598,11 +709,12 @@ function PlanReviewState({
               t={t}
               {...resolveInteractionOperations === undefined ? {} : { resolveInteractionOperations }}
               {...execution === undefined ? {} : { draft: execution }}
-              onDraftChange={setExecution}
+              onDraftChange={onDraftChange}
               embedded
               tone="capsule"
-            />
-            </PickerGuard>
+                />
+              </PickerGuard>
+            </div>
           </div>
         </div>
         <div className={css.body} data-plan-review-scroll>
