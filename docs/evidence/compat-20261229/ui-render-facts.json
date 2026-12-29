@@ -1,0 +1,29 @@
+{
+  "host": "0.4.1-alpha.1",
+  "plugin": "0.24.10",
+  "headless": "headless Microsoft Edge via CDP (dedicated port & user-data-dir)",
+  "virtual": true,
+  "zeroRealQuota": true,
+  "screenshot": "ui-groups-card.png",
+  "screenshotSha256": "10aab6d314271d59f470c197a1a0c82021d9a82228ff4bd8873a0a6798735026",
+  "passedChecks": {
+    "sidebarNavClicked": "模型切换",
+    "renderFacts": {
+      "found": true,
+      "hasSummary": true,
+      "hasHelp": true,
+      "hasLegacyMainKey": false,
+      "defaultBadge": true,
+      "defBtnCount": 2
+    },
+    "workspaceSelected": true,
+    "composerGroupTrigger": {
+      "aria": "切换配置组，当前 自动（Alpha）",
+      "text": "自动（Alpha）1M"
+    }
+  },
+  "stoppedBeforePlanCard": {
+    "reason": "Lab UI session used the official 0.4.1 default agent preset (ptc), which advertises only root run_code to the model; the standalone virtual probe only emits native exit_plan_mode calls, so no native plan review card was emitted in this Windows UI probe.",
+    "note": "Dot cloud composed gate independently passed 72/72 including 4 real Plan card clicks on official tarballs. No plugin defect indicated."
+  }
+}

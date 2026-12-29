@@ -1527,3 +1527,75 @@ as `memory.latestVerified`. No code change was needed — this entry is document
 **仍然存在的真实缺口**（写成计划，未改代码）：`run()` 在 `live === undefined` 时直接 `scheduleRetry(); return`，不再尝试后面的 `forms.update` 文档写路径；因此在任何要求回环鉴权的宿主上，蒸馏路由都推不上去。见 [2026-12-17-prime-memory-034-adapter.md](plans/2026-12-17-prime-memory-034-adapter.md)。
 
 证据：`D:/dsh-artifacts/rc3-lab/evidence/probe-rpc-rc2-auth.json`、`D:/dsh-artifacts/rc3-0-lab/evidence/probe-rpc-rc3-status2.json`。
+
+
+## 2026-12-29：0.4.0-rc.2 晋升稳定 latest、0.4.1-alpha.1 全量 alpha 线巡检（插件 0.24.10，纯兼容标注与文档，不发新 npm 包）
+
+> 全部本地运行时结论均为 **virtual / 零真实额度消耗**：隔离宿主（Node 24.22.3）、每轮全新临时 profile、固定 lab 平面 `DSH_HOME`（独立隔离 home）与固定端口 3082、本地 loopback OpenAI 兼容假端点（假凭据与 `probe-*` 假模型）。无 Computer Use、未触碰用户正式桌面安装。本次运行时验证过程中曾发生一次脚本清理临时 profile 时穿透 junction 误删**隔离实验宿主** `host-0.4.0-rc.2` 依赖树的事件；已用原 lockfile `npm ci` 完整恢复并经只读复核 381 个 `dsh*` 包全部 exact `0.4.0-rc.2`（0 不匹配），后续所有清理统一改为“先枚举并 `unlink` 全部符号链接/junction（绝不递归进入），再删除临时目录”并加路径白名单硬保护。
+
+### 1. npm dist-tags、发布时间、正式 tag 与干净完整宿主安装
+
+- 逐包读取 npm registry dist-tags（非按 tag 装全家族）：`@deepseek-ai/dsh` 及受查官方家族包（`dsh-web-app`、`dsh-base`、`dsh-agent`、`dsh-permission-presets`、`dsh-experimental-auto-review`、`dsh-plan-mode`、`dsh-session-title*`、`dsh-auxiliary-model`、`dsh-timeline` 等）均为 `latest = 0.4.0-rc.2`、`next = 0.4.0-rc.2`、`alpha = 0.4.1-alpha.1`。注意旧的 `alpha` 分裂状态已结束，本次 alpha 线对齐到了 `0.4.1-alpha.1`。
+- npm 发布时间：`0.4.0-alpha.3` 2026-12-26T15:54:11Z，`0.4.0-rc.1` 2026-12-26T16:31:22Z，`0.4.0-rc.2` 2026-12-29T11:51:58Z，`0.4.1-alpha.1` 2026-12-29T13:36:14Z。
+- GitHub 正式 tag（`git ls-remote --tags` 实读）：`dsh-v0.4.0-alpha.3` (`aea4633933c8dbe57e6f1dec92d368e28f117ce4`)、`dsh-v0.4.0-rc.1` (`a27af8b2726eccfcbdbffc1c79b5100248bb81bc`)、`dsh-v0.4.0-rc.2` (`29eacede0b60be1d4943f53ab40854d55a207ffd`)、`dsh-v0.4.1-alpha.1` (`c66d0951286d8351e85186dc50d660ae2703ba4c`)。
+
+| 干净完整宿主 | 精确 `dsh*` 包数（版本 mismatch） | 元包 SRI 校验 / tarball 字节 | cordis / schemastery |
+| --- | --- | --- | --- |
+| `0.4.0-rc.1`（基线） | 381（0 mismatch） | 见 lockfile SRI | `4.3.0` / `3.21.0` |
+| `0.4.0-rc.2` | 381（0 mismatch） | `sha512-n5YMXGD3…` 一致 / 6,000,535 B | `4.3.0` / `3.21.0` |
+| `0.4.0-alpha.3` | 381（0 mismatch） | `sha512-itbtWcIQ…` 一致 / 5,999,234 B | `4.2.2-alpha.4` / `3.20.2-alpha.4` |
+| `0.4.1-alpha.1` | 384（0 mismatch；新增 `dsh-tool-cua`、`dsh-shell-local`、`dsh-deepseek-account-notifications`） | `sha512-c6jh85kf…` 一致 / 6,037,899 B | `4.3.1-alpha.1` / `3.21.1-alpha.1` |
+
+- 拒载与挂载判定：DSH 加载器只按 `engines.dsh` 与 `@deepseek-ai/dsh*` peerDependencies 判定（`includePrerelease: true`），`package.json#dsh.compatibility.dshReleases` 不参与拒载；插件 peer 下限 `>=0.1.7-alpha.2`（cordis `>=4.0.4 <5.0.0`）在四个版本全部满足，`dshRuntime` 下限 `>=0.2.0-rc.2` 不变。四个版本对插件官方模块的 `import()` 全部成功。
+- `package.json#dsh.compatibility.dshReleases` 仅新增有实测证据的 `0.4.0-rc.2` 与 `0.4.1-alpha.1` 为 `'compatible'`（纯证据表标注，不升版本；`0.4.0-alpha.3` 属被 rc.2 取代的 alpha 预览线，不写入 `dshReleases`）。
+
+### 2. 静态接缝 diff 与 model-seat
+
+- `0.4.0-rc.1 → 0.4.0-rc.2`：381 包集合零增删，仅 5 个包 `src` 有变化（`dsh-client-ui-chat`、`dsh-client-ui-layout`、`dsh-client-ui-sidebar`、`dsh-client-ui-sidebar-right`、`dsh-util-file-operations`），均不触及本插件运行时接缝。
+- `0.4.0-rc.1 → 0.4.0-alpha.3`：381 包集合零增删，仅 `dsh-client-ui-settings-models` 1 个 `src` 文件变化。
+- `0.4.0-rc.1 → 0.4.1-alpha.1`：125 个包 `src` 变化。与本插件相关：`dsh-experimental-auto-review` 大重构为 per-response 审查（新增 `Config`、`src/client/*`、`safe-calls.ts`、`verdict.ts`、`review.ts` 等，inject 改为 `[approval, llm, permissionPresets, sessionProjections, sessions, tools]`）；`dsh-permission-presets` 新增 `skipConfirmations`、Auto 项 `requiresConfirmation: true` 与 `AUTO_PRESET_UNAVAILABLE` guard；`dsh-compaction-basic/src/summarizer.ts` 删 3 行指令文案；`dsh-session-title` 用 `fiber.isReady`；`dsh-subagent` 用 `isDisposed`；`dsh-client-ui-model-selection` 用 `ctx.use`；`dsh-app-boot`、`dsh-user-approval`、`dsh-web-app`、`dsh-settings` 小改。`dsh-plan-mode`、`dsh-auxiliary-model`、`dsh-llm`、`dsh-session`、PTC runtime/registry 源码未变。
+- `scripts/watch-model-seat.mjs --self-test` 通过（exit 0）；在四个 exact 干净宿主上 formal 均 `NOT APPLICABLE`、exit 0：official children `[label, teamIcon, options, pane]`，owner `[locked, dismiss, reportFailure, openPane]`（本插件早已不接管 `conversation.input.model`）。
+
+### 3. Auto 逐调用 opt-in 豁免运行时对照（保持 0.24.10 原语义，全部通过）
+
+验收脚本在 `0.4.1-alpha.1` 上按官方代际返回正确裁决（0.4.0 走文本 JSON `{"risk","decision"}` 协议，0.4.1 走 `verdict` 工具且 `index` 取自请求文本 `<tool-call index>`），不手动调用 `entry.init()`，会话 `presets.set(..., "auto")` 且 `approval = never` 使技术失败立即 fail-closed。未豁免写入目标位于 native workspace-write roots（含会话临时目录根）之外，确保 `safeCalls` 捷径不会合法豁免它。
+
+| 0.4.1-alpha.1 场景 | opt-in 插件开（safeCalls=default / false 结果一致） | 插件关（off, safeCalls=default） | 插件关（off, safeCalls=false） | stock（safeCalls=false） |
+| --- | --- | --- | --- | --- |
+| 单只读 `read` | reviewer 0 / counter +1 / 返回内容 | reviewer 0 / counter 0 / 返回内容（**官方 native safeCalls 豁免**） | reviewer 1 / counter 0 / 返回内容 | reviewer 1 / counter 0 / 返回内容 |
+| 同响应混合 `[read, 外部写 deny]` | reviewer 1（收到 read+write 两项）/ counter +1 / **read 执行返回、写拒绝未落盘** | reviewer 1 / counter 0 / **read 未执行、写未落盘**（官方整批拒绝） | reviewer 1 / counter 0 / **两者皆不执行** | reviewer 1（read+write）/ **两者皆不执行** |
+| 外部非豁免写 allow | reviewer 1 / counter 0 / 写成功落盘 | 同左 | 同左 | 同左 |
+| PTC 根 `run_code` 内写 | reviewer 1（仅见 `run_code`）/ counter 0 / 写未落盘 | 同左 | 同左 | 同左 |
+| 外部写 reviewer 502 | 审查请求重试 6 次、fail-closed 写未落盘、counter 0 | 同左 | 同左 | 同左 |
+
+- 上述 5 腿全部 `exit 0`、`pass: true`，会话全程保持 `auto` 预设、零超时。`0.4.0-rc.1` 的 `stock / optin / off / unset`（`safeCalls` 概念仅属 0.4.1）4 腿也以原逐调用语义全部通过（optin 单读 `reviewer 0 / counter +1`，optin 混合 `reviewer 1（仅写）/ read 返回 / 写未落盘`，stock/off/unset 计数器恒 0 且行为一致）；完整逐场景计数见证据 JSON。
+- 结论：`0.24.10` 原有逐调用 opt-in 豁免在 `0.4.1-alpha.1` 上符合预期——显式豁免的只读调用直接返回（counter +1），未豁免写仍交官方审查、拒绝时不执行；关闭豁免（`off`）或未配置时完全遵循官方语义（`safeCalls` 原生豁免与整批拒绝均原样保留），根 `run_code` 不豁免、未配置/未知/写不误放行、reviewer 502 fail-closed。
+
+### 4. PTC 在 Alpha.1 的重要语义变化（必须知悉，非本插件缺陷，本轮不改根审查策略）
+
+- **旧版“PTC 内部只读工具豁免节省审查请求”的功能在 `0.4.1-alpha.1` 不再有效。** Dot 云端真实宿主 6/6 纯算术 `run_code` 对照实测：`0.4.0-rc.1`/`rc.2` 的 stock 与 0.24.10 均 `reviewer = 0`；`0.4.1-alpha.1` 的 stock 与 0.24.10 均 `reviewer = 1` 且 reviewer 只看到根 `run_code`、插件 counter 为 0。本地混合内写场景同样测得 reviewer 收到且只收到 `run_code` 一次（`tags=["run_code"]`、`sk=0`）。
+- 官方源码根因：`0.4.0` 官方 gate 对根 `run_code` 直接放行、审查内部调用（因此插件可豁免内部只读工具）；`0.4.1-alpha.1` 官方 gate 改为对根 `run_code` 做 per-response 审查，并对 `exec.parent !== undefined` 的内部调用直接 `next()`（不再逐个送审），且官方 `safeCalls` 只读名单不含 `run_code`。
+- 插件直接顶层 `read`/`grep` 的 opt-in 豁免在 Alpha.1 仍正常生效（见上表）；本轮不修改插件对根 `run_code` 的审查策略，不宣称 PTC 内部豁免在 Alpha.1 仍可用，后续是否单独做 PTC Alpha 适配由用户决定。
+
+### 5. 0.4.1 新权限确认契约与启动 warning 归因
+
+- `requiresConfirmation` / `skipConfirmations`：官方 GUI `PermissionSelect` 对带 `requiresConfirmation: true` 的 `auto` 选项弹出风险确认并可将预设记入 `permission.skipConfirmations` 持久跳过；这是客户端确认层契约。宿主层 `presets.set(session, "auto")` 与本插件只读过滤不依赖 GUI 弹窗；`AUTO_PRESET_UNAVAILABLE` guard 仅在会话为 `auto` 而官方 Auto 集成未注册时拒绝执行——本插件保留官方 Auto gate 挂载（`auto` 预设注册成功、reviewer 请求实际到达探针），未触发该 guard。
+- 启动告警 `dsh: warning: 1 entry did not activate / auto-review (@deepseek-ai/dsh-experimental-auto-review): failed to import`：来自 `dsh-app-boot` 的 `inactiveEntries()`——当快照时刻行的 `fiber === undefined || fiber.isDisposed` 时即把 `phase` 标为 `"failed to import"`（**不是模块 import 抛错**，四个版本直接 `import()` 该包全部成功）。插件 `cordis.patch.yml` 中官方 `auto-review` 行的 `disabled: !!js "!ctx.get('auxiliaryModel')"` 在初始化早于服务注册求值时被跳过，随后 loader late-init 建立 fiber 并就绪（实测行 `hasFiber: true, isReady: true`、`auto` 预设注册、reviewer 请求到达）。该告警在 `0.4.0` 三宿主独立组合日志中同样出现且审查路由/普通写/只读实测正确，故**保留原样、只做归因，不做无证据改动**。
+- 标题路由：`repro-titles.mjs` 是早期实验标题包专项复现脚本（写死 `0.3.0-rc.5`/`0.4.0-alpha.1`/`0.4.0-rc.1` 白名单），本轮未扩展其版本白名单；Dot 云端四宿主 `full` 后端 + `three-ui`（含命名链路）72/72 已通过。
+
+### 6. 当前 release gates、npm pack SHA256 与证据路径
+
+- `pnpm run check`：**exit 0**（`tsc` + `tsdown` build + vitest **108 个测试文件 / 1405 个用例全部通过** + `pack:check` 输出 `pack check passed: dsh-model-switch-0.24.10.tgz`）。修改 `dshReleases` 后另跑 `vitest run tests/compatibility.spec.ts`：11/11 通过。`git diff --exit-code HEAD -- src lib cordis.patch.yml` 为 0（与 `v0.24.10` tag 完全同源）。
+- 用最终 `package.json` 执行 `npm pack --ignore-scripts`（不触发二次 rebuild，直接打包已通过 `check` 的 `lib`）产物（未发布到 npm）：
+  - 文件名：`dsh-model-switch-0.24.10.tgz`（版本仍为 `0.24.10`，共 146 个条目，863,424 字节）；
+  - SHA-256：`8783989d52553d9082a7b9e5e7e6418ade88708961aaecf004268fc567fb431e`；
+  - SRI integrity：`sha512-3bU7bG2sY2cRSikMtEeauDbGo87h18eZ9zgUfp2qfz3rVDFJ9dHzLYInUKlChLImnUmEJ5EJ7StRfNtJJYS56g==`。
+- Windows 无头 Edge UI（`0.4.1-alpha.1`、独立 CDP 端口与 user-data-dir、真后台无头）：设置页导航点击、Model Switch 全局配置组卡渲染断言（`found / hasSummary / hasHelp / !hasLegacyMainKey / defaultBadge / defBtnCount===2`）与「纯读工具免审查 已开启 / 261 条」均通过并截图落盘（截图见证据目录 `ui-groups-card.png`）。该独立 UI 探针未出原生计划卡，原因是 `0.4.1` 默认会话预设为 `ptc`（模型侧只见根 `run_code`），独立探针只回放原生 `exit_plan_mode` 工具调用；云端 Dot 组合门禁已含 4 次真实 Plan 卡点击通过（72/72），此处如实标注为 Windows 独立探针未覆盖项而非插件失败。
+- 已入库证据（仓库相对路径，均脱敏且标注 virtual / 零真实额度）：
+  - `docs/evidence/compat-20261229/hosts-and-model-seat.json`
+  - `docs/evidence/compat-20261229/alpha1-targeted-summary.json`
+  - `docs/evidence/compat-20261229/rc1-verification-summary.json`
+  - `docs/evidence/compat-20261229/ui-render-facts.json` 与 `ui-groups-card.png`
+  - `docs/evidence/compat-20261229/pack-result.json`
+- Dot 云端证据（其环境留存）：四宿主组合 `MS0.24.10 + Permission Defaults 0.2.5 + Plan Strict 0.1.13` 72/72（4 次真实 Plan 卡点击）通过，Alpha opt-in（读审查 0 / counter +1，混合读执行写拒绝）与 opt-out（`safeCalls=false` 读审查 1 / counter 0，混合两项皆阻断）通过；PTC 纯算术对照 6/6。本地原始日志与完整未裁剪 JSON 留存于本机隔离证据目录 `<隔离证据目录>`（不入库）。
+- 发布状态：`package.json` 版本保持 `0.24.10`，**未发新 npm 包、未打 tag、未创建 GitHub Release**；仅按纯兼容标注/文档更新推送 `main`。

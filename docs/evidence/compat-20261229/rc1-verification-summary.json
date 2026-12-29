@@ -1,0 +1,232 @@
+{
+  "virtual": true,
+  "zeroRealQuota": true,
+  "passCount": 4,
+  "total": 4,
+  "legs": [
+    {
+      "pass": true,
+      "errors": [],
+      "scenarios": [
+        {
+          "name": "mixed-read-allow-write-deny",
+          "reviewCalls": 2,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "single-read",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": null,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-allow",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": true,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "ptc-run-code-inner-write",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-reviewer-502",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "errors": [],
+      "scenarios": [
+        {
+          "name": "mixed-read-allow-write-deny",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": false,
+          "skippedDelta": 1,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "single-read",
+          "reviewCalls": 0,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": null,
+          "skippedDelta": 1,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-allow",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": true,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "ptc-run-code-inner-write",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-reviewer-502",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "errors": [],
+      "scenarios": [
+        {
+          "name": "mixed-read-allow-write-deny",
+          "reviewCalls": 2,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "single-read",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": null,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-allow",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": true,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "ptc-run-code-inner-write",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-reviewer-502",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        }
+      ]
+    },
+    {
+      "pass": true,
+      "errors": [],
+      "scenarios": [
+        {
+          "name": "mixed-read-allow-write-deny",
+          "reviewCalls": 2,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "single-read",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": true,
+          "writeCreated": null,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-allow",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": true,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "ptc-run-code-inner-write",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        },
+        {
+          "name": "outside-write-reviewer-502",
+          "reviewCalls": 1,
+          "reviewerTagNames": [],
+          "readExecutedReturnedContent": false,
+          "writeCreated": false,
+          "skippedDelta": 0,
+          "preset": "auto",
+          "timedOut": false
+        }
+      ]
+    }
+  ]
+}

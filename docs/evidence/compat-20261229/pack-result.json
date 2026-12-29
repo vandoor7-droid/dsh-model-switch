@@ -1,0 +1,9 @@
+{
+  "filename": "dsh-model-switch-0.24.10.tgz",
+  "version": "0.24.10",
+  "sha256": "8783989d52553d9082a7b9e5e7e6418ade88708961aaecf004268fc567fb431e",
+  "bytes": 863424,
+  "integrity": "sha512-3bU7bG2sY2cRSikMtEeauDbGo87h18eZ9zgUfp2qfz3rVDFJ9dHzLYInUKlChLImnUmEJ5EJ7StRfNtJJYS56g==",
+  "entries": 146,
+  "relationToReleaseTag": "Identical src/, lib/ and cordis.patch.yml to v0.24.10 (git diff --exit-code HEAD exit 0); package.json only adds dshReleases evidence entries 0.4.0-rc.2 and 0.4.1-alpha.1."
+}

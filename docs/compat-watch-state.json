@@ -1,12 +1,12 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-24T10:55:00.000Z",
+  "checkedAt": "2026-12-29T15:08:00.000Z",
   "dsh": {
     "distTagWatched": "latest",
-    "latest": "0.3.0-rc.4",
-    "next": "0.3.0-rc.5",
-    "alpha": "0.4.0-alpha.1",
+    "latest": "0.4.0-rc.2",
+    "next": "0.4.0-rc.2",
+    "alpha": "0.4.1-alpha.1",
     "verifiedDeclared": [
       "0.1.7-alpha.2",
       "0.1.7-rc.1",
@@ -22,26 +22,31 @@
       "0.3.0-rc.2",
       "0.3.0-rc.3",
       "0.3.0-rc.4",
-      "0.3.0-rc.5"
+      "0.3.0-rc.5",
+      "0.3.0-rc.1",
+      "0.4.0-rc.1",
+      "0.4.0-rc.2",
+      "0.4.1-alpha.1"
     ],
     "declaredFloor": ">=0.2.0-rc.2",
-    "checkedAt": "2026-12-24",
-    "desktopInstalled": "0.3.0-rc.4",
+    "checkedAt": "2026-12-29",
+    "desktopInstalled": "0.4.0-rc.1",
     "distTagsObserved": {
-      "latest": "0.3.0-rc.4",
-      "next": "0.3.0-rc.5",
-      "alpha": "0.4.0-alpha.1",
-      "observedAt": "2026-12-24T10:55:00.000Z",
+      "latest": "0.4.0-rc.2",
+      "next": "0.4.0-rc.2",
+      "alpha": "0.4.1-alpha.1",
+      "observedAt": "2026-12-29T14:05:00.000Z",
       "registry": "https://registry.npmjs.org"
     },
     "alphaLine": {
       "policy": "active verification line since 2026-12-15 (same evidence bar as latest)",
-      "observedAlpha": "0.4.0-alpha.1",
+      "observedAlpha": "0.4.1-alpha.1",
       "alphaPublishedAt": "2026-12-11",
-      "lastAlphaCheck": "2026-12-24",
+      "lastAlphaCheck": "2026-12-29",
       "verifiedAlpha": [
         "0.3.0-alpha.1",
-        "0.4.0-alpha.1"
+        "0.4.0-alpha.1",
+        "0.4.1-alpha.1"
       ],
       "status": "runtime-verified-with-caveats",
       "runtimeEvidence": {
@@ -62,7 +67,9 @@
         ],
         "evidence": "D:/dsh-artifacts/alpha-lab/evidence/probe-alpha-runtime-0181.json (+ probe-alpha-envelope.json, probe-alpha-diag.json)"
       },
-      "note": "Alpha is a full verification line: metadata (family tag trap) on 2026-12-15, runtime on 2026-12-15 with plugin 0.18.1 against 0.3.0-alpha.1 in an isolated home. Runtime verified with the three caveats above; the tool-catalog difference is recorded rather than claimed fixed. dsh-timeline latest is 0.2.3-alpha.1 — an older pre-release on latest — so an alpha check must pin every family member by explicit version."
+      "note": "Alpha is a full verification line: metadata (family tag trap) on 2026-12-15, runtime on 2026-12-15 with plugin 0.18.1 against 0.3.0-alpha.1 in an isolated home. Runtime verified with the three caveats above; the tool-catalog difference is recorded rather than claimed fixed. dsh-timeline latest is 0.2.3-alpha.1 — an older pre-release on latest — so an alpha check must pin every family member by explicit version.",
+      "note20261229": "alpha tag aligned to 0.4.1-alpha.1 across checked family packages. Direct read/grep per-call opt-in exemption verified on exact clean host; PTC inner read-only exemption is no longer effective because official Alpha.1 reviews root run_code per-response and skips inner calls (see compat20261229).",
+      "verifiedAlphaNote": "Synced 2026-12-29 with alpha entries declared compatible in package.json#dsh.compatibility.dshReleases (adds 0.4.1-alpha.1, which passed exact-host targeted Auto legs and gates with the documented PTC root-run_code caveat)."
     },
     "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only.",
     "nextObserved": "0.3.0-rc.3",
@@ -70,7 +77,8 @@
     "labInstalled": "0.3.0-rc.3",
     "note20261214": "next moved rc.1 -> rc.2 (published 2026-12-14T08:54:51Z); latest unchanged at 0.2.2-rc.5 on the public tag list observed here, and the desktop still runs 0.3.0-rc.1. rc.2 was verified on the lab plane with plugin 0.14.0: all 41 harness assertions green, no failed rows, empty host stderr.",
     "note20261216": "dsh dist-tags unchanged since 2026-12-15: latest/next 0.3.0-rc.2, alpha 0.3.0-alpha.1. Per-package pass over the 40 official packages this plugin calls: every member's next is 0.3.0-rc.2 and alpha is 0.3.0-alpha.1, while each package's latest is its own older pre-release (dsh-timeline latest 0.2.3-alpha.1, dsh-agent 0.1.0-rc.6, dsh-experimental-auto-review 0.1.6-alpha.1, ...) — the family tag trap is still live. Desktop app now runs 0.3.0-rc.2 (was rc.1) with plugin 0.19.0; dsh-prime-memory 0.32.2, dsh-vision-router 3.6.1, dsh-od-quota 0.1.5. No new DSH line; no code change.",
-    "desktopInstalledNote": "Read back on 2026-12-18: app.asar/package.json and app.asar/dsh/package.json both 0.3.0-rc.3, app.asar mtime 2026-12-16T16:00+08, running DeepSeek Harness.exe started 2026-12-17 17:16, updater pending still deepseek-harness-0.3.0-rc.3-win-x64.exe. The rc.4 desktop install remains a user action; rc.4 desktop claims stay open."
+    "desktopInstalledNote": "Read-only checked on 2026-12-29: desktop shell resources/app/package.json and resources/app/dsh/package.json both report 0.4.0-rc.1; desktop installation was not modified in this round.",
+    "verifiedDeclaredNote": "Verified releases recorded in compat-watch state; superset including every key in package.json#dsh.compatibility.dshReleases (synced 2026-12-29, newly added entries: 0.3.0-rc.1, 0.4.0-rc.1, 0.4.0-rc.2, 0.4.1-alpha.1)."
   },
   "delegation": {
     "checkedAt": "2026-12-24",
@@ -142,9 +150,9 @@
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",
     "watched": "dsh-client-ui-model-selection seat children declaration + options owner contract + ModelSelect root-pane renderSlot keys",
-    "lastCheck": "2026-12-29T13:09:34.731Z",
-    "lastHost": "desktop shell host D:/Program Files (x86)/DeepSeek Harness/resources/app/dsh (v0.24.10 release gate)",
-    "result": "NOT APPLICABLE — this plugin no longer takes over conversation.input.model (removed in c4b8905); official children [label, teamIcon, options, pane], owner [locked, dismiss, reportFailure, openPane], rendered [label, teamIcon, teamIcon, options, pane]; --self-test 10/10 green, formal watch exit 0",
+    "lastCheck": "2026-12-29T14:25:00.000Z",
+    "lastHost": "four isolated exact hosts 0.4.0-rc.1, 0.4.0-rc.2, 0.4.0-alpha.3, 0.4.1-alpha.1 (formal NOT APPLICABLE, exit 0)",
+    "result": "NOT APPLICABLE — this plugin no longer takes over conversation.input.model; official children [label, teamIcon, options, pane], owner [locked, dismiss, reportFailure, openPane]; --self-test exit 0 on 0.4.1 watch run",
     "knownExemptions": [
       "conversation.input.model.label (deliberate: ComposerPicker paints its own trigger label)"
     ],
@@ -427,6 +435,46 @@
       "dsh-context": "0.95.3",
       "dsh-plan-strict": "0.1.9",
       "dsh-browser-cdp": "1.30.0-compat.1"
+    }
+  },
+  "compat20261229": {
+    "checkedAt": "2026-12-29",
+    "pluginVersion": "0.24.10",
+    "npmRelease": false,
+    "gitTagRelease": false,
+    "policy": "Pure compatibility metadata + docs + evidence. src/lib/cordis.patch.yml byte-identical to v0.24.10 HEAD. Plugin keeps 0.24.10 per-call opt-in read-only exemption semantics.",
+    "dshReleasesAdded": [
+      "0.4.0-rc.2",
+      "0.4.1-alpha.1"
+    ],
+    "dshReleasesNotAdded": {
+      "0.4.0-alpha.3": "alpha preview line superseded by rc.2; first-round 4/4 local runs passed but per-leg JSON files were not retained after lab cleanup"
+    },
+    "pnpmRunCheck": {
+      "exit": 0,
+      "testFilesPassed": 108,
+      "testsPassed": 1405,
+      "packCheck": "passed (dsh-model-switch-0.24.10.tgz)"
+    },
+    "finalPack": {
+      "filename": "dsh-model-switch-0.24.10.tgz",
+      "sha256": "8783989d52553d9082a7b9e5e7e6418ade88708961aaecf004268fc567fb431e",
+      "bytes": 863424
+    },
+    "alpha1TargetedAuto": {
+      "passCount": 5,
+      "total": 5,
+      "evidence": "docs/evidence/compat-20261229/alpha1-targeted-summary.json"
+    },
+    "ptcAlpha1Caveat": "Official Alpha.1 reviews root run_code per-response (reviewer=1, sees run_code only, plugin counter stays 0; safeCalls excludes run_code) and no longer reviews inner calls individually. The old \"PTC inner read-only exemption saves reviewer requests\" feature is NOT effective on Alpha.1; direct top-level read/grep opt-in exemption still works. Root review policy unchanged.",
+    "startupWarningAttribution": "dsh: warning ... auto-review ... failed to import comes from dsh-app-boot inactiveEntries() when fiber is undefined at snapshot time; package import() itself succeeds and auto-review fiber reaches ready, auto preset is registered and reviewer requests arrive. Also present in 0.4.0 independent composed logs. Left unchanged.",
+    "evidenceDir": "docs/evidence/compat-20261229/",
+    "windowsHeadlessUi": {
+      "host": "0.4.1-alpha.1",
+      "settingsCardRenderPassed": true,
+      "screenshotEvidence": "docs/evidence/compat-20261229/ui-groups-card.png",
+      "planCardOutcome": "timeout waiting for native plan review card in standalone Windows UI probe (not a pass); cause attributed to official 0.4.1 default ptc preset advertising only root run_code while the standalone probe emits native exit_plan_mode",
+      "cloudPlanCardStatus": "Dot cloud final composed gate (MS 0.24.10 + PD 0.2.5 + PS 0.1.13) passed four-host full backend + three-ui 72/72 including 4 real Plan card clicks"
     }
   }
 }
