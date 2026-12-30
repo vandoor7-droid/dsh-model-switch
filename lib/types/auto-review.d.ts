@@ -39,7 +39,6 @@ import type { Session } from '@deepseek-ai/dsh-session';
 import type { ToolExecution } from '@deepseek-ai/dsh-tools';
 import type { ModelSwitchSettings } from './host-settings.js';
 import { officialAutoReviewEntry } from './auto-review-takeover.js';
-import { PtcTrustStore } from './ptc-trust.js';
 /** Cordis plugin name used by loader diagnostics. */
 export declare const name = "model-switch-auto-review";
 /**
@@ -60,9 +59,9 @@ export declare const inject: string[];
  *
  * `held: false` means the official row kept the single `registerAuto` slot (or
  * has not released it yet): the reviewer route is not configurable and the
- * tool-call safety net allows unreviewed calls instead of failing them.
- * `allowedCalls` counts the calls the net let through in that state, so the
- * settings card can tell the human how much review was skipped.
+ * reviewer reports a failure rather than authorizing unreviewed calls.
+ * `allowedCalls` is retained as a backward-compatible diagnostic field. A broken
+ * reviewer no longer authorizes calls, so this field stays zero.
  * `skippedReadOnly` counts the calls the allowlist took off the reviewer, which
  * is the number the settings card shows next to the switch.
  */
@@ -74,53 +73,16 @@ export declare const autoReviewStatus: {
     ptcBlockedInner: number;
     ptcTrustResets: number;
 };
-/** Live capability state for root `run_code` exemption on per-response review Hosts. */
-export declare const ptcExemptionStatus: {
-    active: boolean;
-    reason: string;
-};
+/** Retired capability: all root programs remain with the official policy. */
+export declare const ptcExemptionStatus: Readonly<{
+    active: false;
+    reason: "official-root-review";
+}>;
 /** Read the opt-in at call time. A missing setting is never consent. */
 export declare function skipsReadOnly(settings: ModelSwitchSettings | undefined, tool: string, args: unknown): boolean;
-/** Extract verbatim user-message texts used to confirm public network queries. */
-export declare function userTextsOf(session: Session): string[];
-/**
- * Owns root `run_code` exemption decisions, inner-call defense-in-depth and
- * cross-turn trust bookkeeping. Pure over the `isPerResponse` capability probe so
- * unit tests can drive it without a Host.
- */
-export declare class PtcExemptionCoordinator {
-    private readonly isPerResponse;
-    readonly trust: PtcTrustStore;
-    private readonly exemptedRoots;
-    constructor(isPerResponse: () => boolean, trust?: PtcTrustStore);
-    private rememberRoot;
-    isExemptedInner(exec: ToolExecution): boolean;
-    decideRoot(exec: ToolExecution, settings: ModelSwitchSettings | undefined, currentPreset: string | undefined): boolean;
-    /** Inner-call guard decision for calls belonging to a plugin-exempted root; undefined = delegate unchanged. */
-    innerDecision(exec: ToolExecution, settings: ModelSwitchSettings | undefined): {
-        kind: 'deny';
-        reason: string;
-    } | undefined;
-    settleResult(exec: ToolExecution, result: {
-        isError?: unknown;
-    }): void;
-    stateLost(sessionId: string | undefined): void;
-    disposeSession(sessionId: string | undefined): void;
-}
-/** Shared coordinator for runtime listeners across path A (official gate) and path B (plugin gate). */
-export declare const defaultPtcCoordinator: PtcExemptionCoordinator;
 declare module '@deepseek-ai/cordis' {
     interface Events {
         'model-switch/official-auto-filter'(): boolean;
-        'ptc-runtime/state-lost'(payload: {
-            runtime: unknown;
-            owner: {
-                id?: unknown;
-                session?: {
-                    id?: unknown;
-                };
-            };
-        }): void;
     }
 }
 /**
@@ -146,7 +108,7 @@ export interface AutoCallContext {
     readonly tool: string;
     /** Lossless JSON arguments of this call, when the Host exposes them. */
     readonly arguments?: unknown;
-    /** Full execution object when bypass needs `exec.parent` / `exec.agent` (PTC root exemption). */
+    /** Full execution object, retained for call-context compatibility. */
     readonly exec?: ToolExecution;
 }
 /** The read-only skip: which tools, and whether the switch is on. */
@@ -215,7 +177,7 @@ export declare function bindAutoReviewSessionCorrelation(scope: Context, activeS
  */
 export declare function isReviewerInfrastructureFailure(cause: unknown): boolean;
 /**
- * Keep a broken reviewer seam from failing tool calls.
+ * Report a broken reviewer seam without granting permission.
  *
  * Registered on this row's own context through `{ prepend: true }`, so it sits
  * ahead of the official gate's listener and stays live even when the gate could
@@ -225,8 +187,7 @@ export declare function isReviewerInfrastructureFailure(cause: unknown): boolean
  * scope, while the serving gate resolves the real service from the profile.
  *
  * The waterfall only decides whether the body runs; the body dispatches after
- * it returns, so allowing here never masks a tool failure. Reviewer transport
- * and quota errors keep failing closed — only seam breakage is allowed through.
+ * it returns. Every reviewer failure remains closed — seam breakage is logged and rethrown.
  *
  * @param ctx - this row's context (the listener lives and dies with the plugin).
  * @param options - diagnostics plus the degraded-state predicate.
@@ -237,7 +198,7 @@ export declare function installToolCallSafetyNet(ctx: Context, options?: {
     /**
      * Whether this row currently knows the reviewer route is not held.
      *
-     * The net only fails open in that state: another plugin's broken listener
+     * The net only logs in that state: another plugin's broken listener
      * must keep failing closed, and a held route already has the defensive
      * shadow in front of it. Defaults to always degraded (direct callers).
      */
@@ -263,7 +224,7 @@ export interface ManagedPermissionPresetsFace extends PermissionPresetsFace {
 }
 /**
  * Wrap the permission-preset service so the official gate's per-call probe can
- * never fail a tool call, and broker its single Auto registration.
+ * report a failed permission query, and broker its single Auto registration.
  *
  * DSH's Auto gate starts every `tools/pre-execute` with
  * `permissionPresets.current(session)`, and that method resolves the presets
@@ -272,8 +233,8 @@ export interface ManagedPermissionPresetsFace extends PermissionPresetsFace {
  * "sessionProjections" in inactive context` outside the gate's reviewer error
  * wrapper, so every tool call dies. This wrapper resolves the service lazily
  * (so the shadow is in place even while the service is still activating),
- * degrades the probe to `custom` (the gate then skips review and calls
- * `next()`), and reports the lost capability once — with the fiber chain that
+ * rethrows the failed query rather than guessing a permissive preset,
+ * and reports the lost capability once — with the fiber chain that
  * failed resolution, so the next occurrence names the inactive fiber.
  *
  * `registerAuto` is **brokered**: the gate yields the disposer into its own
@@ -309,6 +270,8 @@ export declare function defensivePermissionPresets(resolve: () => PermissionPres
 export declare function reviewScope(ctx: Context, activeSession?: AsyncLocalStorage<AutoCallContext | undefined>, presets?: ManagedPermissionPresetsFace): Context;
 /** Structural read of the loader service the takeover drives. */
 declare function loaderOf(ctx: Context): Parameters<typeof officialAutoReviewEntry>[0];
+/** The official headless app owns permission-preset admission before its first task. */
+export declare function hasHeadlessReviewProfile(ctx: Context): boolean;
 /** The RC.1 loader can declare its official service before the service is live. */
 export declare function hasOfficialAuxiliaryDeclaration(loader: ReturnType<typeof loaderOf>): boolean;
 /**
