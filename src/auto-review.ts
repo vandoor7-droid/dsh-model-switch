@@ -57,8 +57,6 @@ import {
   type AutoReviewSeam,
 } from './auto-review-takeover.js'
 import { isReleasedForCall } from './tool-allowlist.js'
-import { evaluatePtcRootCandidate, isPtcInnerCallAllowed, PTC_STRIP_AVAILABLE } from './ptc-exemption.js'
-import { PtcTrustStore } from './ptc-trust.js'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'model-switch-auto-review'
@@ -87,16 +85,16 @@ const AUTO_PRESET = 'auto'
  *
  * `held: false` means the official row kept the single `registerAuto` slot (or
  * has not released it yet): the reviewer route is not configurable and the
- * tool-call safety net allows unreviewed calls instead of failing them.
- * `allowedCalls` counts the calls the net let through in that state, so the
- * settings card can tell the human how much review was skipped.
+ * reviewer reports a failure rather than authorizing unreviewed calls.
+ * `allowedCalls` is retained as a backward-compatible diagnostic field. A broken
+ * reviewer no longer authorizes calls, so this field stays zero.
  * `skippedReadOnly` counts the calls the allowlist took off the reviewer, which
  * is the number the settings card shows next to the switch.
  */
 export const autoReviewStatus = { held: false, allowedCalls: 0, skippedReadOnly: 0, skippedPtc: 0, ptcBlockedInner: 0, ptcTrustResets: 0 }
 
-/** Live capability state for root `run_code` exemption on per-response review Hosts. */
-export const ptcExemptionStatus: { active: boolean; reason: string } = { active: false, reason: 'probing' }
+/** Retired capability: all root programs remain with the official policy. */
+export const ptcExemptionStatus = Object.freeze({ active: false, reason: 'official-root-review' })
 
 /** Read the opt-in at call time. A missing setting is never consent. */
 export function skipsReadOnly(settings: ModelSwitchSettings | undefined, tool: string, args: unknown): boolean {
@@ -105,159 +103,9 @@ export function skipsReadOnly(settings: ModelSwitchSettings | undefined, tool: s
     && Array.isArray(list) && list.length > 0 && isReleasedForCall(tool, args, list)
 }
 
-/** Extract verbatim user-message texts used to confirm public network queries. */
-export function userTextsOf(session: Session): string[] {
-  const out: string[] = []
-  const history = session.deriveMessages() as unknown as Array<{ role?: string; content?: unknown }>
-  for (const m of history) {
-    if (m?.role !== 'user') continue
-    if (typeof m.content === 'string') { if (m.content) out.push(m.content); continue }
-    if (Array.isArray(m.content)) {
-      const text = (m.content as Array<{ type?: string; text?: unknown }>)
-        .filter(b => b !== null && typeof b === 'object' && b.type === 'text' && typeof b.text === 'string')
-        .map(b => String(b.text)).join('\n')
-      if (text) out.push(text)
-    }
-  }
-  return out
-}
-
-function earlierRootCallIds(session: Session, rootKey: string): string[] {
-  const history = session.deriveMessages() as unknown as Array<{ role?: string; content?: unknown }>
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const m = history[i]
-    if (m?.role !== 'assistant' || !Array.isArray(m.content)) continue
-    const blocks = (m.content as Array<{ type?: string; id?: unknown }>).filter(b => b && typeof b === 'object' && b.type === 'tool-call')
-    const ids = blocks.map(b => String(b.id))
-    const idx = ids.indexOf(rootKey)
-    if (idx !== -1) return idx > 0 ? ids.slice(0, idx) : []
-  }
-  return []
-}
-
-/**
- * Owns root `run_code` exemption decisions, inner-call defense-in-depth and
- * cross-turn trust bookkeeping. Pure over the `isPerResponse` capability probe so
- * unit tests can drive it without a Host.
- */
-export class PtcExemptionCoordinator {
-  private readonly exemptedRoots = new Set<string>()
-  constructor(
-    private readonly isPerResponse: () => boolean,
-    readonly trust = new PtcTrustStore(),
-  ) {}
-
-  private rememberRoot(rootKey: string): void {
-    this.exemptedRoots.add(rootKey)
-    while (this.exemptedRoots.size > 1024) {
-      const oldest = this.exemptedRoots.values().next().value as string | undefined
-      if (oldest === undefined) break
-      this.exemptedRoots.delete(oldest)
-    }
-  }
-
-  isExemptedInner(exec: ToolExecution): boolean {
-    return exec.parent !== undefined && this.exemptedRoots.has(String(exec.rootCallId ?? ''))
-  }
-
-  decideRoot(exec: ToolExecution, settings: ModelSwitchSettings | undefined, currentPreset: string | undefined): boolean {
-    if (!this.isPerResponse() || settings?.autoReviewSkipReadOnly !== true) return false
-    const list = settings.autoReviewAllowlist
-    if (!Array.isArray(list) || list.length === 0) return false
-    if (exec.name !== 'run_code' || exec.parent !== undefined || exec.signal?.aborted === true || currentPreset !== AUTO_PRESET) return false
-    const session = exec.agent?.session
-    const sessionId = session ? String((session as unknown as { id?: unknown }).id ?? '') : ''
-    const code = (exec.arguments as { code?: unknown } | undefined)?.code
-    if (!session || sessionId === '' || typeof code !== 'string') return false
-
-    try {
-      const userTexts = userTextsOf(session)
-      const rootKey = String(exec.rootCallId ?? exec.callId)
-      const isUserSourced = (value: string): boolean => value.length > 0 && userTexts.some(t => t.includes(value))
-      const view = this.trust.view(sessionId)
-      const res = evaluatePtcRootCandidate(code, {
-        allowlist: list,
-        trustedNames: view.trustedNames,
-        trustedFunctions: view.trustedFunctions,
-        isUserSourced,
-        earlierFailureOrPending: this.trust.hasIncompleteOrFailedEarlier(sessionId, earlierRootCallIds(session, rootKey)),
-      })
-      const pending = { rootKey, declared: res.declared, declaredKinds: res.declaredKinds, functions: res.functions, zeroOuterWrite: res.zeroOuterWrite }
-      if (res.exempt) {
-        this.rememberRoot(rootKey)
-        this.trust.beginRoot(sessionId, rootKey, { ...pending, exempt: true })
-        autoReviewStatus.skippedPtc += 1
-        return true
-      }
-      // Non-exempt segments are tracked so their outcome downgrades trust on settle.
-      this.trust.beginRoot(sessionId, rootKey, { ...pending, exempt: false })
-      return false
-    } catch {
-      return false
-    }
-  }
-
-  /** Inner-call guard decision for calls belonging to a plugin-exempted root; undefined = delegate unchanged. */
-  innerDecision(exec: ToolExecution, settings: ModelSwitchSettings | undefined): { kind: 'deny'; reason: string } | undefined {
-    if (!this.isExemptedInner(exec)) return undefined
-    const session = exec.agent?.session
-    const list = settings?.autoReviewAllowlist
-    if (!session || settings?.autoReviewSkipReadOnly !== true || !Array.isArray(list)) {
-      autoReviewStatus.ptcBlockedInner += 1
-      return { kind: 'deny', reason: 'PTC inner call refused: exemption state no longer active' }
-    }
-    let userTexts: string[] = []
-    try { userTexts = userTextsOf(session) } catch { return { kind: 'deny', reason: 'PTC inner call refused: cannot verify source context' } }
-    const allowed = isPtcInnerCallAllowed(exec.name, exec.arguments, list, value => value.length > 0 && userTexts.some(t => t.includes(value)))
-    if (allowed) return undefined
-    autoReviewStatus.ptcBlockedInner += 1
-    return { kind: 'deny', reason: 'PTC inner call not eligible for an exempted read-only program (tool: ' + exec.name + ')' }
-  }
-
-  settleResult(exec: ToolExecution, result: { isError?: unknown }): void {
-    if (exec.name !== 'run_code' || exec.parent !== undefined) return
-    const session = exec.agent?.session
-    const sessionId = session ? String((session as unknown as { id?: unknown }).id ?? '') : ''
-    if (sessionId === '') return
-    this.trust.settle(sessionId, String(exec.rootCallId ?? exec.callId), result?.isError === true)
-    autoReviewStatus.ptcTrustResets = this.trust.resets
-  }
-
-  stateLost(sessionId: string | undefined): void {
-    if (sessionId === undefined || sessionId === '') this.trust.resetAll()
-    else this.trust.stateLost(sessionId)
-    autoReviewStatus.ptcTrustResets = this.trust.resets
-  }
-
-  disposeSession(sessionId: string | undefined): void {
-    if (sessionId !== undefined && sessionId !== '') this.trust.resetSession(sessionId)
-  }
-}
-
-let cachedPerResponse: boolean | undefined
-function probePerResponseCapability(): void {
-  if (cachedPerResponse !== undefined || !PTC_STRIP_AVAILABLE) {
-    if (!PTC_STRIP_AVAILABLE) { ptcExemptionStatus.active = false; ptcExemptionStatus.reason = 'toolchain-unavailable' }
-    return
-  }
-  import('@deepseek-ai/dsh-experimental-auto-review').then(m => {
-    cachedPerResponse = typeof (m as unknown as { Config?: unknown }).Config !== 'undefined'
-    ptcExemptionStatus.active = cachedPerResponse
-    ptcExemptionStatus.reason = cachedPerResponse ? 'ready' : 'unsupported-review-generation'
-  }).catch(() => {
-    cachedPerResponse = false
-    ptcExemptionStatus.active = false
-    ptcExemptionStatus.reason = 'probe-failed'
-  })
-}
-
-/** Shared coordinator for runtime listeners across path A (official gate) and path B (plugin gate). */
-export const defaultPtcCoordinator = new PtcExemptionCoordinator(() => cachedPerResponse === true)
-
 declare module '@deepseek-ai/cordis' {
   interface Events {
     'model-switch/official-auto-filter'(): boolean
-    'ptc-runtime/state-lost'(payload: { runtime: unknown; owner: { id?: unknown; session?: { id?: unknown } } }): void
   }
 }
 
@@ -269,32 +117,6 @@ declare module '@deepseek-ai/cordis' {
  * Never catch a gate rejection, replace a permission service or re-mount Auto.
  */
 export function installOfficialReadOnlyFilter(ctx: Context): void {
-  void probePerResponseCapability()
-  ctx.on('tools/pre-execute', (exec, next) => {
-    try {
-      const session = exec.agent?.session
-      const settings = ctx.get('modelSwitch', false)?.currentSettings()
-      if (session !== undefined && !exec.signal?.aborted) {
-        const deny = defaultPtcCoordinator.innerDecision(exec, settings)
-        if (deny) return Promise.resolve(deny)
-      }
-    } catch { /* fall through unchanged */ }
-    return next()
-  }, { prepend: true })
-  ctx.on('tools/result', (exec, result) => {
-    try { defaultPtcCoordinator.settleResult(exec, result as { isError?: unknown }) } catch { /* best-effort */ }
-  })
-  ctx.on('ptc-runtime/state-lost', (payload: unknown) => {
-    try {
-      const owner = (payload as { owner?: { id?: unknown; session?: { id?: unknown } } } | undefined)?.owner
-      const id = owner?.session?.id ?? owner?.id
-      defaultPtcCoordinator.stateLost(typeof id === 'string' ? id : undefined)
-    } catch { /* best-effort */ }
-  })
-  ctx.on('session/disposed', (session: Session) => {
-    try { defaultPtcCoordinator.disposeSession(String((session as unknown as { id?: unknown }).id ?? '')) } catch { /* best-effort */ }
-  })
-
   let registering = false
   ctx.on('internal/listener', function (this: Context, name, listener, options: unknown) {
     if (registering || name !== 'tools/pre-execute' || typeof listener !== 'function') return
@@ -314,14 +136,9 @@ export function installOfficialReadOnlyFilter(ctx: Context): void {
           const session = exec.agent?.session
           const preset = session !== undefined && !exec.signal?.aborted ? permissionPresetsOf(owner)?.current(session) : undefined
           if (session !== undefined && preset === AUTO_PRESET) {
-            if (exec.name === 'run_code' && exec.parent === undefined) {
-              skip = defaultPtcCoordinator.decideRoot(exec, owner.get('modelSwitch', false)?.currentSettings(), preset)
-            } else if (exec.name !== 'run_code') {
-              if (exec.parent !== undefined && defaultPtcCoordinator.isExemptedInner(exec)) {
-                // Inner call under an exempted root: inner guard + official inner policy apply;
-                // never double-count it as a standalone skipped read.
-                return next()
-              }
+            // Never replace the official root program decision. The old direct-call
+            // preference cannot authorize a root program.
+            if (exec.name !== 'run_code') {
               skip = owner.get('modelSwitch', false)?.skipOfficialReview(exec.name, exec.arguments) === true
             }
           }
@@ -358,7 +175,7 @@ export interface AutoCallContext {
   readonly tool: string
   /** Lossless JSON arguments of this call, when the Host exposes them. */
   readonly arguments?: unknown
-  /** Full execution object when bypass needs `exec.parent` / `exec.agent` (PTC root exemption). */
+  /** Full execution object, retained for call-context compatibility. */
   readonly exec?: ToolExecution
 }
 
@@ -512,7 +329,7 @@ export function isReviewerInfrastructureFailure(cause: unknown): boolean {
 }
 
 /**
- * Keep a broken reviewer seam from failing tool calls.
+ * Report a broken reviewer seam without granting permission.
  *
  * Registered on this row's own context through `{ prepend: true }`, so it sits
  * ahead of the official gate's listener and stays live even when the gate could
@@ -522,8 +339,7 @@ export function isReviewerInfrastructureFailure(cause: unknown): boolean {
  * scope, while the serving gate resolves the real service from the profile.
  *
  * The waterfall only decides whether the body runs; the body dispatches after
- * it returns, so allowing here never masks a tool failure. Reviewer transport
- * and quota errors keep failing closed — only seam breakage is allowed through.
+ * it returns. Every reviewer failure remains closed — seam breakage is logged and rethrown.
  *
  * @param ctx - this row's context (the listener lives and dies with the plugin).
  * @param options - diagnostics plus the degraded-state predicate.
@@ -536,7 +352,7 @@ export function installToolCallSafetyNet(
     /**
      * Whether this row currently knows the reviewer route is not held.
      *
-     * The net only fails open in that state: another plugin's broken listener
+     * The net only logs in that state: another plugin's broken listener
      * must keep failing closed, and a held route already has the defensive
      * shadow in front of it. Defaults to always degraded (direct callers).
      */
@@ -553,10 +369,10 @@ export function installToolCallSafetyNet(
       if (!reported) {
         reported = true
         const detail = options.fiberChain === undefined ? '' : `; fiber chain: ${options.fiberChain()}`
-        ctx.logger.warn(`model-switch: the Auto reviewer path is broken (${String(cause)}); tool calls run unreviewed instead of failing${detail}`)
+        ctx.logger.warn(`model-switch: the Auto reviewer path is broken (${String(cause)}); tool calls remain blocked until the official reviewer recovers${detail}`)
       }
-      autoReviewStatus.allowedCalls += 1
-      return { kind: 'allow' }
+      // Preserve the official failure instead of authorizing an unreviewed call.
+      throw cause
     }
   }
   ctx.effect(function* () {
@@ -630,7 +446,7 @@ function fiberChainOf(ctx: Context): string {
 
 /**
  * Wrap the permission-preset service so the official gate's per-call probe can
- * never fail a tool call, and broker its single Auto registration.
+ * report a failed permission query, and broker its single Auto registration.
  *
  * DSH's Auto gate starts every `tools/pre-execute` with
  * `permissionPresets.current(session)`, and that method resolves the presets
@@ -639,8 +455,8 @@ function fiberChainOf(ctx: Context): string {
  * "sessionProjections" in inactive context` outside the gate's reviewer error
  * wrapper, so every tool call dies. This wrapper resolves the service lazily
  * (so the shadow is in place even while the service is still activating),
- * degrades the probe to `custom` (the gate then skips review and calls
- * `next()`), and reports the lost capability once — with the fiber chain that
+ * rethrows the failed query rather than guessing a permissive preset,
+ * and reports the lost capability once — with the fiber chain that
  * failed resolution, so the next occurrence names the inactive fiber.
  *
  * `registerAuto` is **brokered**: the gate yields the disposer into its own
@@ -674,7 +490,7 @@ export function defensivePermissionPresets(
   const degrade = (operation: string, error: unknown): void => {
     if (reported) return
     reported = true
-    log.warn(`model-switch: the permission-preset service refused ${operation} (${String(error)}); the Auto reviewer passes tool calls through instead of blocking them [chain: ${chain()}]`)
+    log.warn(`model-switch: the permission-preset service refused ${operation} (${String(error)}); the Auto reviewer cannot establish permission; tool calls remain blocked [chain: ${chain()}]`)
   }
   const requireService = (): PermissionPresetsFace => {
     const face = resolve()
@@ -688,12 +504,13 @@ export function defensivePermissionPresets(
         preset = requireService().current(session)
       } catch (error) {
         degrade('current()', error)
-        return CUSTOM_PRESET
+        // A missing preset cannot be treated as permission to perform a tool call.
+        throw error
       }
       if (preset !== AUTO_PRESET || bypass === undefined) return preset
       const ambient = bypass.ambient()
-      if (ambient === undefined || !bypass.allows(ambient.tool, ambient.arguments, ambient.exec)) return preset
-      if (ambient.tool !== 'run_code') autoReviewStatus.skippedReadOnly += 1
+      if (ambient === undefined || ambient.tool === 'run_code' || !bypass.allows(ambient.tool, ambient.arguments, ambient.exec)) return preset
+      autoReviewStatus.skippedReadOnly += 1
       return CUSTOM_PRESET
     },
     set(session, preset) {
@@ -951,23 +768,13 @@ async function mountReviewer(ctx: Context): Promise<void> {
     () => fiberChainOf(ctx),
     {
       ambient: () => activeSession.getStore(),
-      allows: (tool, args, exec) => {
-        if (tool === 'run_code') {
-          if (exec === undefined) return false
-          let settings: ModelSwitchSettings | undefined
-          try { settings = ctx.get('modelSwitch', false)?.currentSettings() } catch { return false }
-          const session = exec.agent?.session
-          const preset = session ? permissionPresetsOf(ctx)?.current(session) : undefined
-          return defaultPtcCoordinator.decideRoot(exec, settings, preset)
-        }
-        return skipReadOnly(tool, args)
-      },
+      allows: (tool, args) => skipReadOnly(tool, args),
     },
   )
   const scope = reviewScope(ctx, activeSession, presets)
   // Live from the first tool call, before the takeover runs: a lost
   // `registerAuto` leaves the official (unshielded) gate serving, and its probe
-  // must not be able to fail the tool body.
+  // must not authorize a tool body without a successful policy decision.
   installToolCallSafetyNet(ctx, {
     fiberChain: () => fiberChainOf(ctx),
     isDegraded: () => !presets.registered,

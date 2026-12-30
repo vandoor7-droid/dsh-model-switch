@@ -283,7 +283,7 @@ describe('reviewScope', () => {
 })
 
 describe('defensivePermissionPresets', () => {
-  it('degrades a failing preset probe to custom so a tool call still runs', () => {
+  it('preserves failure of a preset query instead of guessing permissions', () => {
     const warn = vi.fn()
     const failure = new Error('cannot get required service "sessionProjections" in inactive context')
     const face = defensivePermissionPresets(() => ({
@@ -291,13 +291,13 @@ describe('defensivePermissionPresets', () => {
       set: () => undefined,
       registerAuto: () => () => undefined,
     }), { warn }, () => 'uid=7 state=4 name=permission inject=[shell|approval|sessions|sessionProjections]')
-    expect(face.current({} as never)).toBe('custom')
+    expect(() => face.current({} as never)).toThrow(failure)
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0]?.[0])).toContain('inactive context')
     // The report names the fiber chain a resolution walks.
     expect(String(warn.mock.calls[0]?.[0])).toContain('uid=7')
     // The degradation report is one line, not one per tool call.
-    expect(face.current({} as never)).toBe('custom')
+    expect(() => face.current({} as never)).toThrow(failure)
     expect(warn).toHaveBeenCalledTimes(1)
   })
 
@@ -307,7 +307,7 @@ describe('defensivePermissionPresets', () => {
     const preset = { current: vi.fn(() => 'safe'), set: vi.fn(), registerAuto: vi.fn(() => () => undefined) }
     const face = defensivePermissionPresets(() => (resolvable ? preset : undefined), { warn })
     resolvable = false
-    expect(face.current({} as never)).toBe('custom')
+    expect(() => face.current({} as never)).toThrow(/unavailable/)
     // Registration must fail loudly: the Auto preset must never be silently absent.
     expect(() => face.registerAuto(() => undefined)).toThrow(/unavailable/)
     resolvable = true
@@ -637,23 +637,20 @@ describe('reviewer-path safety net', () => {
     throw new Error('cannot get required service "sessionProjections" in inactive context')
   }
 
-  it('allows the call and reports once when the reviewer seam is broken', async () => {
+  it('preserves the reviewer failure and reports once when the seam is broken', async () => {
     const { ctx } = bench()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
     installToolCallSafetyNet(ctx)
 
-    const first = await ctx.waterfall('tools/pre-execute', { agent: { session: {} } } as never, brokenProbe)
-    expect(first).toEqual({ kind: 'allow' })
+    await expect(ctx.waterfall('tools/pre-execute', { agent: { session: {} } } as never, brokenProbe)).rejects.toThrow(/inactive context/)
     expect(warn).toHaveBeenCalledTimes(1)
-    expect(String(warn.mock.calls[0]?.[0])).toContain('run unreviewed instead of failing')
+    expect(String(warn.mock.calls[0]?.[0])).toContain('remain blocked')
 
-    // The runtime-capability snapshot reads this store: a call allowed by the
-    // net must be counted so the settings card can report skipped reviews.
+    // A reviewer infrastructure failure must not increment allowed-call diagnostics.
     const allowedBefore = autoReviewStatus.allowedCalls
-    const second = await ctx.waterfall('tools/pre-execute', { agent: { session: {} } } as never, brokenProbe)
-    expect(second).toEqual({ kind: 'allow' })
+    await expect(ctx.waterfall('tools/pre-execute', { agent: { session: {} } } as never, brokenProbe)).rejects.toThrow(/inactive context/)
     expect(warn).toHaveBeenCalledTimes(1)
-    expect(autoReviewStatus.allowedCalls).toBe(allowedBefore + 1)
+    expect(autoReviewStatus.allowedCalls).toBe(allowedBefore)
   })
 
   it('keeps a reviewer transport or quota failure failing closed', async () => {

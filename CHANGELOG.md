@@ -1,5 +1,13 @@
 ## v0.25.0
 
+## Unreleased — conservative Auto-review recovery
+
+- Root PTC program exemption is retired; root `run_code` is always left to the host's official policy, independent of the ordinary read-only setting. No inferred host-generation probe, retained trust store, or message-derived authorization is used for root decisions. A cold restart after stopping active tasks is required when upgrading from 0.25.0: policy cannot retroactively review actions already started by the old runtime.
+- Reviewer infrastructure / preset-query failures are logged and preserved rather than allowing the action. Normal calls with an available reviewer keep the existing routing behavior.
+- The settings status reports `official-root-review`; historical diagnostic keys remain available with inactive/zero values. Ordinary read-only settings are not migrated into any root authorization.
+- The removed implementation's tests were retired with it. Targeted regressions cover roots under both preference values, official denial preservation, separate registrations, fallback preset behavior, and status decoding.
+
+
 - **Alpha 逐回复审查下的 PTC 只读/纯计算根 `run_code` 免审（能力门自适应，0.4.0 语义不变）。** 0.4.1-alpha.1 官方改为逐回复审查根 `run_code` 并直通内层调用，原先只豁免内层调用的名单在根层失效；本版在官方 Auto 审查框架内补上根层豁免，不 monkeypatch 官方包、不改写审查结论。能力门以运行时行为探测官方 `@deepseek-ai/dsh-experimental-auto-review` 模块命名空间是否导出 `Config`（实测 `0.4.0-alpha.3`/`0.4.0-rc.1`/`0.4.0-rc.2` 均无、`0.4.1-alpha.1` 有）并结合总开关 `autoReviewSkipReadOnly`（不新增配置键）；门不满足或开关关闭时不做根豁免，维持原逐调用白名单行为，`skippedReadOnly` 仍只统计非 `run_code` 豁免调用。名单直接复用同一份 `autoReviewAllowlist` 自动同步。
 - **静态判定器（`src/ptc-exemption.ts`）。** 用 Node `stripTypeScriptTypes` 去类型后经构建期内联的 `acorn` 解析 AST（`acorn` 为 devDependency，已验证 `lib` 产物无外部 `acorn` 引用）。词法作用域两遍绑定分析，禁止 `process`/`globalThis`/`Buffer`/`fetch`/`Function`/`Reflect`/`import()`/静态 `import`/`export`/class/generator/正则字面量/`eval`/IIFE/标签语句/`tools` 别名或解构或计算属性访问/动态工具名 `tools[name]`/`constructor`、`prototype`、`__proto__`、`call`、`apply`、`bind` 等黑名单属性；仅放行受限语句与表达式、全局白名单、`SAFE_METHODS` 纯方法、本地新建容器修改及跨轮可信变量的只读引用；工具调用仅放行静态 `tools.<name>(...)`（含 Unicode 转义后等价标识符归一）且参数表达式本身合规。联网只读 `web_search`/`web_fetch` 仅当查询词/URL 为无插值字面量且逐字包含于本会话人类用户消息文本时免审，模型自拟 URL/查询一律送审。所有插件豁免段的内层调用另受 `tools/pre-execute`（prepend）内层守卫约束：非名单只读工具或参数不合规的联网工具返回 `{kind:"deny"}` 并计入 `ptcBlockedInner`（作为纵深防御，豁免根正常不会触发）。
 - **逐段独立判定、同回复顺序约束与跨轮信任引擎（`src/ptc-trust.ts`）。** 同一回复多段 `run_code` 逐段判定；因官方混合拒绝以 `stoppedDecision` 连坐阻断后续段、且段抛错后后段仍继续执行，判定当前段时若同回复前序根调用存在尚未成功结算/被拒/失败且本段依赖外层变量或调用外部函数的情况，回退送审。信任状态机只把「本插件豁免且成功结算」段声明的顶层 `const`/纯函数等名字晋级可信；普通非豁免段仅在可证明「对外层零写入且顶层仅新增 fresh `const`」时保留既有可信，否则降级相关绑定；抛错或被拒豁免段的声明名全部标不可信；监听官方 `ptc-runtime/state-lost` 清空对应会话全部信任并计 `ptcTrustResets`、`session/disposed` 回收会话状态。
