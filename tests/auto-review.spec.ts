@@ -11,6 +11,8 @@ import {
   bindAutoReviewSessionCorrelation,
   defensivePermissionPresets,
   inject,
+  hasHeadlessReviewProfile,
+  installOfficialReadOnlyFilter,
   installToolCallSafetyNet,
   isReviewerInfrastructureFailure,
   name,
@@ -409,6 +411,45 @@ describe('defensivePermissionPresets', () => {
       allows: () => false,
     })
     expect(face.current({} as never)).toBe('auto')
+  })
+})
+
+describe('official ownership from startup', () => {
+  const headless = '@deepseek-ai/dsh-headless'
+  it('preserves the official row and registration for a headless bundle', async () => {
+    const { ctx, registerAuto } = bench({ startedBundles: ['@deepseek-ai/dsh-base', headless, BUNDLE] })
+    const official = { options: { id: 'auto-review', name: BUNDLE }, disabled: false, update: vi.fn() }
+    ctx.provide('loader', { entries: () => [official][Symbol.iterator]() } as never)
+    expect(hasHeadlessReviewProfile(ctx)).toBe(true)
+    await apply(ctx)
+    expect(official.update).not.toHaveBeenCalled()
+    expect(registerAuto).not.toHaveBeenCalled()
+  })
+
+  it('preserves the official row for a custom profile with the declared runner', async () => {
+    const { ctx, registerAuto } = bench({ startedBundles: ['@deepseek-ai/dsh-base', BUNDLE] })
+    const official = { options: { name: BUNDLE }, disabled: false, update: vi.fn() }
+    const runner = { options: { name: headless }, disabled: false }
+    ctx.provide('loader', { entries: () => [official, runner][Symbol.iterator]() } as never)
+    expect(hasHeadlessReviewProfile(ctx)).toBe(true)
+    await apply(ctx)
+    expect(official.update).not.toHaveBeenCalled()
+    expect(registerAuto).not.toHaveBeenCalled()
+  })
+
+  it('does not install a plugin read-only filter in official headless review', () => {
+    const on = vi.fn()
+    const ctx = { get: () => ({ startedBundles: [headless, BUNDLE] }), on } as unknown as Context
+    installOfficialReadOnlyFilter(ctx)
+    expect(on).not.toHaveBeenCalled()
+  })
+
+  it('does not take ownership when host facts throw', () => {
+    const on = vi.fn()
+    const ctx = { get: () => { throw new Error('profile unavailable') }, on } as unknown as Context
+    expect(hasHeadlessReviewProfile(ctx)).toBe(true)
+    installOfficialReadOnlyFilter(ctx)
+    expect(on).not.toHaveBeenCalled()
   })
 })
 

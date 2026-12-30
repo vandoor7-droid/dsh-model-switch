@@ -6,16 +6,11 @@
 # Web selection is a deployment opt-in: preserve the existing complete Web config.
 # An id-targeted config patch replaces (not merges) it, including fetchProvider.
 
-# The official Auto reviewer hardwires the session route; Model Switch replaces
-# it with its own row so the reviewer model stays configurable (one registerAuto
-# per context). A profile that never enabled the optional bundle has no such
-# row: the non-insert target is then unknown and skipped with a warning.
-- id: auto-review
-  name: '@deepseek-ai/dsh-experimental-auto-review'
-  # Version-adaptive: the official reviewer stays disabled on hosts without the
-  # auxiliary-model service, and stays enabled once that service exists so the
-  # official plane owns the task (Model Switch then withdraws its own row).
-  disabled: !!js "!ctx.get('auxiliaryModel')"
+# Preserve the optional official Auto-review bundle as composed by the host.
+# Never disable it while an auxiliary service is still starting. A headless
+# runner needs Auto registered before it resolves the task's permission mode.
+# The Model Switch row may only consider legacy interactive routing at runtime;
+# it leaves headless and hosts with an official auxiliary plane untouched.
 
 # The official compaction engine hardwires the conversation target as its
 # summarization route; Model Switch replaces it with its own row so the

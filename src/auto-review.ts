@@ -117,6 +117,8 @@ declare module '@deepseek-ai/cordis' {
  * Never catch a gate rejection, replace a permission service or re-mount Auto.
  */
 export function installOfficialReadOnlyFilter(ctx: Context): void {
+  // Headless runs use the complete official review path from their first task.
+  if (hasHeadlessReviewProfile(ctx)) return
   let registering = false
   ctx.on('internal/listener', function (this: Context, name, listener, options: unknown) {
     if (registering || name !== 'tools/pre-execute' || typeof listener !== 'function') return
@@ -607,6 +609,29 @@ function loaderOf(ctx: Context): Parameters<typeof officialAutoReviewEntry>[0] {
   }
 }
 
+/** The official headless app owns permission-preset admission before its first task. */
+export function hasHeadlessReviewProfile(ctx: Context): boolean {
+  const bundle = '@deepseek-ai/dsh-headless'
+  try {
+    const profile = (ctx as unknown as { get(name: string, strict: boolean): unknown }).get('profileContext', false)
+    const bundles = (profile as { readonly startedBundles?: unknown } | undefined)?.startedBundles
+    if (Array.isArray(bundles) && bundles.includes(bundle)) return true
+    // A custom profile can compose the official runner without a default name.
+    const loader = loaderOf(ctx)
+    if (loader !== undefined && typeof loader.entries === 'function') {
+      for (const entry of loader.entries()) {
+        if (entry.options?.name === bundle && entry.options?.disabled !== true &&
+            (entry as { readonly disabled?: boolean }).disabled !== true) return true
+      }
+    }
+    // Missing launch facts do not establish a safe interactive host.
+    return !Array.isArray(bundles)
+  } catch {
+    // If the profile could not be established, don't take ownership of review.
+    return true
+  }
+}
+
 /** The RC.1 loader can declare its official service before the service is live. */
 export function hasOfficialAuxiliaryDeclaration(loader: ReturnType<typeof loaderOf>): boolean {
   if (loader === undefined || typeof loader.entries !== 'function') return false
@@ -697,6 +722,10 @@ let lastGateFiber: GateFiber | undefined
  * synchronous.
  */
 export async function apply(outer: Context): Promise<void> {
+  if (hasHeadlessReviewProfile(outer)) {
+    outer.logger.info('model-switch: the official headless runner owns Auto review; this row withdraws')
+    return
+  }
   // The official reviewer owns `auto-review` once the auxiliary-model plane
   // declares it. Mounting our gate as well would mount two reviewers on one
   // context, so this row withdraws before it touches the seam.
@@ -730,6 +759,7 @@ export async function apply(outer: Context): Promise<void> {
 
 /** Mounts the reviewer override on a context that owns the provider service. */
 async function mountReviewer(ctx: Context): Promise<void> {
+  if (hasHeadlessReviewProfile(ctx)) return
   // Recheck after the optional provider dependency resolves. Never displace a declared official plane.
   if (delegationOf(ctx, 'auto').state === 'official' || hasOfficialAuxiliaryDeclaration(loaderOf(ctx))) return
   if (!autoReviewBundleActive(ctx)) {

@@ -12,6 +12,7 @@ function officialBench(enabled: boolean) {
   let gate: ((exec: unknown, next: () => unknown) => unknown) | undefined
   const skip = vi.fn(() => enabled)
   const host = {
+    get(name: string) { return name === 'profileContext' ? { startedBundles: ['@deepseek-ai/dsh-web-app'] } : undefined },
     on(_name: string, callback: typeof registration) { registration = callback },
   }
   const owner = {
