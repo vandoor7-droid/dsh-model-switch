@@ -1,0 +1,72 @@
+[
+  {
+    "host": "0.4.0-rc.2",
+    "mode": "success",
+    "early": "pending",
+    "final": {
+      "outcome": "updated"
+    },
+    "v": 1,
+    "stage": "settled",
+    "state": 2
+  },
+  {
+    "host": "0.4.0-rc.2",
+    "mode": "delayed-veto",
+    "early": "pending",
+    "final": {
+      "outcome": "failed",
+      "error": "delayed update refusal"
+    },
+    "v": 0,
+    "stage": "vetoed",
+    "state": 2
+  },
+  {
+    "host": "0.4.0-rc.2",
+    "mode": "unload",
+    "early": "pending",
+    "final": {
+      "outcome": "failed",
+      "error": "row is no longer active after reload"
+    },
+    "v": 0,
+    "stage": "disposed",
+    "state": 4
+  },
+  {
+    "host": "0.4.1-alpha.2",
+    "mode": "success",
+    "early": "pending",
+    "final": {
+      "outcome": "updated"
+    },
+    "v": 1,
+    "stage": "settled",
+    "state": 2
+  },
+  {
+    "host": "0.4.1-alpha.2",
+    "mode": "delayed-veto",
+    "early": "pending",
+    "final": {
+      "outcome": "failed",
+      "error": "delayed update refusal"
+    },
+    "v": 0,
+    "stage": "vetoed",
+    "state": 2
+  },
+  {
+    "host": "0.4.1-alpha.2",
+    "mode": "unload",
+    "early": "pending",
+    "final": {
+      "outcome": "failed",
+      "error": "row is no longer active after reload"
+    },
+    "v": 0,
+    "stage": "disposed",
+    "state": 4
+  }
+]

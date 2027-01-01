@@ -4,7 +4,7 @@
  * Cordis exposes this seam on the fiber that owns one loader row
  * (`@deepseek-ai/cordis` `lib/types/fiber.d.ts`):
  *
- *   update(config: any, noSave?: boolean): void
+ *   update(config: any, noSave?: boolean): Awaitable<void>
  *   // Validate and apply new config, then restart the plugin. Runs the
  *   // `internal/update` waterfall first, so update hooks (and HMR) can veto or
  *   // replace the restart. `noSave` — hint for persistence hooks not to write

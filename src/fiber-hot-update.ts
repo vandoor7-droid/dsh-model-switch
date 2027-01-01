@@ -4,7 +4,7 @@
  * Cordis exposes this seam on the fiber that owns one loader row
  * (`@deepseek-ai/cordis` `lib/types/fiber.d.ts`):
  *
- *   update(config: any, noSave?: boolean): void
+ *   update(config: any, noSave?: boolean): Awaitable<void>
  *   // Validate and apply new config, then restart the plugin. Runs the
  *   // `internal/update` waterfall first, so update hooks (and HMR) can veto or
  *   // replace the restart. `noSave` — hint for persistence hooks not to write
@@ -76,14 +76,17 @@ export async function applyFiberConfig(entry: Entry | undefined, config: unknown
   if (entry === undefined || fiber === undefined) return { outcome: 'no-fiber' }
   if (fiber.state !== FIBER_ACTIVE) return { outcome: 'not-active' }
   try {
-    fiber.update(config, true)
-  } catch (cause: unknown) {
-    return { outcome: 'failed', error: messageOf(cause) }
-  }
-  try {
-    // Resolves once the reload settled; a startup error from the new config
-    // surfaces here (the row is left FAILED, which the status line reports).
+    // The update waterfall may delay the restart or reject asynchronously.
+    // A fiber can look ACTIVE with the old config until that promise resolves.
+    // Older synchronous update implementations are also covered by await.
+    await fiber.update(config, true)
+    // Wait for any ensuing lifecycle work too, including startup failures.
     await fiber.await()
+    // Cordis await() also resolves for pending/disposed fibers. Do not report
+    // a successful application to a row which was unloaded or replaced.
+    if (entry.fiber !== fiber || fiber.state !== FIBER_ACTIVE) {
+      return { outcome: 'failed', error: 'row is no longer active after reload' }
+    }
   } catch (cause: unknown) {
     return { outcome: 'failed', error: messageOf(cause) }
   }

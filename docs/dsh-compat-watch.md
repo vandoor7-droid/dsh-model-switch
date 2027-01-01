@@ -5,6 +5,10 @@ update this plugin for the new line **without dropping older lines**.
 
 ## Baseline
 
+### 2027-01-02 — 0.25.2 / official 0.4.1-alpha.2
+
+The public alpha tag is 0.4.1-alpha.2; latest/next remain 0.4.0-rc.2. Independent Astra review identified a delayed Cordis update completion/rejection reporting bug in the legacy, opt-in adapter helper. The helper now waits for the update and active fiber, without changing official Auto or root PTC review behavior. Exact-host runtime matrix, stable regression, actual headless settings card, full build/1422 tests/pack, and model-seat check passed. Alpha.2 is recorded compatible in the release manifest with the documented root PTC official-review caveat. Evidence and remaining limitations: `docs/evidence/v0.25.2/summary.md`.
+
 ### 2026-12-27：v0.24.6 / DSH 0.4.0-rc.1 验收
 
 - 运行时候选 `236c8aa43863cf1922d85c22e1db9e41c9f4982b`；独立云端 106 文件 / 1354 单元用例、打包检查通过。

@@ -1,12 +1,12 @@
 {
   "$schema-note": "Baseline for the scheduled compatibility watch (see docs/dsh-compat-watch.md). `latest` is the npm dist-tag an ordinary install gets.",
   "schema": "dsh-model-switch/compat-watch-state/v1",
-  "checkedAt": "2026-12-29T15:08:00.000Z",
+  "checkedAt": "2027-01-01T17:29:00.000Z",
   "dsh": {
     "distTagWatched": "latest",
     "latest": "0.4.0-rc.2",
     "next": "0.4.0-rc.2",
-    "alpha": "0.4.1-alpha.1",
+    "alpha": "0.4.1-alpha.2",
     "verifiedDeclared": [
       "0.1.7-alpha.2",
       "0.1.7-rc.1",
@@ -26,27 +26,29 @@
       "0.3.0-rc.1",
       "0.4.0-rc.1",
       "0.4.0-rc.2",
-      "0.4.1-alpha.1"
+      "0.4.1-alpha.1",
+      "0.4.1-alpha.2"
     ],
     "declaredFloor": ">=0.2.0-rc.2",
-    "checkedAt": "2026-12-29",
+    "checkedAt": "2027-01-02",
     "desktopInstalled": "0.4.0-rc.1",
     "distTagsObserved": {
       "latest": "0.4.0-rc.2",
       "next": "0.4.0-rc.2",
-      "alpha": "0.4.1-alpha.1",
-      "observedAt": "2026-12-29T14:05:00.000Z",
+      "alpha": "0.4.1-alpha.2",
+      "observedAt": "2027-01-01T17:29:00.000Z",
       "registry": "https://registry.npmjs.org"
     },
     "alphaLine": {
       "policy": "active verification line since 2026-12-15 (same evidence bar as latest)",
-      "observedAlpha": "0.4.1-alpha.1",
-      "alphaPublishedAt": "2026-12-11",
-      "lastAlphaCheck": "2026-12-29",
+      "observedAlpha": "0.4.1-alpha.2",
+      "alphaPublishedAt": "2027-01-01",
+      "lastAlphaCheck": "2027-01-02",
       "verifiedAlpha": [
         "0.3.0-alpha.1",
         "0.4.0-alpha.1",
-        "0.4.1-alpha.1"
+        "0.4.1-alpha.1",
+        "0.4.1-alpha.2"
       ],
       "status": "runtime-verified-with-caveats",
       "runtimeEvidence": {
@@ -69,7 +71,22 @@
       },
       "note": "Alpha is a full verification line: metadata (family tag trap) on 2026-12-15, runtime on 2026-12-15 with plugin 0.18.1 against 0.3.0-alpha.1 in an isolated home. Runtime verified with the three caveats above; the tool-catalog difference is recorded rather than claimed fixed. dsh-timeline latest is 0.2.3-alpha.1 — an older pre-release on latest — so an alpha check must pin every family member by explicit version.",
       "note20261229": "alpha tag aligned to 0.4.1-alpha.1 across checked family packages. Direct read/grep per-call opt-in exemption verified on exact clean host; PTC inner read-only exemption is no longer effective because official Alpha.1 reviews root run_code per-response and skips inner calls (see compat20261229).",
-      "verifiedAlphaNote": "Synced 2026-12-29 with alpha entries declared compatible in package.json#dsh.compatibility.dshReleases (adds 0.4.1-alpha.1, which passed exact-host targeted Auto legs and gates with the documented PTC root-run_code caveat)."
+      "verifiedAlphaNote": "2027-01-02: adds 0.4.1-alpha.2 after targeted exact-host compatibility, public Fiber lifecycle, slot-watch, full suite, pack, and headless browser checks; root PTC remains official.",
+      "runtimeEvidence20270102": {
+        "pluginVersion": "0.25.2",
+        "hosts": [
+          "0.4.0-rc.2",
+          "0.4.1-alpha.2"
+        ],
+        "fiberMatrix": "6/6",
+        "unitTests": "1422/1422",
+        "runtimeAlpha2": "11/11",
+        "runtimeRC2": "10 check records; alpha2 deleteSession N/A on RC2",
+        "virtual": true,
+        "realModelRequests": 0,
+        "caveats": "Root PTC continues official review. Optional Antigravity and raw capabilities fallback HTTP responses unchanged vs published 0.25.1. Cloud lab only; production not installed.",
+        "evidence": "docs/evidence/v0.25.2/summary.md"
+      }
     },
     "note20261213": "latest did not move since 2026-12-12; the desktop plane runs 0.3.0-rc.1 (resources/app/dsh/package.json), already declared compatible. next/alpha stay early signal only.",
     "nextObserved": "0.3.0-rc.3",
@@ -78,7 +95,7 @@
     "note20261214": "next moved rc.1 -> rc.2 (published 2026-12-14T08:54:51Z); latest unchanged at 0.2.2-rc.5 on the public tag list observed here, and the desktop still runs 0.3.0-rc.1. rc.2 was verified on the lab plane with plugin 0.14.0: all 41 harness assertions green, no failed rows, empty host stderr.",
     "note20261216": "dsh dist-tags unchanged since 2026-12-15: latest/next 0.3.0-rc.2, alpha 0.3.0-alpha.1. Per-package pass over the 40 official packages this plugin calls: every member's next is 0.3.0-rc.2 and alpha is 0.3.0-alpha.1, while each package's latest is its own older pre-release (dsh-timeline latest 0.2.3-alpha.1, dsh-agent 0.1.0-rc.6, dsh-experimental-auto-review 0.1.6-alpha.1, ...) — the family tag trap is still live. Desktop app now runs 0.3.0-rc.2 (was rc.1) with plugin 0.19.0; dsh-prime-memory 0.32.2, dsh-vision-router 3.6.1, dsh-od-quota 0.1.5. No new DSH line; no code change.",
     "desktopInstalledNote": "Read-only checked on 2026-12-29: desktop shell resources/app/package.json and resources/app/dsh/package.json both report 0.4.0-rc.1; desktop installation was not modified in this round.",
-    "verifiedDeclaredNote": "Verified releases recorded in compat-watch state; superset including every key in package.json#dsh.compatibility.dshReleases (synced 2026-12-29, newly added entries: 0.3.0-rc.1, 0.4.0-rc.1, 0.4.0-rc.2, 0.4.1-alpha.1)."
+    "verifiedDeclaredNote": "2027-01-02: added exact-host 0.4.1-alpha.2 to the declared compatibility list; older entries unchanged."
   },
   "delegation": {
     "checkedAt": "2026-12-24",
@@ -150,16 +167,17 @@
   "modelSeat": {
     "script": "scripts/watch-model-seat.mjs",
     "watched": "dsh-client-ui-model-selection seat children declaration + options owner contract + ModelSelect root-pane renderSlot keys",
-    "lastCheck": "2026-12-29T14:25:00.000Z",
-    "lastHost": "four isolated exact hosts 0.4.0-rc.1, 0.4.0-rc.2, 0.4.0-alpha.3, 0.4.1-alpha.1 (formal NOT APPLICABLE, exit 0)",
-    "result": "NOT APPLICABLE — this plugin no longer takes over conversation.input.model; official children [label, teamIcon, options, pane], owner [locked, dismiss, reportFailure, openPane]; --self-test exit 0 on 0.4.1 watch run",
+    "lastCheck": "2027-01-01T17:29:00.000Z",
+    "lastHost": "0.4.0-rc.2 and 0.4.1-alpha.2 (formal NOT APPLICABLE, exit 0)",
+    "result": "NOT APPLICABLE — no seat takeover; identical official children [label, teamIcon, options, pane] and owner [locked, dismiss, reportFailure, openPane].",
     "knownExemptions": [
       "conversation.input.model.label (deliberate: ComposerPicker paints its own trigger label)"
     ],
     "ownerContract": [
       "locked",
       "dismiss",
-      "reportFailure"
+      "reportFailure",
+      "openPane"
     ],
     "selfTest": "10/10 green"
   },

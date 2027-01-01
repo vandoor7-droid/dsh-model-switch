@@ -1,0 +1,5 @@
+watch-model-seat: host=<isolated-lab>/seat-alpha2
+RESULT: NOT APPLICABLE - this plugin no longer takes over conversation.input.model (removed in c4b8905)
+official children : [conversation.input.model.label, conversation.input.model.teamIcon, conversation.input.model.options, conversation.input.model.pane]
+official owner     : [locked, dismiss, reportFailure, openPane]
+official rendered : [conversation.input.model.label, conversation.input.model.teamIcon, conversation.input.model.teamIcon, conversation.input.model.options, conversation.input.model.pane]

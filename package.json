@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-switch",
-  "version": "0.25.1",
+  "version": "0.25.2",
   "description": "Explicit model routing plus composer/Plan picker for DeepSeek Harness",
   "repository": {
     "type": "git",
@@ -151,7 +151,8 @@
         "0.3.0-rc.5": "compatible",
         "0.4.0-rc.1": "compatible",
         "0.4.0-rc.2": "compatible",
-        "0.4.1-alpha.1": "compatible"
+        "0.4.1-alpha.1": "compatible",
+        "0.4.1-alpha.2": "compatible"
       }
     }
   },

@@ -1,3 +1,10 @@
+## v0.25.2 — await the official Fiber hot-update lifecycle
+
+- Await the public Cordis fiber update result before waiting for the runtime to settle, preserving synchronous hosts and containing delayed update rejections. Report success only when the same loader row still owns the active fiber. This prevents an asynchronous update from advertising an applied configuration while the old instance remains active, and does not alter Auto-review registration or authorization semantics.
+- The helper is used by the deprecated, explicitly mounted automode-compat and review-timeout adapters; neither is mounted by the default bundle. This does not indicate a default Auto/PTC regression.
+- Add delayed update, delayed rejection, pending/disposed fiber, and replacement regression coverage. Exact RC.2 and Alpha.2 Cordis lifecycle matrix 6/6; build, 109 test files / 1422 tests, package check green. Actual isolated host Alpha.2 11/11 and RC.2 10 checks including upstream deleteSession N/A; approved/rejected root official policy retained, rejection 0 dispatch/0 execution, direct RC.2 read 0 reviewer +1 skip, session lifecycle and true headless Chromium card PASS. Previous published v0.25.1 controls reproduce the same benign optional RPC responses. Virtual / zero real quota. See `docs/evidence/v0.25.2/summary.md` and adjacent reports/screenshots.
+
+
 ## v0.25.1 — conservative Auto-review recovery
 
 - Keep the official Auto-review bundle enabled from profile composition; never disable it based on an auxiliary service still starting. Headless profiles and custom profiles declaring the official headless runner retain official registration and review throughout startup; optional plugin-specific reviewer routing and read-only filtering are intentionally unavailable on those profiles.

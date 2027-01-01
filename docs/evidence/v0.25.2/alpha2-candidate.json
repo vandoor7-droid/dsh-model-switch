@@ -1,0 +1,329 @@
+{
+  "version": "0.4.1-alpha.2",
+  "mode": "candidate",
+  "pluginVer": "0.25.2",
+  "virtual": true,
+  "realRequests": 0,
+  "checks": {
+    "autoAvailable": "auto",
+    "initialStatus": {
+      "held": false,
+      "allowedCalls": 0,
+      "skippedReadOnly": 0,
+      "skippedPtc": 0,
+      "ptcBlockedInner": 0,
+      "ptcTrustResets": 0,
+      "ptcState": "inactive",
+      "ptcReason": "official-root-review",
+      "readOnlyFilter": "official",
+      "primeMemory": {
+        "installed": false,
+        "routeSkipped": "no-row",
+        "replays": 0,
+        "target": null
+      },
+      "visionRouter": {
+        "installed": false,
+        "routeSkipped": "no-row",
+        "replays": 0
+      },
+      "timelineReport": {
+        "installed": false,
+        "routeSkipped": "no-row",
+        "replays": 0
+      },
+      "auxiliaryModel": {
+        "state": "official",
+        "override": "auto",
+        "tasks": [
+          "auto-review"
+        ],
+        "missing": [
+          "session-title",
+          "timeline-report"
+        ],
+        "migratedAt": null,
+        "hookAt": null,
+        "migrationFailed": null,
+        "probe": {
+          "found": true,
+          "isObject": true,
+          "listType": "function",
+          "taskCount": 1,
+          "error": null
+        }
+      },
+      "compaction": {
+        "wholeWindowPressure": true,
+        "mounts": 5,
+        "lastMountAt": 1798824445975
+      },
+      "reviewTimeout": {
+        "applied": [],
+        "hotApplied": []
+      },
+      "subagentDiscoveryHint": {
+        "installed": true,
+        "toolWrapped": true
+      }
+    },
+    "allow": {
+      "reviewerRequests": 1,
+      "markerReturned": true,
+      "status": {
+        "held": false,
+        "allowedCalls": 0,
+        "skippedReadOnly": 0,
+        "skippedPtc": 0,
+        "ptcBlockedInner": 0,
+        "ptcTrustResets": 0,
+        "ptcState": "inactive",
+        "ptcReason": "official-root-review",
+        "readOnlyFilter": "official",
+        "primeMemory": {
+          "installed": false,
+          "routeSkipped": "no-row",
+          "replays": 0,
+          "target": null
+        },
+        "visionRouter": {
+          "installed": false,
+          "routeSkipped": "no-row",
+          "replays": 0
+        },
+        "timelineReport": {
+          "installed": false,
+          "routeSkipped": "no-row",
+          "replays": 0
+        },
+        "auxiliaryModel": {
+          "state": "official",
+          "override": "auto",
+          "tasks": [
+            "auto-review"
+          ],
+          "missing": [
+            "session-title",
+            "timeline-report"
+          ],
+          "migratedAt": null,
+          "hookAt": null,
+          "migrationFailed": null,
+          "probe": {
+            "found": true,
+            "isObject": true,
+            "listType": "function",
+            "taskCount": 1,
+            "error": null
+          }
+        },
+        "compaction": {
+          "wholeWindowPressure": true,
+          "mounts": 5,
+          "lastMountAt": 1798824445975
+        },
+        "reviewTimeout": {
+          "applied": [],
+          "hotApplied": []
+        },
+        "subagentDiscoveryHint": {
+          "installed": true,
+          "toolWrapped": true
+        }
+      }
+    },
+    "denial": {
+      "reviewerRequests": 1,
+      "deniedEvents": 1,
+      "dispatch": 0,
+      "executed": 0,
+      "fileAbsent": true,
+      "status": {
+        "held": false,
+        "allowedCalls": 0,
+        "skippedReadOnly": 0,
+        "skippedPtc": 0,
+        "ptcBlockedInner": 0,
+        "ptcTrustResets": 0,
+        "ptcState": "inactive",
+        "ptcReason": "official-root-review",
+        "readOnlyFilter": "official",
+        "primeMemory": {
+          "installed": false,
+          "routeSkipped": "no-row",
+          "replays": 0,
+          "target": null
+        },
+        "visionRouter": {
+          "installed": false,
+          "routeSkipped": "no-row",
+          "replays": 0
+        },
+        "timelineReport": {
+          "installed": false,
+          "routeSkipped": "no-row",
+          "replays": 0
+        },
+        "auxiliaryModel": {
+          "state": "official",
+          "override": "auto",
+          "tasks": [
+            "auto-review"
+          ],
+          "missing": [
+            "session-title",
+            "timeline-report"
+          ],
+          "migratedAt": null,
+          "hookAt": null,
+          "migrationFailed": null,
+          "probe": {
+            "found": true,
+            "isObject": true,
+            "listType": "function",
+            "taskCount": 1,
+            "error": null
+          }
+        },
+        "compaction": {
+          "wholeWindowPressure": true,
+          "mounts": 5,
+          "lastMountAt": 1798824445975
+        },
+        "reviewTimeout": {
+          "applied": [],
+          "hotApplied": []
+        },
+        "subagentDiscoveryHint": {
+          "installed": true,
+          "toolWrapped": true
+        }
+      }
+    },
+    "archived": true,
+    "restored": true,
+    "restoredTurn": {
+      "permission": "auto",
+      "completed": true
+    },
+    "ptcUi": "PTC 根代码由官方审查；插件根代码免审已停用，普通只读开关不影响此保护。",
+    "sidebar": {
+      "rendered": true,
+      "browser": "158.0.8127.0",
+      "blockedExternal": 0,
+      "jsErrors": 0
+    },
+    "deleted": true,
+    "deletedList": true
+  },
+  "calls": [
+    {
+      "phase": "allow",
+      "model": "probe-main",
+      "tools": [
+        "run_code"
+      ],
+      "mainTools": [
+        "run_code"
+      ]
+    },
+    {
+      "phase": "allow",
+      "model": "probe-title",
+      "tools": []
+    },
+    {
+      "phase": "allow",
+      "model": "probe-review",
+      "tools": [
+        "verdict"
+      ],
+      "entries": [
+        {
+          "name": "run_code",
+          "idx": 1
+        }
+      ]
+    },
+    {
+      "phase": "allow",
+      "model": "probe-main",
+      "tools": [
+        "run_code"
+      ]
+    },
+    {
+      "phase": "deny",
+      "model": "probe-main",
+      "tools": [
+        "run_code"
+      ],
+      "mainTools": [
+        "run_code"
+      ]
+    },
+    {
+      "phase": "deny",
+      "model": "probe-title",
+      "tools": []
+    },
+    {
+      "phase": "deny",
+      "model": "probe-review",
+      "tools": [
+        "verdict"
+      ],
+      "entries": [
+        {
+          "name": "run_code",
+          "idx": 2
+        }
+      ]
+    },
+    {
+      "phase": "deny",
+      "model": "probe-main",
+      "tools": [
+        "run_code"
+      ]
+    },
+    {
+      "phase": "restored",
+      "model": "probe-main",
+      "tools": [
+        "run_code"
+      ]
+    },
+    {
+      "phase": "restored",
+      "model": "probe-title",
+      "tools": []
+    }
+  ],
+  "errors": [],
+  "browser": {
+    "externalRequests": [],
+    "pageErrors": [],
+    "consoleErrors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+      "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+    ],
+    "httpErrors": [
+      {
+        "path": "/api/plugin-rpc/antigravity",
+        "status": 404
+      },
+      {
+        "path": "/api/plugin-rpc/model-switch",
+        "status": 400
+      },
+      {
+        "path": "/api/plugin-rpc/model-switch",
+        "status": 400
+      }
+    ]
+  },
+  "result": "PASS",
+  "released": true
+}
